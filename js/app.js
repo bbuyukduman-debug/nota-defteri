@@ -17,7 +17,8 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* depolama kapalı */ } },
 };
 
-const settings = Object.assign({ zoom: 24, delay: 600, showInk: false, sound: true, finger: false }, store.get('nd.settings', {}));
+const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false }, store.get('nd.settings', {}));
 let doc = store.get('nd.doc', null) || newDoc();
 let templates = store.get('nd.templates', []);
 let pd = createPDollar(templates);
@@ -119,15 +120,42 @@ function isEraserEvent(e) {
 
 svg.addEventListener('contextmenu', e => e.preventDefault());
 
+// Giriş kuralı:
+//  - kalem ve fare her zaman yazar
+//  - dokunma: bu cihazda gerçek kalem algılandıysa kaydırır (avuç içi koruması);
+//    algılanmadıysa (pasif kalem ya da kalemin "dokunma" olarak bildirildiği tabletler) yazar.
+//  - iki parmak her zaman kaydırır; çok geniş temaslar (avuç içi) yok sayılır.
+let penDevice = store.get('nd.penDevice', false);
+const touches = new Map(); // dokunma id -> {x, y}
+let twoFinger = null;      // {y, top}
+let touchHintShown = false;
+
+function touchDraws() { return settings.finger || !penDevice; }
+function isPalm(e) { return e.pointerType === 'touch' && (e.width > 45 || e.height > 45); }
+function avgY() { let y = 0; for (const t of touches.values()) y += t.y; return y / touches.size; }
+
 svg.addEventListener('pointerdown', e => {
-  if (e.pointerType === 'pen') penSeenAt = Date.now();
-  const drawingTouch = e.pointerType === 'touch' && settings.finger;
-  if (e.pointerType === 'touch' && !drawingTouch) {
-    // kaydırma; kalem kullanılırken avuç içini yok say
-    if (Date.now() - penSeenAt < 800 || current) return;
-    touchScroll = { id: e.pointerId, y: e.clientY, top: sheet.scrollTop };
+  armBackTrap();
+  if (e.pointerType === 'pen') {
+    penSeenAt = Date.now();
+    if (!penDevice) { penDevice = true; store.set('nd.penDevice', true); toast('Kalem algılandı — kalemle yazın, parmakla kaydırın'); }
+  }
+  if (e.pointerType === 'touch') {
+    if (isPalm(e) || Date.now() - penSeenAt < 800) return;
+    touches.set(e.pointerId, { y: e.clientY });
     try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
-    return;
+    if (touches.size >= 2) {
+      // iki parmak: yarım kalan dokunma çizgisini iptal edip kaydır
+      if (current && current.touch) { current.el.remove(); current = null; }
+      touchScroll = null;
+      twoFinger = { y: avgY(), top: sheet.scrollTop };
+      return;
+    }
+    if (!touchDraws()) {
+      touchScroll = { id: e.pointerId, y: e.clientY, top: sheet.scrollTop };
+      return;
+    }
+    if (!touchHintShown && !settings.finger) { touchHintShown = true; toast('Dokunarak yazılıyor — kaydırmak için iki parmak kullanın'); }
   }
   if (current) return;
   e.preventDefault();
@@ -143,12 +171,16 @@ svg.addEventListener('pointerdown', e => {
   const el = document.createElementNS(NS, 'polyline');
   el.setAttribute('class', 'inkline' + (erasing ? ' erase' : mode === 'teach' ? ' teach' : ''));
   inkG.appendChild(el);
-  current = { id: e.pointerId, pts: [pt], el, erasing, rect };
+  current = { id: e.pointerId, pts: [pt], el, erasing, rect, touch: e.pointerType === 'touch' };
   el.setAttribute('points', `${pt.x},${pt.y}`);
   if (erasing) { eraseBatch = eraseBatch || { ids: new Set() }; eraseAt(pt); }
 });
 
 svg.addEventListener('pointermove', e => {
+  if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
+    touches.get(e.pointerId).y = e.clientY;
+    if (twoFinger) { sheet.scrollTop = twoFinger.top - (avgY() - twoFinger.y); return; }
+  }
   if (touchScroll && e.pointerId === touchScroll.id) {
     sheet.scrollTop = touchScroll.top - (e.clientY - touchScroll.y);
     return;
@@ -168,8 +200,20 @@ svg.addEventListener('pointermove', e => {
   current.el.setAttribute('points', attr);
 });
 
+function releaseTouch(e) {
+  if (e.pointerType !== 'touch' || !touches.has(e.pointerId)) return;
+  touches.delete(e.pointerId);
+  if (twoFinger) {
+    if (touches.size >= 2) twoFinger = { y: avgY(), top: sheet.scrollTop };
+    else if (touches.size === 0) twoFinger = null;
+  }
+}
+
 function endPointer(e) {
+  const wasTwoFinger = !!twoFinger;
+  releaseTouch(e);
   if (touchScroll && e.pointerId === touchScroll.id) { touchScroll = null; return; }
+  if (wasTwoFinger) return;
   if (!current || e.pointerId !== current.id) return;
   if (e.pointerType === 'pen') penSeenAt = Date.now();
   const st = current;
@@ -183,6 +227,7 @@ function endPointer(e) {
 }
 svg.addEventListener('pointerup', endPointer);
 svg.addEventListener('pointercancel', e => {
+  releaseTouch(e);
   if (current && e.pointerId === current.id) { current.el.remove(); current = null; }
   if (touchScroll && e.pointerId === touchScroll.id) touchScroll = null;
 });
@@ -580,6 +625,27 @@ $('teachClear').onclick = () => {
   if (!confirm('Öğretilen tüm örnekler silinsin mi?')) return;
   templates = []; store.set('nd.templates', templates); pd = createPDollar(templates); $('teach').close(); toast('Öğretilenler sıfırlandı');
 };
+
+
+// ---------- Android geri tuşu = geri al ----------
+// Geçmişe bir "tuzak" girdisi eklenir; geri tuşu onu tüketince popstate gelir.
+// Chrome, kullanıcı etkileşimi olmadan eklenen girdileri atlayabildiği için tuzak her dokunuşta yeniden kurulur.
+let backTrapped = false;
+function armBackTrap() {
+  if (backTrapped) return;
+  try { history.pushState({ nd: 'trap' }, ''); backTrapped = true; } catch { /* desteklenmiyor */ }
+}
+window.addEventListener('popstate', () => {
+  backTrapped = false;
+  const openDialog = document.querySelector('dialog[open]');
+  if (openDialog) { openDialog.close(); armBackTrap(); return; }
+  if (!$('editor').hidden) { closeEditor(); armBackTrap(); return; }
+  if (group) finalizeGroup();
+  if (undoStack.length) { $('undo').click(); toast('Geri alındı'); armBackTrap(); return; }
+  // tuzağı yeniden kurmuyoruz: bir sonraki geri tuşu uygulamadan çıkar
+  toast('Geri alınacak bir şey yok — çıkmak için tekrar geri');
+});
+document.addEventListener('click', armBackTrap, true);
 
 // ---------- başlat ----------
 window.addEventListener('resize', () => render());
