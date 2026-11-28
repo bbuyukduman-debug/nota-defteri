@@ -24,7 +24,10 @@ let templates = store.get('nd.templates', []);
 let pd = createPDollar(templates);
 
 let mode = 'pen';
-let undoStack = [], redoStack = [];
+// Geri alma geçmişi kalıcıdır: Android uygulamayı arka planda kapatıp açsa da korunur.
+// Yer kazanmak için anlık görüntülerde el yazısı izi (ink) tutulmaz; geri yüklerken id ile eklenir.
+let undoStack = store.get('nd.undo', []), redoStack = store.get('nd.redo', []);
+const UNDO_MAX = 60;
 let layouts = [];
 let selected = null;      // sembol id
 let selectedHeadP = null;
@@ -33,10 +36,20 @@ let pendingAcc = [];      // {staff, x, y, acc, t}
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
-function snapshot() { return JSON.stringify(doc); }
+const inkById = new Map();
+function rememberInk() { for (const s of doc.symbols) if (s.ink) inkById.set(s.id, s.ink); }
+function snapshot() {
+  rememberInk();
+  return JSON.stringify({ ...doc, symbols: doc.symbols.map(({ ink, ...rest }) => rest) });
+}
+function restore(json) {
+  const d = JSON.parse(json);
+  for (const s of d.symbols) { const ink = inkById.get(s.id); if (ink) s.ink = ink; }
+  return d;
+}
 function pushUndo() {
   undoStack.push(snapshot());
-  if (undoStack.length > 100) undoStack.shift();
+  if (undoStack.length > UNDO_MAX) undoStack.shift();
   redoStack = [];
   updateUndoButtons();
 }
@@ -45,7 +58,11 @@ let saveTimer = null;
 function changed() {
   render();
   clearTimeout(saveTimer);
-  saveTimer = setTimeout(() => store.set('nd.doc', doc), 300);
+  saveTimer = setTimeout(() => {
+    store.set('nd.doc', doc);
+    store.set('nd.undo', undoStack);
+    store.set('nd.redo', redoStack);
+  }, 300);
 }
 function newId() { return 's' + (doc.nextId++); }
 
@@ -64,7 +81,8 @@ function toast(msg, bad = false) {
 function sheetWidthPx() {
   let maxX = 0;
   for (const sym of doc.symbols) if (sym.x > maxX) maxX = sym.x;
-  return Math.max(sheet.clientWidth, Math.ceil((maxX + 14) * S()));
+  // her zaman ekranın en az iki katı genişlik: yana kaydırılacak yer olsun
+  return Math.max(sheet.clientWidth * 2, Math.ceil((maxX + 14) * S()));
 }
 function widthSpaces() { return sheetWidthPx() / S(); }
 
@@ -534,13 +552,14 @@ $('undo').onclick = () => {
   finalizeGroup();
   if (!undoStack.length) return;
   redoStack.push(snapshot());
-  doc = JSON.parse(undoStack.pop());
+  doc = restore(undoStack.pop());
+  pendingAcc = [];
   updateUndoButtons(); changed();
 };
 $('redo').onclick = () => {
   if (!redoStack.length) return;
   undoStack.push(snapshot());
-  doc = JSON.parse(redoStack.pop());
+  doc = restore(redoStack.pop());
   updateUndoButtons(); changed();
 };
 $('addStaff').onclick = () => { pushUndo(); doc.staves.push({ clef: doc.staves[doc.staves.length - 1]?.clef || 'treble' }); changed(); };
