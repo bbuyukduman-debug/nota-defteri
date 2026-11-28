@@ -57,9 +57,9 @@ button { font: inherit; cursor: pointer; }
 .toolbar button:disabled { opacity: .4; }
 
 .sheet {
-  position: absolute; inset: 56px 0 0 0; overflow-y: auto; overflow-x: hidden;
+  position: absolute; inset: 56px 0 0 0; overflow: auto;
   background: var(--paper);
-  touch-action: pan-y;
+  touch-action: pan-x pan-y;
 }
 #svg { display: block; touch-action: none; color: var(--ink); }
 #svg .staffline { stroke: var(--staff); stroke-width: 0.07; }
@@ -76,7 +76,7 @@ button { font: inherit; cursor: pointer; }
 #svg .flash { animation: flash .5s ease-out; }
 @keyframes flash { from { color: var(--select); } to { color: var(--ink); } }
 
-.addrow { padding: 8px 16px 160px; text-align: center; }
+.addrow { padding: 8px 16px 160px; text-align: left; position: sticky; left: 0; width: min(100%, 100vw); }
 .addrow button { border: 1px dashed #b5ad98; background: transparent; color: #7a705a; border-radius: 8px; padding: 10px 18px; }
 
 .toast {

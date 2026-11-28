@@ -60,11 +60,17 @@ function toast(msg, bad = false) {
 }
 
 // ---------- çizim ----------
-function widthSpaces() { return sheet.clientWidth / S(); }
+// Porte satırları ekrandan uzun olabilir: en sağdaki sembolün 14 aralık ötesine kadar uzar.
+function sheetWidthPx() {
+  let maxX = 0;
+  for (const sym of doc.symbols) if (sym.x > maxX) maxX = sym.x;
+  return Math.max(sheet.clientWidth, Math.ceil((maxX + 14) * S()));
+}
+function widthSpaces() { return sheetWidthPx() / S(); }
 
 function render() {
   const s = S();
-  const w = sheet.clientWidth;
+  const w = sheetWidthPx();
   const h = doc.staves.length * SYS_H * s;
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
@@ -133,6 +139,7 @@ let touchHintShown = false;
 function touchDraws() { return settings.finger || !penDevice; }
 function isPalm(e) { return e.pointerType === 'touch' && (e.width > 45 || e.height > 45); }
 function avgY() { let y = 0; for (const t of touches.values()) y += t.y; return y / touches.size; }
+function avgX() { let x = 0; for (const t of touches.values()) x += t.x; return x / touches.size; }
 
 svg.addEventListener('pointerdown', e => {
   armBackTrap();
@@ -142,17 +149,17 @@ svg.addEventListener('pointerdown', e => {
   }
   if (e.pointerType === 'touch') {
     if (isPalm(e) || Date.now() - penSeenAt < 800) return;
-    touches.set(e.pointerId, { y: e.clientY });
+    touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
     if (touches.size >= 2) {
       // iki parmak: yarım kalan dokunma çizgisini iptal edip kaydır
       if (current && current.touch) { current.el.remove(); current = null; }
       touchScroll = null;
-      twoFinger = { y: avgY(), top: sheet.scrollTop };
+      twoFinger = { x: avgX(), y: avgY(), left: sheet.scrollLeft, top: sheet.scrollTop };
       return;
     }
     if (!touchDraws()) {
-      touchScroll = { id: e.pointerId, y: e.clientY, top: sheet.scrollTop };
+      touchScroll = { id: e.pointerId, x: e.clientX, y: e.clientY, left: sheet.scrollLeft, top: sheet.scrollTop };
       return;
     }
     if (!touchHintShown && !settings.finger) { touchHintShown = true; toast('Dokunarak yazılıyor — kaydırmak için iki parmak kullanın'); }
@@ -178,11 +185,17 @@ svg.addEventListener('pointerdown', e => {
 
 svg.addEventListener('pointermove', e => {
   if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
-    touches.get(e.pointerId).y = e.clientY;
-    if (twoFinger) { sheet.scrollTop = twoFinger.top - (avgY() - twoFinger.y); return; }
+    const t = touches.get(e.pointerId);
+    t.x = e.clientX; t.y = e.clientY;
+    if (twoFinger) {
+      sheet.scrollTop = twoFinger.top - (avgY() - twoFinger.y);
+      sheet.scrollLeft = twoFinger.left - (avgX() - twoFinger.x);
+      return;
+    }
   }
   if (touchScroll && e.pointerId === touchScroll.id) {
     sheet.scrollTop = touchScroll.top - (e.clientY - touchScroll.y);
+    sheet.scrollLeft = touchScroll.left - (e.clientX - touchScroll.x);
     return;
   }
   if (!current || e.pointerId !== current.id) return;
@@ -204,7 +217,7 @@ function releaseTouch(e) {
   if (e.pointerType !== 'touch' || !touches.has(e.pointerId)) return;
   touches.delete(e.pointerId);
   if (twoFinger) {
-    if (touches.size >= 2) twoFinger = { y: avgY(), top: sheet.scrollTop };
+    if (touches.size >= 2) twoFinger = { x: avgX(), y: avgY(), left: sheet.scrollLeft, top: sheet.scrollTop };
     else if (touches.size === 0) twoFinger = null;
   }
 }
@@ -491,6 +504,10 @@ function startPlayback(fromId = null) {
       const el = musicG.querySelector(`[data-id="${id}"]`);
       if (el) el.classList.add('playing');
       const s = doc.symbols.find(x => x.id === id);
+      if (s) { // çalan nota ekran dışındaysa yatay kaydır
+        const px = s.x * S();
+        if (px < sheet.scrollLeft + 40 || px > sheet.scrollLeft + sheet.clientWidth - 40) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth / 3), behavior: 'smooth' });
+      }
       if (s && s.staff !== lastStaff) {
         lastStaff = s.staff;
         const top = s.staff * SYS_H * S();
