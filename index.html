@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+  <meta name="theme-color" content="#2b3a55">
+  <title>Nota Defteri</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/icon-192.png">
+  <link rel="stylesheet" href="css/style.css">
+</head>
+<body>
+  <header class="toolbar">
+    <input id="title" class="title" value="Adsız" aria-label="Eser adı">
+    <div class="group modes" role="radiogroup" aria-label="Araç">
+      <button data-mode="pen" class="active" title="Kalem: yaz">✎ Kalem</button>
+      <button data-mode="erase" title="Silgi: üstünden geç">⌫ Silgi</button>
+      <button data-mode="select" title="Seç: dokunup düzenle">☝ Seç</button>
+      <button data-mode="teach" title="Öğret: el yazını tanıt">✦ Öğret</button>
+    </div>
+    <div class="group">
+      <button id="undo" title="Geri al">↶</button>
+      <button id="redo" title="Yinele">↷</button>
+    </div>
+    <div class="group">
+      <button id="play" class="primary" title="Çal / Durdur">▶ Çal</button>
+    </div>
+    <div class="group">
+      <button id="menuBtn" title="Menü">☰</button>
+    </div>
+  </header>
+
+  <main id="sheet" class="sheet">
+    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+      <g id="scale">
+        <g id="music"></g>
+        <g id="ink"></g>
+      </g>
+    </svg>
+    <div class="addrow"><button id="addStaff">+ Porte ekle</button></div>
+  </main>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- seçili sembol düzenleyici -->
+  <div id="editor" class="editor" hidden>
+    <div class="row" id="edDur">
+      <button data-dur="w">1</button><button data-dur="h">1/2</button><button data-dur="q">1/4</button>
+      <button data-dur="8">1/8</button><button data-dur="16">1/16</button><button data-dur="32">1/32</button>
+      <button id="edDot">Nokta</button>
+    </div>
+    <div class="row" id="edPitch">
+      <button data-acc="sharp">♯</button><button data-acc="flat">♭</button><button data-acc="natural">♮</button><button data-acc="">Arızasız</button>
+      <button id="edUp">▲</button><button id="edDown">▼</button>
+      <button id="edToRest">Sus yap</button>
+    </div>
+    <div class="row">
+      <button id="edPlay">▶ Buradan çal</button>
+      <button id="edUnbeam">Kirişi kaldır</button>
+      <button id="edDelete" class="danger">Sil</button>
+      <button id="edClose">Kapat</button>
+    </div>
+    <div class="info" id="edInfo"></div>
+  </div>
+
+  <!-- menü -->
+  <dialog id="menu">
+    <form method="dialog" class="menu">
+      <h2>Nota Defteri</h2>
+      <div class="grid">
+        <label>Donanım
+          <select id="keySig"></select>
+        </label>
+        <label>Ölçü
+          <select id="timeSig">
+            <option>2/4</option><option>3/4</option><option selected>4/4</option><option>5/4</option>
+            <option>3/8</option><option>6/8</option><option>9/8</option><option>12/8</option><option>2/2</option>
+          </select>
+        </label>
+        <label>Tempo (♩/dk)
+          <input id="tempo" type="number" min="20" max="300" value="90">
+        </label>
+        <label>Porte boyutu
+          <input id="zoom" type="range" min="14" max="40" value="24">
+        </label>
+        <label>Tanıma bekleme (ms)
+          <input id="delay" type="range" min="250" max="1500" step="50" value="600">
+          <span id="delayVal"></span>
+        </label>
+        <label class="check"><input id="showInk" type="checkbox"> El yazısını soluk göster</label>
+        <label class="check"><input id="sound" type="checkbox" checked> Yazarken sesli geri bildirim</label>
+        <label class="check"><input id="finger" type="checkbox"> Parmakla da yaz (kalem yoksa)</label>
+      </div>
+      <p class="hint">Anahtarı değiştirmek için <b>Seç</b> modunda satırın başındaki anahtara dokunun.</p>
+      <div class="buttons">
+        <button type="button" id="newDoc">Yeni</button>
+        <button type="button" id="openDoc">Aç…</button>
+        <button type="button" id="saveDoc">Kaydet (.json)</button>
+        <button type="button" id="exportXml">MusicXML</button>
+        <button type="button" id="helpBtn">Nasıl yazılır?</button>
+        <button value="close" class="primary">Tamam</button>
+      </div>
+      <input type="file" id="fileInput" accept=".json,application/json" hidden>
+    </form>
+  </dialog>
+
+  <!-- öğret -->
+  <dialog id="teach">
+    <form method="dialog" class="menu">
+      <h2>Bu sembol neydi?</h2>
+      <svg id="teachPreview" viewBox="0 0 10 10"></svg>
+      <div class="buttons" id="teachButtons"></div>
+      <p class="hint">Kaydedilen örnekler bu cihazda saklanır ve tanımayı sizin el yazınıza göre iyileştirir.</p>
+      <div class="buttons"><button type="button" id="teachClear" class="danger">Öğretilenleri sıfırla</button><button value="cancel">Vazgeç</button></div>
+    </form>
+  </dialog>
+
+  <dialog id="help">
+    <form method="dialog" class="menu help">
+      <h2>Nasıl yazılır?</h2>
+      <ul>
+        <li><b>Nota başı:</b> boş halka = birlik/ikilik, içi karalanmış halka = dörtlük. Perde, başın porte üzerindeki yerinden okunur.</li>
+        <li><b>Sap:</b> başın sağından yukarı ya da solundan aşağı düz çizgi. Baş ile sap tek hamlede de olur.</li>
+        <li><b>Bayrak:</b> sapın ucundan sağa kıvrık çizgi. İki bayrak = onaltılık. Sonradan da eklenebilir.</li>
+        <li><b>Kiriş:</b> iki ya da daha fazla notanın sap uçlarını birleştiren çizgi (sekizlik). İkinci kiriş = onaltılık.</li>
+        <li><b>Nokta:</b> başın sağına küçük bir nokta.</li>
+        <li><b>Arıza:</b> ♯ ♭ ♮ notanın soluna; önce ya da sonra yazılabilir.</li>
+        <li><b>Sus:</b> dörtlük sus zikzak, sekizlik sus "7" biçimi. Tam sus 4. çizginin altına, yarım sus 3. çizginin üstüne kısa kalın çizgi.</li>
+        <li><b>Ölçü çizgisi:</b> porteyi baştan sona kesen dikey çizgi. Yan yana iki çizgi = çift çizgi.</li>
+        <li><b>Silmek:</b> sembolün üstünü karalayın ya da Silgi modunu (veya kalemin silgi düğmesini) kullanın.</li>
+        <li><b>Düzeltmek:</b> Seç modunda sembole dokunun; süre, arıza, perde değiştirilebilir.</li>
+        <li><b>Akor:</b> aynı hizaya üst üste başlar.</li>
+        <li>Parmakla kaydırılır; kalemle yazılır. Avuç içi dokunuşları yok sayılır.</li>
+      </ul>
+      <div class="buttons"><button value="close" class="primary">Anladım</button></div>
+    </form>
+  </dialog>
+
+  <script type="module" src="js/app.js"></script>
+</body>
+</html>

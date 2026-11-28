@@ -1,0 +1,527 @@
+// Kalem çizgilerini müzik sembollerine çeviren tanıma motoru.
+// Tüm ölçüler porte aralığı (space) birimindedir. Porte-yerel koordinat:
+// y = 0 üst çizgi, y = 4 alt çizgi. Porte konumu p = 8 - 2y (0 = alt çizgi, 8 = üst çizgi).
+
+import { PDollar } from './pdollar.js';
+import { DEFAULT_TEMPLATES } from './templates.js';
+
+export const HEAD_RX = 0.62;
+const ACC_CLASSES = ['sharp', 'flat', 'natural'];
+const REST_CLASSES = ['qrest', 'erest', 'srest'];
+export const PD_THRESHOLD = 2.6; // $P skor eşiği (küçük = daha iyi)
+
+export const DURS = ['w', 'h', 'q', '8', '16', '32'];
+
+export function createPDollar(customTemplates = []) {
+  const pd = new PDollar();
+  for (const [name, strokes] of DEFAULT_TEMPLATES) pd.add(name, strokes);
+  for (const t of customTemplates) pd.add(t.name, t.strokes, true);
+  return pd;
+}
+
+// ---------- geometri yardımcıları ----------
+function bbox(pts) {
+  let minX = Infinity, maxX = -Infinity, minY = Infinity, maxY = -Infinity;
+  for (const p of pts) {
+    if (p.x < minX) minX = p.x; if (p.x > maxX) maxX = p.x;
+    if (p.y < minY) minY = p.y; if (p.y > maxY) maxY = p.y;
+  }
+  return { minX, maxX, minY, maxY, w: maxX - minX, h: maxY - minY, cx: (minX + maxX) / 2, cy: (minY + maxY) / 2 };
+}
+function unionBox(boxes) {
+  return bbox(boxes.flatMap(b => [{ x: b.minX, y: b.minY }, { x: b.maxX, y: b.maxY }]));
+}
+function len(pts) {
+  let d = 0;
+  for (let i = 1; i < pts.length; i++) d += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y);
+  return d;
+}
+function resample(pts, step = 0.1) {
+  if (pts.length < 2) return pts.slice();
+  const out = [{ x: pts[0].x, y: pts[0].y }];
+  let acc = 0;
+  for (let i = 1; i < pts.length; i++) {
+    let a = { x: pts[i - 1].x, y: pts[i - 1].y };
+    const b = pts[i];
+    let d = Math.hypot(b.x - a.x, b.y - a.y);
+    while (acc + d >= step && d > 0) {
+      const t = (step - acc) / d;
+      const q = { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) };
+      out.push(q);
+      a = q;
+      d = Math.hypot(b.x - a.x, b.y - a.y);
+      acc = 0;
+    }
+    acc += d;
+  }
+  const last = pts[pts.length - 1];
+  if (Math.hypot(last.x - out[out.length - 1].x, last.y - out[out.length - 1].y) > 0.02) out.push({ x: last.x, y: last.y });
+  return out;
+}
+function boxDist(b, p) {
+  const dx = Math.max(b.minX - p.x, 0, p.x - b.maxX);
+  const dy = Math.max(b.minY - p.y, 0, p.y - b.maxY);
+  return Math.hypot(dx, dy);
+}
+function reversals(pts, axis, hyst = 0.3) {
+  let count = 0, dir = 0, ext = pts[0][axis];
+  for (const p of pts) {
+    const v = p[axis];
+    if (dir >= 0 && v < ext - hyst) { if (dir > 0) count++; dir = -1; ext = v; }
+    else if (dir <= 0 && v > ext + hyst) { if (dir < 0) count++; dir = 1; ext = v; }
+    else if ((dir > 0 && v > ext) || (dir < 0 && v < ext)) ext = v;
+  }
+  return count;
+}
+
+export function strokeFeatures(pts) {
+  const b = bbox(pts);
+  const L = len(pts);
+  const chord = Math.hypot(pts[pts.length - 1].x - pts[0].x, pts[pts.length - 1].y - pts[0].y);
+  return { ...b, L, chord, straight: L > 0 ? chord / L : 1, maxDim: Math.max(b.w, b.h), minDim: Math.min(b.w, b.h) };
+}
+
+// ---------- temel parça (primitive) sınıflandırma ----------
+function classifyPart(pts, strokeIndex) {
+  const f = strokeFeatures(pts);
+  const base = { pts, strokeIndex, box: f, f };
+  if (f.maxDim < 0.45) return { ...base, kind: 'dot' };
+  if (f.straight > 0.88 && f.L >= 0.6) {
+    const ang = Math.atan2(f.h, f.w) * 180 / Math.PI;
+    if (ang > 62) return { ...base, kind: f.h >= 1.4 ? 'vline' : 'short' };
+    if (ang < 35) return { ...base, kind: 'hline' };
+    return { ...base, kind: 'diag' };
+  }
+  const perim = Math.PI * (f.w + f.h) / 2 || 1;
+  const r = f.L / perim;
+  // kalın kısa yatay leke → tam/yarım sus
+  if (f.h <= 0.8 && f.w >= 0.7 && f.w <= 2.6 && f.w / Math.max(f.h, 0.05) >= 1.8) {
+    return { ...base, kind: 'restbar' };
+  }
+  const aspect = f.w / Math.max(f.h, 0.01);
+  const closed = f.chord < 0.6 * f.maxDim;
+  if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= 1.45) && r >= 0.7) {
+    return { ...base, kind: 'head', filled: r >= 1.55 };
+  }
+  return { ...base, kind: 'curve' };
+}
+
+/** Bir çizgiyi parçalara ayır: uzun dikey bölüm (sap) varsa onu ayırır. */
+export function decompose(stroke, strokeIndex = 0) {
+  const pts = resample(stroke, 0.1);
+  if (pts.length < 2) return [classifyPart(stroke.length ? stroke : [{ x: 0, y: 0 }], strokeIndex)];
+  const f = strokeFeatures(pts);
+  if (f.maxDim < 0.45 || (f.straight > 0.88 && f.L >= 0.6)) return [classifyPart(pts, strokeIndex)];
+
+  // dikey bölümleri bul
+  const n = pts.length - 1;
+  const vert = new Array(n).fill(0);
+  const tan = Math.tan(22 * Math.PI / 180);
+  for (let i = 0; i < n; i++) {
+    let dx = 0, dy = 0;
+    for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) {
+      dx += pts[k + 1].x - pts[k].x; dy += pts[k + 1].y - pts[k].y;
+    }
+    if (Math.abs(dx) <= tan * Math.abs(dy)) vert[i] = Math.sign(dy);
+  }
+  let best = null, start = -1;
+  for (let i = 0; i <= n; i++) {
+    const v = i < n ? vert[i] : 0;
+    if (start >= 0 && (v === 0 || v !== vert[start])) {
+      const runLen = len(pts.slice(start, i + 1));
+      if (!best || runLen > best.len) best = { s: start, e: i, len: runLen };
+      start = -1;
+    }
+    if (start < 0 && v !== 0) start = i;
+  }
+  if (best && best.len >= 1.8) {
+    const parts = [];
+    const before = pts.slice(0, best.s + 1);
+    const run = pts.slice(best.s, best.e + 1);
+    const after = pts.slice(best.e);
+    if (len(before) >= 0.3) parts.push(classifyPart(before, strokeIndex));
+    parts.push({ ...classifyPart(run, strokeIndex), kind: 'vline' });
+    if (len(after) >= 0.3) parts.push({ ...classifyPart(after, strokeIndex), fromStemEnd: true });
+    return parts;
+  }
+  return [classifyPart(pts, strokeIndex)];
+}
+
+export function posFromY(y) { return Math.round(8 - 2 * y); }
+export function yFromPos(p) { return (8 - p) / 2; }
+
+export function durFromFlags(filled, hasStem, flags) {
+  if (!filled && flags === 0) return hasStem ? 'h' : 'w';
+  return ['q', '8', '16', '32'][Math.min(flags, 3)];
+}
+
+function isScribbleErase(strokes) {
+  if (strokes.length !== 1) return false;
+  const pts = resample(strokes[0], 0.1);
+  const f = strokeFeatures(pts);
+  if (f.maxDim < 1.8) return false;
+  const rx = reversals(pts, 'x'), ry = reversals(pts, 'y');
+  return (rx >= 4 || ry >= 4) && f.L >= 3 * f.maxDim;
+}
+
+function accRefY(cls, box) {
+  return cls === 'flat' ? box.maxY - 0.45 : box.cy;
+}
+
+// ---------- grup tanıma ----------
+/**
+ * strokes: porte-yerel koordinatlarda çizgiler
+ * ctx: { notes: [{id, x, heads:[{x,y,acc}], hasStem, stemDir, tip:{x,y}|null, dur, beam}], symbols: [{id, box}], pd }
+ * Döndürür: { ops: [...], label }
+ */
+export function recognizeGroup(strokes, ctx) {
+  const pd = ctx.pd;
+  const all = strokes.flat();
+  if (all.length === 0) return { ops: [], label: '' };
+  const gbox = bbox(all);
+
+  // 1) karalama → silme
+  if (isScribbleErase(strokes)) {
+    const ids = ctx.symbols.filter(s => overlap(s.box, gbox) > 0.25).map(s => s.id);
+    if (ids.length) return { ops: [{ op: 'erase', ids }], label: 'Silindi' };
+  }
+
+  const prims = strokes.flatMap((s, i) => decompose(s, i));
+  markFlatBowls(prims);
+  let heads = prims.filter(p => p.kind === 'head');
+
+  // üst üste binen başları birleştir (önce boş çizip sonra içini doldurma)
+  heads = mergeHeads(heads);
+
+  if (heads.length) return interpretWithHeads(prims, heads, strokes, ctx);
+  return interpretWithoutHeads(prims, strokes, gbox, ctx);
+}
+
+// Bemol: küçük halkanın SOL kenarından YUKARI çıkan çizgi. Notada sol kenardaki sap aşağı iner.
+function markFlatBowls(prims) {
+  for (const h of prims) {
+    if (h.kind !== 'head' || h.f.maxDim > 1.2) continue;
+    const v = prims.find(v => v.kind === 'vline' &&
+      v.box.cx >= h.box.minX - 0.35 && v.box.cx <= h.box.minX + 0.35 &&
+      Math.abs(v.box.maxY - h.box.maxY) < 0.55 && v.box.minY < h.box.minY - 1.2);
+    if (v) { h.kind = 'accpart'; v.kind = 'accpart'; }
+  }
+}
+
+function overlap(a, b) {
+  const w = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX);
+  const h = Math.min(a.maxY, b.maxY) - Math.max(a.minY, b.minY);
+  if (w <= 0 || h <= 0) return 0;
+  const area = Math.max(0.01, Math.min((a.maxX - a.minX) * (a.maxY - a.minY), (b.maxX - b.minX) * (b.maxY - b.minY)));
+  return (w * h) / area;
+}
+
+function mergeHeads(heads) {
+  const out = [];
+  for (const h of heads) {
+    const m = out.find(o => Math.hypot(o.box.cx - h.box.cx, o.box.cy - h.box.cy) < 0.55);
+    if (m) {
+      m.filled = true;
+      m.box = unionBox([m.box, h.box]);
+      m.merged = (m.merged || []).concat([h]);
+    } else out.push({ ...h });
+  }
+  return out;
+}
+
+function stemFits(stem, head, tol = 0.6) {
+  const sx = (stem.box.minX + stem.box.maxX) / 2;
+  const hb = head.box;
+  const up = stem.box.maxY >= hb.minY - 0.5 && stem.box.maxY <= hb.maxY + tol && stem.box.minY < hb.minY - 1.2 &&
+    sx >= hb.cx - 0.15 && sx <= hb.maxX + tol;
+  if (up) return 'up';
+  const down = stem.box.minY <= hb.maxY + 0.5 && stem.box.minY >= hb.minY - tol && stem.box.maxY > hb.maxY + 1.2 &&
+    sx >= hb.minX - tol && sx <= hb.cx + 0.15;
+  if (down) return 'down';
+  return null;
+}
+
+function interpretWithHeads(prims, heads, strokes, ctx) {
+  const pd = ctx.pd;
+  const used = new Set(heads.flatMap(h => [h, ...(h.merged || [])]));
+  for (const h of heads) {
+    const orig = prims.find(p => p.kind === 'head' && p.pts === h.pts);
+    if (orig) used.add(orig);
+  }
+  const vlines = prims.filter(p => p.kind === 'vline');
+  const stems = [];
+  const headStem = new Map();
+
+  for (const v of vlines) {
+    let dir = null;
+    const attached = [];
+    for (const h of heads) {
+      if (headStem.has(h)) continue;
+      const d = stemFits(v, h);
+      if (d && (!dir || d === dir)) { dir = d; attached.push(h); }
+    }
+    if (!dir) continue;
+    // aynı sapın geçtiği diğer başlar (akor)
+    const sx = (v.box.minX + v.box.maxX) / 2;
+    for (const h of heads) {
+      if (headStem.has(h) || attached.includes(h)) continue;
+      if (h.box.cy >= v.box.minY - 0.3 && h.box.cy <= v.box.maxY + 0.3 && Math.abs(h.box.cx - sx) < 1.3) attached.push(h);
+    }
+    const stem = { prim: v, dir, heads: attached, sx, tip: { x: sx, y: dir === 'up' ? v.box.minY : v.box.maxY }, flags: 0, dots: 0 };
+    attached.forEach(h => headStem.set(h, stem));
+    stems.push(stem);
+    used.add(v);
+  }
+
+  // sapsız başlar: aynı x'tekiler akor
+  const groups = stems.map(s => ({ heads: s.heads, stem: s }));
+  for (const h of heads) {
+    if (headStem.has(h)) continue;
+    const g = groups.find(g => !g.stem && Math.abs(g.heads[0].box.cx - h.box.cx) < 0.8);
+    if (g) g.heads.push(h); else groups.push({ heads: [h], stem: null });
+  }
+
+  // çizgi üzerindeki ek (ledger) çizgileri yut
+  for (const p of prims) {
+    if (used.has(p) || p.kind !== 'hline' || p.box.w > 3) continue;
+    if (heads.some(h => Math.abs(h.box.cy - p.box.cy) < 0.6 && p.box.minX < h.box.maxX && p.box.maxX > h.box.minX)) used.add(p);
+  }
+
+  // kirişler (grup içinde)
+  const beams = [];
+  for (const p of prims) {
+    if (used.has(p) || !['hline', 'diag', 'curve'].includes(p.kind) || p.box.w < 1.3) continue;
+    if (p.kind === 'curve' && p.f.straight < 0.75) continue;
+    const a = p.pts[0], b = p.pts[p.pts.length - 1];
+    const [l, r] = a.x < b.x ? [a, b] : [b, a];
+    const lineY = x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x);
+    const hit = stems.filter(s => s.tip.x >= l.x - 0.8 && s.tip.x <= r.x + 0.8 && Math.abs(lineY(s.tip.x) - s.tip.y) < 1.0);
+    if (hit.length >= 2) { beams.push(hit); used.add(p); }
+  }
+
+  // bayraklar
+  for (const p of prims) {
+    if (used.has(p) || !['curve', 'diag', 'short', 'hline', 'vline'].includes(p.kind) || p.f.maxDim > 3.5) continue;
+    if (p.kind === 'vline' && p.box.h > 2.6) continue;
+    const s = stems.find(s => {
+      if (!(p.box.cx > s.sx - 0.2)) return false;
+      if (p.fromStemEnd && p.strokeIndex === s.prim.strokeIndex) return true;
+      const near = boxDist(p.box, s.tip) < 0.9;
+      const along = s.dir === 'up' ? p.box.minY < s.tip.y + 1.5 : p.box.maxY > s.tip.y - 1.5;
+      return near && along;
+    });
+    if (s) { s.flags++; used.add(p); }
+  }
+
+  // noktalar
+  const dots = new Map();
+  for (const p of prims) {
+    if (used.has(p) || p.kind !== 'dot') continue;
+    const g = groups.find(g => g.heads.some(h => p.box.cx - h.box.maxX > -0.1 && p.box.cx - h.box.maxX < 2.0 && Math.abs(p.box.cy - h.box.cy) < 1.0));
+    if (g) { dots.set(g, Math.min(2, (dots.get(g) || 0) + 1)); used.add(p); }
+  }
+
+  // arızalar: baştan solda kalan, tamamı kullanılmamış çizgiler
+  const accs = [];
+  const leftover = new Map();
+  prims.forEach(p => { if (!used.has(p)) leftover.set(p.strokeIndex, (leftover.get(p.strokeIndex) || []).concat([p])); });
+  const minHeadX = Math.min(...heads.map(h => h.box.minX));
+  const accStrokeIdx = [...leftover.keys()].filter(i => {
+    const fullyLeft = prims.filter(p => p.strokeIndex === i).every(p => !used.has(p));
+    const b = bbox(strokes[i]);
+    return fullyLeft && b.cx < minHeadX + 0.2;
+  });
+  if (accStrokeIdx.length) {
+    // x'e göre kümelere ayır (birden çok arıza olabilir)
+    const clusters = [];
+    for (const i of accStrokeIdx.sort((a, b) => bbox(strokes[a]).cx - bbox(strokes[b]).cx)) {
+      const b = bbox(strokes[i]);
+      const c = clusters.find(c => b.minX < c.box.maxX + 0.3 && Math.abs(b.cy - c.box.cy) < 2.5);
+      if (c) { c.idx.push(i); c.box = unionBox([c.box, b]); } else clusters.push({ idx: [i], box: b });
+    }
+    for (const c of clusters) {
+      const res = pd.recognize(c.idx.map(i => strokes[i]), ACC_CLASSES);
+      if (res && res.score < PD_THRESHOLD) {
+        const ry = accRefY(res.name, c.box);
+        let bestH = null, bd = Infinity;
+        for (const h of heads) {
+          if (h.box.cx <= c.box.cx) continue;
+          const d = Math.abs(h.box.cy - ry) + 0.2 * (h.box.cx - c.box.maxX);
+          if (d < bd) { bd = d; bestH = h; }
+        }
+        if (bestH && bd < 2) accs.push({ head: bestH, acc: res.name });
+      }
+    }
+  }
+
+  // notaları oluştur
+  const notes = groups.map(g => {
+    const filled = g.heads.some(h => h.filled);
+    const hasStem = !!g.stem;
+    const flags = g.stem ? g.stem.flags : 0;
+    const x = g.heads.reduce((a, h) => a + h.box.cx, 0) / g.heads.length;
+    return {
+      type: 'note',
+      x,
+      heads: g.heads.map(h => ({ p: posFromY(h.box.cy), acc: (accs.find(a => a.head === h) || {}).acc || null })),
+      dur: durFromFlags(filled, hasStem, flags),
+      dots: dots.get(g) || 0,
+      hasStem,
+      _stem: g.stem,
+    };
+  }).sort((a, b) => a.x - b.x);
+
+  const beamOps = beams.map(hit => notes.filter(n => hit.includes(n._stem)));
+  notes.forEach(n => delete n._stem);
+
+  const label = notes.length === 1 ? describeNote(notes[0]) : `${notes.length} nota`;
+  return { ops: [{ op: 'addNotes', notes, beams: beamOps }], label };
+}
+
+const DUR_NAMES = { w: 'Birlik', h: 'İkilik', q: 'Dörtlük', '8': 'Sekizlik', '16': 'Onaltılık', '32': 'Otuzikilik' };
+export function describeNote(n) {
+  return `${DUR_NAMES[n.dur]}${n.dots ? ' noktalı' : ''}${n.heads.length > 1 ? ' akor' : ''}`;
+}
+
+function interpretWithoutHeads(prims, strokes, gbox, ctx) {
+  const pd = ctx.pd;
+  const notes = ctx.notes;
+
+  // tek dikey çizgi: mevcut sapsız notaya sap
+  const nonDot = prims.filter(p => p.kind !== 'dot');
+  if (nonDot.length === 1 && nonDot[0].kind === 'vline' && prims.length === 1) {
+    const v = nonDot[0];
+    for (const n of notes) {
+      if (n.hasStem) continue;
+      for (const h of n.heads) {
+        const hb = { minX: h.x - HEAD_RX, maxX: h.x + HEAD_RX, minY: h.y - 0.45, maxY: h.y + 0.45, cx: h.x, cy: h.y };
+        if (stemFits(v, { box: hb }, 0.9)) {
+          const dur = n.dur === 'w' ? 'h' : n.dur;
+          return { ops: [{ op: 'modify', id: n.id, changes: { hasStem: true, dur } }], label: 'Sap eklendi' };
+        }
+      }
+    }
+  }
+
+  // zaten sapı olan notanın üstünden çizilen sap → yok say (ölçü çizgisi sanılmasın)
+  if (nonDot.length === 1 && nonDot[0].kind === 'vline') {
+    const v = nonDot[0];
+    const onStem = notes.some(n => n.tip && n.heads.some(h =>
+      v.box.h >= 2.2 && Math.abs(v.box.cx - n.tip.x) < 0.6 && v.box.minY < Math.max(h.y, n.tip.y) && v.box.maxY > Math.min(h.y, n.tip.y)));
+    if (onStem) return { ops: [], label: 'Sap zaten var' };
+  }
+
+  // ölçü çizgisi
+  const vls = prims.filter(p => p.kind === 'vline');
+  if (vls.length && vls.length === prims.length && vls.length <= 2) {
+    const covers = vls.every(v => Math.min(v.box.maxY, 4) - Math.max(v.box.minY, 0) >= 2.5);
+    if (covers) {
+      const x = vls.reduce((a, v) => a + v.box.cx, 0) / vls.length;
+      const kind = vls.length === 2 ? 'double' : 'single';
+      return { ops: [{ op: 'addSymbol', symbol: { type: 'bar', x, kind } }], label: kind === 'double' ? 'Çift ölçü çizgisi' : 'Ölçü çizgisi' };
+    }
+  }
+
+  // $P ön değerlendirme
+  let pres = null;
+  if (gbox.h >= 1.0) pres = pd.recognize(strokes);
+  const confidentAcc = pres && ACC_CLASSES.includes(pres.name) && pres.score < PD_THRESHOLD * 0.65 &&
+    notes.some(n => n.heads.some(h => h.x > gbox.maxX && h.x - gbox.maxX < 3.5 && Math.abs(h.y - accRefY(pres.name, gbox)) < 1.2));
+
+  // kiriş (mevcut sap uçlarını birleştiren çizgi)
+  if (prims.length === 1 && ['hline', 'diag', 'curve'].includes(prims[0].kind) && gbox.w >= 1.3) {
+    const p = prims[0];
+    if (p.kind !== 'curve' || p.f.straight > 0.75) {
+      const a = p.pts[0], b = p.pts[p.pts.length - 1];
+      const [l, r] = a.x < b.x ? [a, b] : [b, a];
+      const lineY = x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x);
+      const hit = notes.filter(n => n.tip && n.tip.x >= l.x - 0.9 && n.tip.x <= r.x + 0.9 && Math.abs(lineY(n.tip.x) - n.tip.y) < 1.2);
+      if (hit.length >= 2) {
+        // uçlar arasında kalan notalar da (sapı ters yöne bakıyor olsa bile) kirişe girer
+        const x0 = Math.min(...hit.map(n => n.x)), x1 = Math.max(...hit.map(n => n.x));
+        const ids = notes.filter(n => n.dur !== 'w' && n.x >= x0 - 0.01 && n.x <= x1 + 0.01).map(n => n.id);
+        return { ops: [{ op: 'beam', ids }], label: 'Kiriş' };
+      }
+    }
+  }
+
+  // bayrak (mevcut sap ucuna)
+  if (!confidentAcc && gbox.h <= 3.6 && gbox.w <= 2.5 && prims.every(p => p.kind !== 'head')) {
+    let best = null, bd = Infinity;
+    for (const n of notes) {
+      if (!n.tip || n.beam) continue;
+      const d = boxDist(gbox, n.tip);
+      const rightOf = gbox.cx > n.tip.x - 0.2;
+      const along = n.stemDir === 'up' ? gbox.minY < n.tip.y + 1.5 : gbox.maxY > n.tip.y - 1.5;
+      if (d < 1.1 && rightOf && along && d < bd) { bd = d; best = n; }
+    }
+    if (best) {
+      const strokesCount = prims.filter(p => p.kind !== 'dot').length || 1;
+      const idx = Math.min(DURS.length - 1, Math.max(DURS.indexOf(best.dur), 2) + strokesCount);
+      return { ops: [{ op: 'modify', id: best.id, changes: { dur: DURS[idx] } }], label: DUR_NAMES[DURS[idx]] + ' yapıldı' };
+    }
+  }
+
+  // nokta (uzatma noktası)
+  if (prims.length === 1 && prims[0].kind === 'dot') {
+    const d = prims[0].box;
+    let best = null, bd = Infinity;
+    for (const n of notes) {
+      for (const h of n.heads) {
+        const dx = d.cx - (h.x + HEAD_RX);
+        if (dx > -0.2 && dx < 2.0 && Math.abs(d.cy - h.y) < 1.0 && dx < bd) { bd = dx; best = n; }
+      }
+    }
+    if (best) return { ops: [{ op: 'modify', id: best.id, changes: { dots: Math.min(2, (best.dots || 0) + 1) } }], label: 'Nokta eklendi' };
+    return { ops: [], label: '' };
+  }
+
+  // tam / yarım sus (kısa kalın yatay)
+  const rb = prims.length === 1 && (prims[0].kind === 'restbar' || (prims[0].kind === 'hline' && gbox.w <= 2.2 && gbox.w >= 0.7));
+  if (rb && gbox.cy > 0.4 && gbox.cy < 3.6) {
+    // tam sus 4. çizgiden (y=1) aşağı sarkar, yarım sus 3. çizginin (y=2) üstüne oturur
+    const dur = gbox.cy < 1.5 ? 'w' : 'h';
+    return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur } }], label: dur === 'w' ? 'Birlik sus' : 'İkilik sus' };
+  }
+
+  // $P: arıza ya da sus
+  if (pres && pres.score < PD_THRESHOLD) {
+    if (ACC_CLASSES.includes(pres.name)) {
+      const ry = accRefY(pres.name, gbox);
+      let best = null, bh = null, bd = Infinity;
+      for (const n of notes) {
+        for (const h of n.heads) {
+          const dx = h.x - gbox.maxX;
+          if (dx < -0.3 || dx > 3.5) continue;
+          const d = Math.abs(h.y - ry) + 0.2 * dx;
+          if (Math.abs(h.y - ry) < 1.2 && d < bd) { bd = d; best = n; bh = h; }
+        }
+      }
+      const name = { sharp: 'Diyez', flat: 'Bemol', natural: 'Natürel' }[pres.name];
+      if (best) {
+        return { ops: [{ op: 'setAcc', id: best.id, p: bh.p, acc: pres.name }], label: name };
+      }
+      return { ops: [{ op: 'pendingAcc', acc: pres.name, x: gbox.maxX, y: ry }], label: name + ' (notayı bekliyor)' };
+    }
+    if (REST_CLASSES.includes(pres.name) && gbox.cy > -0.5 && gbox.cy < 4.5) {
+      const dur = { qrest: 'q', erest: '8', srest: '16' }[pres.name];
+      return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur } }], label: DUR_NAMES[dur] + ' sus' };
+    }
+  }
+
+  return { ops: [], label: null };
+}
+
+/** Bekleyen arızaları yeni notalara uygula. Uygulananları listeden çıkarır. */
+export function applyPending(notes, pending) {
+  for (let i = pending.length - 1; i >= 0; i--) {
+    const pa = pending[i];
+    for (const n of notes) {
+      const h = n.heads.find(h => {
+        const hy = yFromPos(h.p);
+        return n.x > pa.x - 0.3 && n.x - pa.x < 3.5 && Math.abs(hy - pa.y) < 1.2;
+      });
+      if (h) { h.acc = pa.acc; pending.splice(i, 1); break; }
+    }
+  }
+}

@@ -1,0 +1,616 @@
+// Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
+
+import { newDoc, buildEvents, pitchesForNote, pitchName, diatonic, CLEFS } from './model.js';
+import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, headerWidth } from './render.js';
+import { recognizeGroup, createPDollar, applyPending, describeNote, DURS } from './recognizer.js';
+import { SYMBOL_LABELS } from './templates.js';
+import { ensureAudio, preview, playEvents } from './audio.js';
+import { toMusicXML } from './musicxml.js';
+
+const $ = id => document.getElementById(id);
+const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink');
+const NS = 'http://www.w3.org/2000/svg';
+
+// ---------- kalıcı depolama ----------
+const store = {
+  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* depolama kapalı */ } },
+};
+
+const settings = Object.assign({ zoom: 24, delay: 600, showInk: false, sound: true, finger: false }, store.get('nd.settings', {}));
+let doc = store.get('nd.doc', null) || newDoc();
+let templates = store.get('nd.templates', []);
+let pd = createPDollar(templates);
+
+let mode = 'pen';
+let undoStack = [], redoStack = [];
+let layouts = [];
+let selected = null;      // sembol id
+let selectedHeadP = null;
+let stopPlayback = null;
+let pendingAcc = [];      // {staff, x, y, acc, t}
+
+// ---------- yardımcılar ----------
+const S = () => settings.zoom;
+function snapshot() { return JSON.stringify(doc); }
+function pushUndo() {
+  undoStack.push(snapshot());
+  if (undoStack.length > 100) undoStack.shift();
+  redoStack = [];
+  updateUndoButtons();
+}
+function updateUndoButtons() { $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length; }
+let saveTimer = null;
+function changed() {
+  render();
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(() => store.set('nd.doc', doc), 300);
+}
+function newId() { return 's' + (doc.nextId++); }
+
+let toastTimer = null;
+function toast(msg, bad = false) {
+  const t = $('toast');
+  t.textContent = msg;
+  t.classList.toggle('bad', bad);
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), bad ? 2600 : 1400);
+}
+
+// ---------- çizim ----------
+function widthSpaces() { return sheet.clientWidth / S(); }
+
+function render() {
+  const s = S();
+  const w = sheet.clientWidth;
+  const h = doc.staves.length * SYS_H * s;
+  svg.setAttribute('width', w);
+  svg.setAttribute('height', h);
+  scaleG.setAttribute('transform', `scale(${s})`);
+  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk });
+  layouts = res.layouts;
+  let extra = '';
+  for (const pa of pendingAcc) {
+    extra += `<g style="color:var(--pending)" transform="translate(0 ${pa.staff * SYS_H + STAFF_TOP})">${accidentalSvg(pa.acc, pa.x - 0.5, pa.y)}</g>`;
+  }
+  musicG.innerHTML = res.svg + extra;
+  if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
+  $('title').value = doc.title;
+}
+
+function staffOfY(y) { return Math.max(0, Math.min(doc.staves.length - 1, Math.floor(y / SYS_H))); }
+function toLocal(pt, staff) { return { x: pt.x, y: pt.y - staff * SYS_H - STAFF_TOP }; }
+
+/** Tanıyıcıya verilecek mevcut sembol bilgisi */
+function contextFor(staff) {
+  const lay = layouts[staff];
+  const notes = [], symbols = [];
+  if (lay) {
+    for (const [id, g] of lay.geoms) {
+      symbols.push({ id, box: g.box });
+      if (g.type !== 'note') continue;
+      notes.push({
+        id, x: g.sym.x, dur: g.sym.dur, dots: g.sym.dots, beam: g.beamed ? g.sym.beam : null,
+        heads: g.heads.map(h => ({ x: h.x, y: h.y, p: h.p, acc: h.acc })),
+        hasStem: g.hasStem, stemDir: g.dir, tip: g.hasStem ? { x: g.stemX, y: g.tip } : null,
+      });
+    }
+  }
+  return { notes, symbols, pd };
+}
+
+// ---------- kalem girişi ----------
+let current = null;     // çizilen çizgi {pts, el, kind}
+let group = null;       // bekleyen grup {strokes:[{pts, el}], staff, box}
+let groupTimer = null;
+let penSeenAt = 0;
+let touchScroll = null;
+let eraseBatch = null;
+
+function eventPoint(e, rect) {
+  return { x: (e.clientX - rect.left) / S(), y: (e.clientY - rect.top) / S() };
+}
+function isEraserEvent(e) {
+  if (e.pointerType === 'pen' && ((e.buttons & 32) || (e.buttons & 2) || e.button === 5)) return true;
+  if (e.pointerType === 'mouse' && e.button === 2) return true;
+  return false;
+}
+
+svg.addEventListener('contextmenu', e => e.preventDefault());
+
+svg.addEventListener('pointerdown', e => {
+  if (e.pointerType === 'pen') penSeenAt = Date.now();
+  const drawingTouch = e.pointerType === 'touch' && settings.finger;
+  if (e.pointerType === 'touch' && !drawingTouch) {
+    // kaydırma; kalem kullanılırken avuç içini yok say
+    if (Date.now() - penSeenAt < 800 || current) return;
+    touchScroll = { id: e.pointerId, y: e.clientY, top: sheet.scrollTop };
+    try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+    return;
+  }
+  if (current) return;
+  e.preventDefault();
+  ensureAudio();
+  const rect = svg.getBoundingClientRect();
+  const pt = eventPoint(e, rect);
+
+  if (mode === 'select') { handleSelectTap(pt); return; }
+
+  const erasing = mode === 'erase' || isEraserEvent(e);
+  clearTimeout(groupTimer);
+  try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+  const el = document.createElementNS(NS, 'polyline');
+  el.setAttribute('class', 'inkline' + (erasing ? ' erase' : mode === 'teach' ? ' teach' : ''));
+  inkG.appendChild(el);
+  current = { id: e.pointerId, pts: [pt], el, erasing, rect };
+  el.setAttribute('points', `${pt.x},${pt.y}`);
+  if (erasing) { eraseBatch = eraseBatch || { ids: new Set() }; eraseAt(pt); }
+});
+
+svg.addEventListener('pointermove', e => {
+  if (touchScroll && e.pointerId === touchScroll.id) {
+    sheet.scrollTop = touchScroll.top - (e.clientY - touchScroll.y);
+    return;
+  }
+  if (!current || e.pointerId !== current.id) return;
+  if (e.pointerType === 'pen') penSeenAt = Date.now();
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  let attr = current.el.getAttribute('points');
+  for (const ce of (evs.length ? evs : [e])) {
+    const pt = eventPoint(ce, current.rect);
+    const last = current.pts[current.pts.length - 1];
+    if (Math.hypot(pt.x - last.x, pt.y - last.y) < 0.03) continue;
+    current.pts.push(pt);
+    attr += ` ${pt.x.toFixed(3)},${pt.y.toFixed(3)}`;
+    if (current.erasing) eraseAt(pt);
+  }
+  current.el.setAttribute('points', attr);
+});
+
+function endPointer(e) {
+  if (touchScroll && e.pointerId === touchScroll.id) { touchScroll = null; return; }
+  if (!current || e.pointerId !== current.id) return;
+  if (e.pointerType === 'pen') penSeenAt = Date.now();
+  const st = current;
+  current = null;
+  if (st.erasing) {
+    st.el.remove();
+    commitErase();
+    return;
+  }
+  addStrokeToGroup(st);
+}
+svg.addEventListener('pointerup', endPointer);
+svg.addEventListener('pointercancel', e => {
+  if (current && e.pointerId === current.id) { current.el.remove(); current = null; }
+  if (touchScroll && e.pointerId === touchScroll.id) touchScroll = null;
+});
+
+function strokeBox(pts) {
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  return { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+}
+
+function addStrokeToGroup(st) {
+  const box = strokeBox(st.pts);
+  const staff = staffOfY((box.minY + box.maxY) / 2);
+  if (group) {
+    const gap = Math.max(box.minX - group.box.maxX, group.box.minX - box.maxX, 0);
+    if (staff !== group.staff || gap > 2.5) finalizeGroup();
+  }
+  if (!group) group = { strokes: [], staff, box: { ...box } };
+  group.strokes.push(st);
+  group.box = {
+    minX: Math.min(group.box.minX, box.minX), maxX: Math.max(group.box.maxX, box.maxX),
+    minY: Math.min(group.box.minY, box.minY), maxY: Math.max(group.box.maxY, box.maxY),
+  };
+  clearTimeout(groupTimer);
+  groupTimer = setTimeout(finalizeGroup, settings.delay);
+}
+
+function finalizeGroup() {
+  clearTimeout(groupTimer);
+  if (!group) return;
+  const g = group;
+  group = null;
+  const strokes = g.strokes.map(s => s.pts.map(p => toLocal(p, g.staff)));
+  if (mode === 'teach') { openTeach(strokes, g); return; }
+
+  pendingAcc = pendingAcc.filter(p => Date.now() - p.t < 20000);
+  const res = recognizeGroup(strokes, contextFor(g.staff));
+  if (!res.ops.length) {
+    if (res.label === null) {
+      g.strokes.forEach(s => { s.el.classList.add('bad'); setTimeout(() => { s.el.style.opacity = 0; }, 300); setTimeout(() => s.el.remove(), 900); });
+      toast('Tanınamadı — Seç ile düzeltebilir ya da Öğret ile tanıtabilirsiniz', true);
+    } else {
+      g.strokes.forEach(s => s.el.remove());
+      if (res.label) toast(res.label);
+    }
+    return;
+  }
+  g.strokes.forEach(s => s.el.remove());
+  pushUndo();
+  let soundIds = [];
+  for (const op of res.ops) soundIds = soundIds.concat(applyOp(op, g.staff, strokes));
+  if (g.staff === doc.staves.length - 1) doc.staves.push({ clef: doc.staves[g.staff].clef });
+  changed();
+  if (res.label) toast(res.label);
+  if (settings.sound && soundIds.length) {
+    const midis = soundIds.flatMap(id => pitchesForNote(doc, id).map(p => p.midi));
+    if (midis.length) preview(midis, 0.45);
+  }
+}
+
+function roundInk(strokes) { return strokes.map(s => s.map(p => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100])); }
+
+/** Tanıma sonucunu belgeye uygula; ses için nota id'leri döndürür */
+function applyOp(op, staff, strokes) {
+  const find = id => doc.symbols.find(s => s.id === id);
+  switch (op.op) {
+    case 'addNotes': {
+      const created = op.notes.map(n => ({ id: newId(), type: 'note', staff, x: n.x, heads: n.heads, dur: n.dur, dots: n.dots }));
+      applyPending(created, pendingAcc.filter(p => p.staff === staff).map(p => Object.assign(p, {})));
+      // uygulanan bekleyenleri listeden çıkar
+      pendingAcc = pendingAcc.filter(p => !created.some(n => n.x > p.x - 0.3 && n.x - p.x < 3.5 && n.heads.some(h => h.acc === p.acc && Math.abs((8 - h.p) / 2 - p.y) < 1.2)));
+      // mürekkebi en yakın notaya ver
+      strokes.forEach((s, i) => {
+        const cx = s.reduce((a, p) => a + p.x, 0) / s.length;
+        let best = created[0];
+        for (const n of created) if (Math.abs(n.x - cx) < Math.abs(best.x - cx)) best = n;
+        best.ink = (best.ink || []).concat(roundInk([s]));
+      });
+      for (const grp of op.beams || []) {
+        const ids = grp.map(n => created[op.notes.indexOf(n)]).filter(Boolean);
+        if (ids.length >= 2) { const b = 'b' + (doc.nextId++); ids.forEach(n => { n.beam = b; }); }
+      }
+      doc.symbols.push(...created);
+      return created.map(n => n.id);
+    }
+    case 'modify': {
+      const s = find(op.id);
+      if (s) { const { hasStem, ...rest } = op.changes; Object.assign(s, rest); s.ink = (s.ink || []).concat(roundInk(strokes)); }
+      return s ? [s.id] : [];
+    }
+    case 'setAcc': {
+      const s = find(op.id);
+      if (s) { const h = s.heads.find(h => h.p === op.p) || s.heads[0]; h.acc = op.acc; }
+      return s ? [s.id] : [];
+    }
+    case 'pendingAcc':
+      pendingAcc.push({ staff, x: op.x, y: op.y, acc: op.acc, t: Date.now() });
+      return [];
+    case 'addSymbol': {
+      doc.symbols.push({ id: newId(), staff, ...op.symbol, ink: roundInk(strokes) });
+      return [];
+    }
+    case 'erase':
+      doc.symbols = doc.symbols.filter(s => !op.ids.includes(s.id));
+      return [];
+    case 'beam': {
+      const syms = op.ids.map(find).filter(Boolean);
+      const same = syms.every(s => s.beam && s.beam === syms[0].beam);
+      if (same) syms.forEach(s => { s.dur = DURS[Math.min(DURS.length - 1, DURS.indexOf(s.dur) + 1)]; });
+      else {
+        const b = 'b' + (doc.nextId++);
+        syms.forEach(s => { s.beam = b; if (['w', 'h', 'q'].includes(s.dur)) s.dur = '8'; });
+      }
+      return [];
+    }
+  }
+  return [];
+}
+
+// ---------- silgi ----------
+function eraseAt(pt) {
+  const staff = staffOfY(pt.y);
+  const lay = layouts[staff];
+  if (!lay) return;
+  const lp = toLocal(pt, staff);
+  for (const [id, g] of lay.geoms) {
+    const b = g.box;
+    if (lp.x >= b.minX - 0.2 && lp.x <= b.maxX + 0.2 && lp.y >= b.minY - 0.2 && lp.y <= b.maxY + 0.2 && !eraseBatch.ids.has(id)) {
+      eraseBatch.ids.add(id);
+      const el = musicG.querySelector(`[data-id="${id}"]`);
+      if (el) el.style.opacity = 0.25;
+    }
+  }
+  // bekleyen arıza
+  pendingAcc = pendingAcc.filter(p => !(p.staff === staff && Math.abs(p.x - 0.5 - lp.x) < 1 && Math.abs(p.y - lp.y) < 1.5));
+}
+function commitErase() {
+  const ids = eraseBatch ? [...eraseBatch.ids] : [];
+  eraseBatch = null;
+  if (!ids.length) { render(); return; }
+  pushUndo();
+  doc.symbols = doc.symbols.filter(s => !ids.includes(s.id));
+  changed();
+  toast(`${ids.length} sembol silindi`);
+}
+
+// ---------- seçim ve düzenleyici ----------
+function hitTest(pt) {
+  const staff = staffOfY(pt.y);
+  const lay = layouts[staff];
+  const lp = toLocal(pt, staff);
+  let best = null, bd = Infinity;
+  if (lay) for (const [id, g] of lay.geoms) {
+    const b = g.box;
+    const dx = Math.max(b.minX - lp.x, 0, lp.x - b.maxX), dy = Math.max(b.minY - lp.y, 0, lp.y - b.maxY);
+    const d = Math.hypot(dx, dy);
+    if (d < 0.6 && d < bd) { bd = d; best = { id, g, lp }; }
+  }
+  return { staff, lp, hit: best };
+}
+
+function handleSelectTap(pt) {
+  const { staff, lp, hit } = hitTest(pt);
+  if (!hit && lp.x < 3.4 && lp.y > -1.5 && lp.y < 5.5) {
+    pushUndo();
+    const st = doc.staves[staff];
+    st.clef = st.clef === 'treble' ? 'bass' : 'treble';
+    changed();
+    toast(`${CLEFS[st.clef].label} anahtarı`);
+    return;
+  }
+  if (!hit) { closeEditor(); return; }
+  selected = hit.id;
+  const sym = hit.g.sym;
+  if (sym.type === 'note') {
+    let bh = sym.heads[0], bd = Infinity;
+    for (const h of hit.g.heads) { const d = Math.abs(h.y - lp.y); if (d < bd) { bd = d; bh = h; } }
+    selectedHeadP = bh.p;
+    if (settings.sound) preview(pitchesForNote(doc, sym.id).map(p => p.midi), 0.4);
+  }
+  render();
+  openEditor();
+}
+
+function selSym() { return doc.symbols.find(s => s.id === selected); }
+
+function openEditor() {
+  const s = selSym();
+  if (!s) return closeEditor();
+  const ed = $('editor');
+  ed.hidden = false;
+  const isNote = s.type === 'note', isRest = s.type === 'rest';
+  $('edDur').style.display = s.type === 'bar' ? 'none' : '';
+  $('edPitch').style.display = s.type === 'bar' ? 'none' : '';
+  [...ed.querySelectorAll('[data-dur]')].forEach(b => b.classList.toggle('on', b.dataset.dur === s.dur));
+  $('edDot').classList.toggle('on', !!s.dots);
+  [...ed.querySelectorAll('[data-acc]')].forEach(b => { b.style.display = isNote ? '' : 'none'; });
+  $('edUp').style.display = $('edDown').style.display = isNote ? '' : 'none';
+  if (isNote) {
+    const h = s.heads.find(h => h.p === selectedHeadP) || s.heads[0];
+    [...ed.querySelectorAll('[data-acc]')].forEach(b => b.classList.toggle('on', (h.acc || '') === b.dataset.acc));
+  }
+  $('edToRest').textContent = isRest ? 'Nota yap' : 'Sus yap';
+  $('edUnbeam').style.display = s.beam ? '' : 'none';
+  let info = '';
+  if (isNote) {
+    const ps = pitchesForNote(doc, s.id);
+    info = `${describeNote(s)} · ${ps.map(p => pitchName(p.d, p.alter)).join(' ')}`;
+  } else if (isRest) info = 'Sus';
+  else info = 'Ölçü çizgisi';
+  $('edInfo').textContent = info;
+}
+function closeEditor() {
+  $('editor').hidden = true;
+  if (selected) { selected = null; render(); }
+}
+function editSel(fn) {
+  const s = selSym();
+  if (!s) return;
+  pushUndo();
+  fn(s);
+  changed();
+  openEditor();
+}
+
+$('editor').addEventListener('click', e => {
+  const b = e.target.closest('button');
+  if (!b) return;
+  if (b.dataset.dur) editSel(s => { s.dur = b.dataset.dur; if (['w', 'h', 'q'].includes(s.dur)) delete s.beam; });
+  else if (b.dataset.acc !== undefined) editSel(s => {
+    const h = s.heads.find(h => h.p === selectedHeadP) || s.heads[0];
+    h.acc = b.dataset.acc || null;
+    if (settings.sound) setTimeout(() => preview(pitchesForNote(doc, s.id).map(p => p.midi), 0.4));
+  });
+});
+$('edDot').onclick = () => editSel(s => { s.dots = s.dots ? 0 : 1; });
+$('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(pitchesForNote(doc, s.id).map(p => p.midi), 0.35)); });
+$('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(pitchesForNote(doc, s.id).map(p => p.midi), 0.35)); });
+$('edToRest').onclick = () => editSel(s => {
+  if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
+  else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
+});
+$('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
+$('edDelete').onclick = () => { const s = selSym(); if (!s) return; pushUndo(); doc.symbols = doc.symbols.filter(x => x !== s); closeEditor(); changed(); };
+$('edClose').onclick = closeEditor;
+$('edPlay').onclick = () => startPlayback(selected);
+
+// ---------- çalma ----------
+function startPlayback(fromId = null) {
+  finalizeGroup();
+  if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
+  const events = buildEvents(doc);
+  if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }
+  let from = 0;
+  if (fromId) { const ev = events.find(e => e.syms.some(s => s.id === fromId)); if (ev) from = ev.time; }
+  const btn = $('play');
+  btn.classList.add('playing'); btn.textContent = '■ Durdur';
+  let lastStaff = -1;
+  stopPlayback = playEvents(events, doc.tempo, ids => {
+    musicG.querySelectorAll('.playing').forEach(el => el.classList.remove('playing'));
+    for (const id of ids) {
+      const el = musicG.querySelector(`[data-id="${id}"]`);
+      if (el) el.classList.add('playing');
+      const s = doc.symbols.find(x => x.id === id);
+      if (s && s.staff !== lastStaff) {
+        lastStaff = s.staff;
+        const top = s.staff * SYS_H * S();
+        if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
+      }
+    }
+  }, () => { stopPlayback = null; btn.classList.remove('playing'); btn.textContent = '▶ Çal'; }, from);
+  const origStop = stopPlayback;
+  stopPlayback = () => { origStop(); btn.classList.remove('playing'); btn.textContent = '▶ Çal'; };
+}
+$('play').onclick = () => startPlayback(null);
+
+// ---------- araç çubuğu ----------
+document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+function setMode(m) {
+  finalizeGroup();
+  mode = m;
+  document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+  if (m !== 'select') closeEditor();
+  const hints = { pen: 'Kalem: porteye yazın', erase: 'Silgi: silmek istediğinizin üstünden geçin', select: 'Seç: düzenlemek için sembole dokunun', teach: 'Öğret: bir sembol çizin, ne olduğunu söyleyin' };
+  toast(hints[m]);
+}
+$('undo').onclick = () => {
+  finalizeGroup();
+  if (!undoStack.length) return;
+  redoStack.push(snapshot());
+  doc = JSON.parse(undoStack.pop());
+  updateUndoButtons(); changed();
+};
+$('redo').onclick = () => {
+  if (!redoStack.length) return;
+  undoStack.push(snapshot());
+  doc = JSON.parse(redoStack.pop());
+  updateUndoButtons(); changed();
+};
+$('addStaff').onclick = () => { pushUndo(); doc.staves.push({ clef: doc.staves[doc.staves.length - 1]?.clef || 'treble' }); changed(); };
+$('title').onchange = () => { pushUndo(); doc.title = $('title').value.trim() || 'Adsız'; changed(); };
+
+// ---------- menü ----------
+const KEY_NAMES = {
+  0: 'Yok — Do majör / La minör',
+  1: '1♯ — Sol majör / Mi minör', 2: '2♯ — Re majör / Si minör', 3: '3♯ — La majör / Fa♯ minör',
+  4: '4♯ — Mi majör / Do♯ minör', 5: '5♯ — Si majör / Sol♯ minör', 6: '6♯ — Fa♯ majör / Re♯ minör', 7: '7♯ — Do♯ majör / La♯ minör',
+  '-1': '1♭ — Fa majör / Re minör', '-2': '2♭ — Si♭ majör / Sol minör', '-3': '3♭ — Mi♭ majör / Do minör',
+  '-4': '4♭ — La♭ majör / Fa minör', '-5': '5♭ — Re♭ majör / Si♭ minör', '-6': '6♭ — Sol♭ majör / Mi♭ minör', '-7': '7♭ — Do♭ majör / La♭ minör',
+};
+const keySel = $('keySig');
+for (let k = -7; k <= 7; k++) { const o = document.createElement('option'); o.value = k; o.textContent = KEY_NAMES[k]; keySel.appendChild(o); }
+[...keySel.options].sort((a, b) => Math.abs(a.value) - Math.abs(b.value) || b.value - a.value).forEach(o => keySel.appendChild(o));
+
+function syncMenu() {
+  keySel.value = doc.keySig;
+  $('timeSig').value = doc.time.join('/');
+  $('tempo').value = doc.tempo;
+  $('zoom').value = settings.zoom;
+  $('delay').value = settings.delay;
+  $('delayVal').textContent = settings.delay + ' ms';
+  $('showInk').checked = settings.showInk;
+  $('sound').checked = settings.sound;
+  $('finger').checked = settings.finger;
+}
+function saveSettings() { store.set('nd.settings', settings); }
+$('menuBtn').onclick = () => { finalizeGroup(); syncMenu(); $('menu').showModal(); };
+keySel.onchange = () => { pushUndo(); doc.keySig = +keySel.value; changed(); };
+$('timeSig').onchange = () => { pushUndo(); doc.time = $('timeSig').value.split('/').map(Number); changed(); };
+$('tempo').onchange = () => { pushUndo(); doc.tempo = Math.max(20, Math.min(300, +$('tempo').value || 90)); changed(); };
+$('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(); };
+$('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').textContent = settings.delay + ' ms'; saveSettings(); };
+$('showInk').onchange = () => { settings.showInk = $('showInk').checked; saveSettings(); render(); };
+$('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };
+$('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };
+$('helpBtn').onclick = () => { $('menu').close(); $('help').showModal(); };
+
+function download(name, text, type) {
+  const blob = new Blob([text], { type });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
+}
+const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
+$('newDoc').onclick = () => {
+  if (doc.symbols.length && !confirm('Mevcut nota silinsin mi? (Geri al ile dönebilirsiniz)')) return;
+  pushUndo(); const t = doc; doc = newDoc(); doc.time = t.time; doc.tempo = t.tempo; pendingAcc = []; changed(); $('menu').close();
+};
+$('saveDoc').onclick = () => download(safeName() + '.json', JSON.stringify(doc, null, 1), 'application/json');
+$('exportXml').onclick = () => download(safeName() + '.musicxml', toMusicXML(doc), 'application/vnd.recordare.musicxml+xml');
+$('openDoc').onclick = () => $('fileInput').click();
+$('fileInput').onchange = async () => {
+  const file = $('fileInput').files[0];
+  if (!file) return;
+  try {
+    const d = JSON.parse(await file.text());
+    if (!Array.isArray(d.symbols) || !Array.isArray(d.staves)) throw new Error('biçim');
+    pushUndo(); doc = Object.assign(newDoc(), d); changed(); $('menu').close(); toast('Açıldı: ' + doc.title);
+  } catch { toast('Dosya okunamadı', true); }
+  $('fileInput').value = '';
+};
+
+// ---------- öğret ----------
+let teachStrokes = null;
+function openTeach(strokes, g) {
+  g.strokes.forEach(s => s.el.remove());
+  teachStrokes = strokes;
+  const all = strokes.flat();
+  const xs = all.map(p => p.x), ys = all.map(p => p.y);
+  const minX = Math.min(...xs), minY = Math.min(...ys), w = Math.max(...xs) - minX, h = Math.max(...ys) - minY;
+  const pad = 0.6, size = Math.max(w, h) + pad * 2;
+  const pv = $('teachPreview');
+  pv.setAttribute('viewBox', `${minX - pad - (size - w - 2 * pad) / 2} ${minY - pad - (size - h - 2 * pad) / 2} ${size} ${size}`);
+  pv.innerHTML = strokes.map(s => `<polyline points="${s.map(p => `${p.x},${p.y}`).join(' ')}" fill="none" stroke="currentColor" stroke-width="${size / 50}" stroke-linecap="round" stroke-linejoin="round"/>`).join('');
+  const box = $('teachButtons');
+  box.innerHTML = '';
+  for (const [name, label] of Object.entries(SYMBOL_LABELS)) {
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = label;
+    b.onclick = () => {
+      templates.push({ name, strokes: teachStrokes.map(s => s.map(p => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }))) });
+      store.set('nd.templates', templates);
+      pd = createPDollar(templates);
+      $('teach').close();
+      toast(`${label} öğrenildi (${templates.filter(t => t.name === name).length}. örnek)`);
+    };
+    box.appendChild(b);
+  }
+  $('teach').showModal();
+}
+$('teachClear').onclick = () => {
+  if (!confirm('Öğretilen tüm örnekler silinsin mi?')) return;
+  templates = []; store.set('nd.templates', templates); pd = createPDollar(templates); $('teach').close(); toast('Öğretilenler sıfırlandı');
+};
+
+// ---------- başlat ----------
+window.addEventListener('resize', () => render());
+document.addEventListener('keydown', e => {
+  if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); $('undo').click(); }
+  if ((e.ctrlKey || e.metaKey) && e.key === 'y') { e.preventDefault(); $('redo').click(); }
+  if (e.key === ' ' && e.target === document.body) { e.preventDefault(); startPlayback(null); }
+  if ((e.key === 'Delete' || e.key === 'Backspace') && selected && e.target === document.body) $('edDelete').click();
+});
+updateUndoButtons();
+render();
+if (!store.get('nd.seenHelp', false)) { store.set('nd.seenHelp', true); setTimeout(() => $('help').showModal(), 400); }
+
+if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+  navigator.serviceWorker.register('sw.js').catch(() => { /* çevrimdışı önbellek kurulamadı */ });
+}
+
+// Test/otomasyon yardımcısı: porte aralığı birimiyle çizgi çiz
+window.__nd = {
+  get doc() { return doc; },
+  layouts: () => layouts,
+  finalize: finalizeGroup,
+  draw(strokes, staff = 0) {
+    const rect = svg.getBoundingClientRect();
+    for (const s of strokes) {
+      const pts = s.map(p => ({ clientX: rect.left + p.x * S(), clientY: rect.top + (p.y + staff * SYS_H + STAFF_TOP) * S() }));
+      const opts = { pointerId: 99, pointerType: 'pen', bubbles: true, buttons: 1, button: 0 };
+      svg.dispatchEvent(new PointerEvent('pointerdown', { ...opts, ...pts[0] }));
+      for (const p of pts.slice(1)) svg.dispatchEvent(new PointerEvent('pointermove', { ...opts, ...p }));
+      svg.dispatchEvent(new PointerEvent('pointerup', { ...opts, ...pts[pts.length - 1], buttons: 0 }));
+    }
+  },
+  reset() { doc = newDoc(); undoStack = []; redoStack = []; pendingAcc = []; changed(); },
+};

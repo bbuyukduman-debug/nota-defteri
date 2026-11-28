@@ -1,0 +1,102 @@
+﻿// Tanıyıcı testi: gürültülü sentetik "el yazısı" çizgileriyle.
+import { recognizeGroup, createPDollar, yFromPos } from '../js/recognizer.js';
+
+let seed = 7;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const jitter = (a = 0.06) => (rnd() - 0.5) * 2 * a;
+
+function line(x1, y1, x2, y2, n = 20) {
+  return Array.from({ length: n + 1 }, (_, i) => ({ x: x1 + (x2 - x1) * i / n + jitter(0.03), y: y1 + (y2 - y1) * i / n + jitter(0.03) }));
+}
+function ellipse(cx, cy, rx = 0.6, ry = 0.45, turns = 1.05, start = null) {
+  const n = 40, a0 = start ?? rnd() * 6;
+  return Array.from({ length: n + 1 }, (_, i) => {
+    const a = a0 + turns * 2 * Math.PI * i / n;
+    return { x: cx + rx * Math.cos(a) + jitter(0.04), y: cy + ry * Math.sin(a) + jitter(0.04) };
+  });
+}
+function scribble(cx, cy) { // içi dolu baş
+  const pts = [];
+  for (let i = 0; i <= 60; i++) {
+    const t = i / 60;
+    pts.push({ x: cx - 0.55 + 1.1 * ((i % 10) < 5 ? (i % 5) / 5 : 1 - (i % 5) / 5) + jitter(0.05), y: cy - 0.4 + 0.8 * t + jitter(0.05) });
+  }
+  return pts;
+}
+function poly(points, step = 0.08) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x1, y1] = points[i], [x2, y2] = points[i + 1];
+    const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / step));
+    for (let k = 0; k < n; k++) out.push({ x: x1 + (x2 - x1) * k / n + jitter(0.04), y: y1 + (y2 - y1) * k / n + jitter(0.04) });
+  }
+  return out;
+}
+const T = (pts, dx, dy, s = 1) => pts.map(p => ({ x: p.x * s + dx, y: p.y * s + dy }));
+
+const pd = createPDollar();
+const ctxEmpty = { notes: [], symbols: [], pd };
+let pass = 0, fail = 0;
+function check(name, got, want) {
+  const ok = JSON.stringify(got) === JSON.stringify(want);
+  if (ok) pass++; else { fail++; console.log(`✗ ${name} [${globalThis.__lastLabel}]\n   beklenen: ${JSON.stringify(want)}\n   gelen:    ${JSON.stringify(got)}`); }
+}
+const sum = r => (globalThis.__lastLabel = r.label, r.ops).map(o => o.op === 'addNotes'
+  ? o.notes.map(n => `${n.dur}${'.'.repeat(n.dots)}:${n.heads.map(h => h.p + (h.acc ? h.acc[0] : '')).join('+')}`).join(' ') + (o.beams.length ? ` beam${o.beams.length}` : '')
+  : o.op === 'addSymbol' ? `${o.symbol.type}:${o.symbol.dur || o.symbol.kind}` : o.op === 'modify' ? `mod:${JSON.stringify(o.changes)}` : o.op === 'setAcc' || o.op === 'pendingAcc' ? `${o.op}:${o.acc}` : o.op).join(',');
+
+for (let trial = 0; trial < 5; trial++) {
+  const y3 = yFromPos(3); // A4 (2. aralık)
+  const y6 = yFromPos(6);
+  check('boş baş = birlik', sum(recognizeGroup([ellipse(5, y3)], ctxEmpty)), 'w:3');
+  check('boş baş+sap = ikilik', sum(recognizeGroup([ellipse(5, y3), line(5.6, y3, 5.6, y3 - 3.4)], ctxEmpty)), 'h:3');
+  check('dolu baş+sap = dörtlük', sum(recognizeGroup([scribble(5, y3), line(5.6, y3, 5.6, y3 - 3.4)], ctxEmpty)), 'q:3');
+  check('dolu baş+aşağı sap', sum(recognizeGroup([scribble(5, y6), line(4.42, y6, 4.42, y6 + 3.4)], ctxEmpty)), 'q:6');
+  check('sekizlik (bayrak)', sum(recognizeGroup([scribble(5, y3), line(5.6, y3, 5.6, y3 - 3.4),
+    poly([[5.6, y3 - 3.4], [5.9, y3 - 2.8], [6.5, y3 - 2.3], [6.3, y3 - 1.5]])], ctxEmpty)), '8:3');
+  check('onaltılık (2 bayrak)', sum(recognizeGroup([scribble(5, y3), line(5.6, y3, 5.6, y3 - 3.4),
+    poly([[5.6, y3 - 3.4], [6.1, y3 - 2.9], [6.4, y3 - 2.3]]), poly([[5.6, y3 - 2.6], [6.1, y3 - 2.1], [6.4, y3 - 1.5]])], ctxEmpty)), '16:3');
+  // tek hamlede baş + sap
+  const headStem = ellipse(5, y3, 0.6, 0.45, 1.0, 0).concat(line(5.6, y3, 5.6, y3 - 3.4).slice(1));
+  check('tek hamle baş+sap', sum(recognizeGroup([headStem], ctxEmpty)), 'h:3');
+  check('noktalı ikilik', sum(recognizeGroup([ellipse(5, y3), line(5.6, y3, 5.6, y3 - 3.4), line(6.3, y3 - 0.4, 6.35, y3 - 0.38, 2)], ctxEmpty)), 'h.:3');
+  check('akor', sum(recognizeGroup([scribble(5, yFromPos(2)), scribble(5, yFromPos(4)), line(5.6, yFromPos(2), 5.6, yFromPos(4) - 3.3)], ctxEmpty)), 'q:2+4');
+  // diyez + nota birlikte
+  const sharp = [line(3.4, y3 - 1.4, 3.35, y3 + 1.5), line(3.95, y3 - 1.6, 3.9, y3 + 1.4), line(3.0, y3 - 0.3, 4.3, y3 - 0.65), line(3.0, y3 + 0.6, 4.3, y3 + 0.25)];
+  check('diyezli dörtlük', sum(recognizeGroup([...sharp, scribble(5.2, y3), line(5.8, y3, 5.8, y3 - 3.4)], ctxEmpty)), 'q:3s');
+  const flat = [poly([[3.6, y3 - 2.2], [3.6, y3 + 0.4], [3.8, y3 - 0.1], [4.1, y3 - 0.3], [4.35, y3 - 0.15], [4.3, y3 + 0.15], [3.6, y3 + 0.45]])];
+  check('bemollü dörtlük', sum(recognizeGroup([...flat, scribble(5.2, y3), line(5.8, y3, 5.8, y3 - 3.4)], ctxEmpty)), 'q:3f');
+  // yalnız arıza → bekleyen
+  check('yalnız diyez', sum(recognizeGroup(sharp, ctxEmpty)), 'pendingAcc:sharp');
+  check('yalnız bemol', sum(recognizeGroup(flat, ctxEmpty)), 'pendingAcc:flat');
+  const nat = [poly([[3.5, y3 - 1.6], [3.5, y3 + 0.6], [4.3, y3 + 0.35]]), poly([[4.3, y3 + 1.6], [4.3, y3 - 0.6], [3.5, y3 - 0.35]])];
+  check('yalnız natürel', sum(recognizeGroup(nat, ctxEmpty)), 'pendingAcc:natural');
+  // ölçü çizgisi
+  check('ölçü çizgisi', sum(recognizeGroup([line(10, -0.1, 10.05, 4.1)], ctxEmpty)), 'bar:single');
+  // suslar
+  check('dörtlük sus', sum(recognizeGroup([poly([[8.1, 0.5], [8.75, 1.3], [8.2, 2.0], [8.8, 2.7], [8.25, 2.75], [8.55, 3.4]])], ctxEmpty)), 'rest:q');
+  check('sekizlik sus', sum(recognizeGroup([poly([[8.15, 1.45], [8.0, 1.25], [8.2, 1.1], [8.35, 1.3], [8.2, 1.55], [8.55, 1.5], [8.9, 1.25], [8.4, 3.0]])], ctxEmpty)), 'rest:8');
+  check('birlik sus', sum(recognizeGroup([scribbleBar(8, 1.25)], ctxEmpty)), 'rest:w');
+  check('ikilik sus', sum(recognizeGroup([scribbleBar(8, 1.75)], ctxEmpty)), 'rest:h');
+
+  // mevcut notaya ekleme
+  const existing = { id: 'n1', x: 5, heads: [{ x: 5, y: y3, p: 3 }], hasStem: true, stemDir: 'up', tip: { x: 5.6, y: y3 - 3.5 }, dur: 'q', dots: 0 };
+  const ctx1 = { notes: [existing], symbols: [{ id: 'n1', box: { minX: 4.3, maxX: 5.7, minY: y3 - 3.5, maxY: y3 + 0.5 } }], pd };
+  check('sonradan bayrak', sum(recognizeGroup([poly([[5.65, y3 - 3.4], [6.0, y3 - 2.8], [6.5, y3 - 2.3], [6.3, y3 - 1.6]])], ctx1)), 'mod:{"dur":"8"}');
+  check('sonradan nokta', sum(recognizeGroup([line(6.1, y3 - 0.35, 6.15, y3 - 0.33, 2)], ctx1)), 'mod:{"dots":1}');
+  check('sonradan diyez', sum(recognizeGroup(sharp, ctx1)), 'setAcc:sharp');
+  check('karalama silme', sum(recognizeGroup([poly([[4, y3 - 1], [6, y3 - 0.6], [4, y3 - 0.2], [6, y3 + 0.2], [4, y3 + 0.5], [6, y3 + 0.8]])], ctx1)), 'erase');
+  const n2 = { ...existing, id: 'n2', x: 8, heads: [{ x: 8, y: y3, p: 3 }], tip: { x: 8.6, y: y3 - 3.5 } };
+  check('kiriş', sum(recognizeGroup([line(5.6, y3 - 3.4, 8.6, y3 - 3.45)], { ...ctx1, notes: [existing, n2] })), 'beam');
+  const stemless = { ...existing, id: 'n3', hasStem: false, tip: null, dur: 'w' };
+  check('sonradan sap', sum(recognizeGroup([line(5.6, y3 + 0.1, 5.6, y3 - 3.3)], { ...ctx1, notes: [stemless] })), 'mod:{"hasStem":true,"dur":"h"}');
+}
+
+function scribbleBar(x, cy) {
+  const pts = [];
+  for (let i = 0; i <= 8; i++) pts.push({ x: x - 0.6 + (i % 2) * 1.2 + jitter(0.04), y: cy - 0.22 + 0.055 * i + jitter(0.02) });
+  return pts;
+}
+
+console.log(`\n${pass} geçti, ${fail} kaldı`);
+process.exit(fail ? 1 : 0);
