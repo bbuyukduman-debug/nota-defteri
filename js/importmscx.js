@@ -1,0 +1,282 @@
+// MuseScore (.mscz / .mscx) içe aktarma — MuseScore 4 biçimi hedeflenir, MuseScore 3 elden geldiğince.
+// Yol: .mscx okunur → MusicXML'e çevrilir → importMusicXML ile deftere alınır (yerleşim ve işaret mantığı tek yerde).
+// Türk mûsikîsi dosyalarında koma bemolü çoğu kez "Stein çeyrek ton bemolü" (ters bemol) glifiyle yazılır;
+// bu glif AEU koma bemolü olarak okunur.
+
+import { parseXML, unzipEntries, importMusicXML } from './importxml.js';
+import { ACCS } from './accidentals.js';
+
+const kids = (el, name) => el ? el.children.filter(c => c.name === name) : [];
+const kid = (el, name) => el ? el.children.find(c => c.name === name) : undefined;
+const txt = (el, name) => { const k = kid(el, name); return k ? k.text.trim() : undefined; };
+const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+// MuseScore arıza adı → bizim arıza kodu
+const MS_ACC = {
+  accidentalSharp: 'sharp', accidentalFlat: 'flat', accidentalNatural: 'natural',
+  accidentalDoubleSharp: 'sharp', accidentalDoubleFlat: 'flat',
+  accidentalQuarterToneFlatStein: 'b1', accidentalQuarterToneSharpStein: 'd1',
+  accidentalNarrowReversedFlat: 'b1', accidentalReversedFlatArrowDown: 'b1',
+  accidentalThreeQuarterTonesFlatZimmermann: 'b8', accidentalThreeQuarterTonesSharpStein: 'd8',
+  accidentalQuarterToneFlatArrowUp: 'b1', accidentalQuarterToneSharpArrowDown: 'd1',
+};
+for (const [code, a] of Object.entries(ACCS)) MS_ACC[a.smufl] = MS_ACC[a.smufl] || code; // AEU SMuFL adları doğrudan
+const AEU_ONLY = new Set(['b1', 'b4', 'b8', 'd1', 'd5', 'd8']);
+function msAcc(name, warn) {
+  if (!name) return null;
+  if (MS_ACC[name]) {
+    if (/Double/.test(name)) warn('Çift diyez/bemol tek arıza olarak alındı.');
+    return MS_ACC[name];
+  }
+  warn(`Tanınmayan arıza (${name}) en yakın düz arızaya çevrildi.`);
+  return /Flat/i.test(name) ? 'flat' : /Sharp/i.test(name) ? 'sharp' : 'natural';
+}
+
+const STEP = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+const SEMI = [0, 2, 4, 5, 7, 9, 11];
+const FIFTHS_LETTER = [3, 0, 4, 1, 5, 2, 6]; // F C G D A E B
+const TYPE = { whole: 'whole', half: 'half', quarter: 'quarter', eighth: 'eighth', '16th': '16th', '32nd': '32nd', '64th': '32nd', breve: 'whole', long: 'whole' };
+const BEATS = { whole: 4, half: 2, quarter: 1, eighth: 0.5, '16th': 0.25, '32nd': 0.125 };
+
+/** tpc (beşliler çizgisi) → harf ve yarım ton arıza */
+function fromTpc(tpc) {
+  const letter = FIFTHS_LETTER[((tpc + 1) % 7 + 7) % 7];
+  const alter = Math.floor((tpc + 1) / 7) - 2;
+  return { letter, alter };
+}
+
+/** "3/4" gibi süreyi (birlik cinsinden) nota türüne çevir */
+function fracToType(frac) {
+  const [a, b] = frac.split('/').map(Number);
+  const beats = 4 * a / b;
+  for (const [t, v] of Object.entries(BEATS)) {
+    if (Math.abs(v - beats) < 1e-6) return { type: t, dots: 0 };
+    if (Math.abs(v * 1.5 - beats) < 1e-6) return { type: t, dots: 1 };
+    if (Math.abs(v * 1.75 - beats) < 1e-6) return { type: t, dots: 2 };
+  }
+  return { type: 'whole', dots: 0 };
+}
+
+/** .mscx metnini MusicXML'e çevir */
+export function mscxToMusicXML(mscxText) {
+  const warnings = new Set();
+  const warn = w => warnings.add(w);
+  const root = parseXML(mscxText);
+  const ms = kid(root, 'museScore');
+  if (!ms) throw new Error('MuseScore dosyası değil');
+  const version = parseFloat(ms.attrs.version || '0');
+  if (version && version < 3) warn(`Eski MuseScore sürümü (${version}); bazı öğeler eksik gelebilir.`);
+  const score = kid(ms, 'Score');
+  if (!score) throw new Error('Score bulunamadı');
+
+  const meta = {};
+  for (const m of kids(score, 'metaTag')) meta[m.attrs.name] = m.text.trim();
+  const parts = kids(score, 'Part');
+  const staves = kids(score, 'Staff').filter(s => s.attrs.id);
+  if (!staves.length) throw new Error('porte bulunamadı');
+  if (staves.length > 1) warn(`Yalnız ilk porte alındı; ${staves.length - 1} porte (${parts.slice(1).map(p => txt(p, 'trackName')).filter(Boolean).join(', ') || 'diğer bölümler'}) atlandı.`);
+  const staff = staves[0];
+
+  // başlık: VBox içindeki başlık/alt başlık, yoksa üst bilgiler
+  let title = '', subtitle = '';
+  for (const t of kids(kid(staff, 'VBox'), 'Text')) {
+    const style = txt(t, 'style'), val = (kid(t, 'text') || { text: '' }).text.trim();
+    if (style === 'title' && val) title = val;
+    if (style === 'subtitle' && val) subtitle = val.replace(/^\(|\)$/g, '');
+  }
+  title = title || meta.workTitle || meta.movementTitle || 'MuseScore eseri';
+  subtitle = subtitle || meta.subtitle || '';
+  const fullTitle = subtitle ? `${title} — ${subtitle}` : title;
+
+  let isAeu = false;
+  let keyMap = {};          // harf → arıza (donanım; ölçü içi kural importMusicXML'de)
+  let time = [4, 4];
+  let tempo = null;
+  const measuresXml = [];
+  const voltaStops = new Map(); // ölçü no → son numarası
+  let multiVoice = false;
+  const measures = kids(staff, 'Measure');
+
+  measures.forEach((meas, mi) => {
+    const voices = kids(meas, 'voice');
+    if (voices.length > 1 && voices.slice(1).some(v => kids(v, 'Chord').length)) multiVoice = true;
+    const voice = voices[0] || meas; // MuseScore 3'te öğeler doğrudan ölçü altında olabilir
+    let attrs = '', left = '', right = '', notes = '';
+    if (kid(meas, 'startRepeat')) left += '<repeat direction="forward"/>';
+    const endRep = kid(meas, 'endRepeat');
+
+    // önce donanım/ölçü/anahtar
+    for (const el of voice.children) {
+      if (el.name === 'KeySig') {
+        let keyXml;
+        if (txt(el, 'custom') === '1' || kids(el, 'CustDef').length) {
+          keyMap = {};
+          const parts = [];
+          for (const cd of kids(el, 'CustDef')) {
+            const def = kid(cd, 'def');
+            const letter = def ? parseInt(def.attrs.degree, 10) : 0;
+            const acc = msAcc(txt(cd, 'sym'), warn);
+            if (AEU_ONLY.has(acc)) isAeu = true;
+            keyMap[letter] = acc;
+            parts.push(`<key-step>${STEP[letter]}</key-step><key-alter>${(ACCS[acc].cents / 100).toFixed(4)}</key-alter><key-accidental smufl="${ACCS[acc].smufl}">other</key-accidental>`);
+          }
+          keyXml = `<key>${parts.join('')}</key>`;
+        } else {
+          const n = parseInt(txt(el, 'concertKey') ?? txt(el, 'accidental') ?? '0', 10) || 0;
+          keyMap = {};
+          (n > 0 ? [3, 0, 4, 1, 5, 2, 6] : [6, 2, 5, 1, 4, 0, 3]).slice(0, Math.abs(n)).forEach(l => { keyMap[l] = n > 0 ? 'sharp' : 'flat'; });
+          keyXml = `<key><fifths>${n}</fifths></key>`;
+        }
+        attrs += keyXml;
+      }
+      if (el.name === 'TimeSig') {
+        time = [parseInt(txt(el, 'sigN'), 10) || 4, parseInt(txt(el, 'sigD'), 10) || 4];
+        attrs += `<time><beats>${time[0]}</beats><beat-type>${time[1]}</beat-type></time>`;
+      }
+      if (el.name === 'Clef') {
+        const t = txt(el, 'concertClefType') || txt(el, 'clefType') || 'G';
+        attrs += t.startsWith('F') ? '<clef><sign>F</sign><line>4</line></clef>' : '<clef><sign>G</sign><line>2</line></clef>';
+      }
+      if (el.name === 'Tempo' && txt(el, 'tempo') && tempo === null) tempo = Math.round(parseFloat(txt(el, 'tempo')) * 60);
+      if (el.name === 'Spanner' && el.attrs.type === 'Volta' && kid(el, 'Volta')) {
+        const v = kid(el, 'Volta');
+        const n = parseInt(txt(v, 'endings') || (txt(v, 'beginText') || '1').replace(/\D/g, ''), 10) || 1;
+        const len = parseInt(txt(kid(kid(el, 'next'), 'location'), 'measures') || '1', 10) || 1;
+        left += `<ending number="${n}" type="start">${n}.</ending>`;
+        voltaStops.set(mi + len - 1, n);
+      }
+    }
+    if (mi === 0 && !attrs.includes('<key')) attrs = '<key><fifths>0</fifths></key>' + attrs;
+
+    // notalar
+    let pos = 0;              // ölçü içindeki konum (dörtlük)
+    let tuplet = null;        // {count}
+    let beamGroup = null;     // otomatik kiriş grubu {start, notes:[index]}
+    const noteRecs = [];
+    const group = time[1] === 8 && time[0] % 3 === 0 ? 1.5 : 1; // kiriş grubu uzunluğu
+    for (const el of voice.children) {
+      if (el.name === 'Tuplet') { tuplet = { first: true }; continue; }
+      if (el.name === 'endTuplet') { if (noteRecs.length) noteRecs[noteRecs.length - 1].tupletStop = true; tuplet = null; continue; }
+      if (el.name !== 'Chord' && el.name !== 'Rest') continue;
+      const grace = ['acciaccatura', 'appoggiatura', 'grace4', 'grace16', 'grace32', 'grace8after', 'grace16after', 'grace32after'].some(g => kid(el, g));
+      let type = TYPE[txt(el, 'durationType')] || null, dots = parseInt(txt(el, 'dots') || '0', 10);
+      if (!type) { const f = fracToType(txt(el, 'duration') || `${time[0]}/${time[1]}`); type = f.type; dots = f.dots; }
+      const beats = BEATS[type] * (dots === 1 ? 1.5 : dots === 2 ? 1.75 : 1) * (tuplet ? 2 / 3 : 1);
+      const rec = { el, type, dots, grace, rest: el.name === 'Rest', tuplet: !!tuplet, tupletStart: tuplet && tuplet.first, pos, beats };
+      if (tuplet) tuplet.first = false;
+      // otomatik kiriş: aynı vuruş grubundaki ardışık sekizlik ve daha kısa notalar
+      const beamMode = txt(el, 'BeamMode');
+      const beamable = !rec.rest && !grace && BEATS[type] <= 0.5;
+      const g = Math.floor(pos / group + 1e-6);
+      if (beamable && beamMode !== 'no' && beamGroup && beamGroup.g === g && beamMode !== 'begin') beamGroup.idx.push(noteRecs.length);
+      else if (beamable && beamMode !== 'no') beamGroup = { g, idx: [noteRecs.length] };
+      else beamGroup = null;
+      rec.beamGroup = beamable && beamMode !== 'no' ? beamGroup : null;
+      noteRecs.push(rec);
+      if (!grace) pos += beats;
+    }
+
+    for (const rec of noteRecs) {
+      const { el } = rec;
+      const dot = '<dot/>'.repeat(rec.dots);
+      const tm = rec.tuplet ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '';
+      const bg = rec.beamGroup && rec.beamGroup.idx.length > 1 ? rec.beamGroup : null;
+      const bi = bg ? bg.idx.indexOf(noteRecs.indexOf(rec)) : -1;
+      const beam = bg ? `<beam number="1">${bi === 0 ? 'begin' : bi === bg.idx.length - 1 ? 'end' : 'continue'}</beam>` : '';
+      if (rec.rest) {
+        notes += `<note><rest/><duration>1</duration><voice>1</voice><type>${rec.type}</type>${dot}${tm}</note>`;
+        continue;
+      }
+      // chord düzeyi işaretler: legato, süsleme, güfte
+      let chordNota = '';
+      for (const sp of kids(el, 'Spanner')) {
+        if (sp.attrs.type !== 'Slur') continue;
+        if (kid(sp, 'next')) chordNota += '<slur type="start" number="1"/>';
+        if (kid(sp, 'prev')) chordNota += '<slur type="stop" number="1"/>';
+      }
+      const ornEls = [...kids(el, 'Ornament'), ...kids(el, 'Articulation')];
+      for (const o of ornEls) {
+        const st = txt(o, 'subtype') || '';
+        const ox = st === 'ornamentTrill' ? '<trill-mark/>' : st === 'ornamentShortTrill' || st === 'ornamentPrallMordent' ? '<inverted-mordent/>' :
+          st === 'ornamentMordent' ? '<mordent/>' : st === 'ornamentTurn' ? '<turn/>' : '';
+        if (ox) chordNota += `<ornaments>${ox}</ornaments>`;
+      }
+      if (rec.tupletStart) chordNota += '<tuplet type="start"/>';
+      if (rec.tupletStop) chordNota += '<tuplet type="stop"/>';
+      let lyric = '';
+      const ly = kids(el, 'Lyrics').find(l => txt(l, 'placement') !== 'above' && !(l.attrs.no && l.attrs.no !== '0') && (txt(l, 'no') || '0') === '0');
+      if (ly) {
+        const t = (kid(ly, 'text') || { text: '' }).text.trim();
+        if (t) {
+          const syl = txt(ly, 'syllabic') || 'single';
+          const ext = kid(ly, 'ticks_f') || kid(ly, 'ticks') ? '<extend/>' : '';
+          lyric = `<lyric number="1"><syllabic>${syl}</syllabic><text>${esc(t)}</text>${ext}</lyric>`;
+        }
+      }
+      kids(el, 'Note').forEach((n, k) => {
+        const tpc = parseInt(txt(n, 'tpc') ?? '14', 10), pitch = parseInt(txt(n, 'pitch') ?? '60', 10);
+        const { letter, alter } = fromTpc(tpc);
+        const octave = Math.round((pitch - SEMI[letter] - alter) / 12) - 1;
+        const accEl = kid(n, 'Accidental');
+        const accName = accEl ? (txt(accEl, 'subtype') || (kid(accEl, 'subtype') ? '' : accEl.text.trim())) : null;
+        let acc = accName ? msAcc(accName, warn) : null;
+        if (acc && AEU_ONLY.has(acc)) isAeu = true;
+        const sounding = acc || keyMap[letter] || (alter ? (alter > 0 ? 'sharp' : 'flat') : null);
+        const altVal = sounding && ACCS[sounding] ? (isAeu ? ACCS[sounding].cents : ACCS[sounding].west) / 100 : 0;
+        const accXml = acc ? (acc === 'natural' ? '<accidental>natural</accidental>' : `<accidental smufl="${ACCS[acc].smufl}">other</accidental>`) : '';
+        let tie = '', tied = '';
+        for (const sp of kids(n, 'Spanner')) {
+          if (sp.attrs.type !== 'Tie') continue;
+          if (kid(sp, 'next')) { tie += '<tie type="start"/>'; tied += '<tied type="start"/>'; }
+          if (kid(sp, 'prev')) { tie += '<tie type="stop"/>'; tied += '<tied type="stop"/>'; }
+        }
+        if (kid(n, 'Tie')) { tie += '<tie type="start"/>'; tied += '<tied type="start"/>'; } // MuseScore 3
+        const nota = (k === 0 ? chordNota : '') + tied;
+        notes += `<note>${rec.grace ? '<grace slash="yes"/>' : ''}${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letter]}</step>${altVal ? `<alter>${altVal.toFixed(4)}</alter>` : ''}<octave>${octave}</octave></pitch>` +
+          `${rec.grace ? '' : '<duration>1</duration>'}${tie}<voice>1</voice><type>${rec.type}</type>${dot}${accXml}${tm}${k === 0 ? beam : ''}${nota ? `<notations>${nota}</notations>` : ''}${k === 0 ? lyric : ''}</note>`;
+      });
+    }
+
+    if (endRep) right += '<repeat direction="backward"/>';
+    if (voltaStops.has(mi)) right = `<ending number="${voltaStops.get(mi)}" type="${voltaStops.get(mi) === 1 || endRep ? 'stop' : 'discontinue'}"/>` + right;
+    const barStyle = mi === measures.length - 1 ? 'light-heavy' : endRep ? 'light-heavy' : null;
+    measuresXml.push(`<measure number="${mi + 1}">` +
+      (left ? `<barline location="left">${left.includes('forward') ? '<bar-style>heavy-light</bar-style>' : ''}${left}</barline>` : '') +
+      (attrs ? `<attributes>${mi === 0 ? '<divisions>1</divisions>' : ''}${attrs}</attributes>` : '') +
+      (mi === 0 && tempo ? `<direction><sound tempo="${tempo}"/></direction>` : '') +
+      notes +
+      (right || barStyle ? `<barline location="right">${barStyle ? `<bar-style>${barStyle}</bar-style>` : ''}${right}</barline>` : '') +
+      '</measure>');
+  });
+  if (multiVoice) warn('Birden çok ses (voice) var; yalnız ilk ses alındı.');
+
+  // AEU sistemi: koma arızası varsa düz ♭/♯'nin değerlerini AEU'ya göre yeniden yaz (importMusicXML yalnız görünen işareti kullanır)
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>${esc(fullTitle)}</work-title></work>` +
+    `<part-list><score-part id="P1"><part-name>${esc(txt(parts[0], 'trackName') || 'Melodi')}</part-name></score-part></part-list><part id="P1">${measuresXml.join('')}</part></score-partwise>`;
+  return { xml, warnings: [...warnings], aeu: isAeu };
+}
+
+/** .mscz (zip) ya da .mscx metninden deftere eser */
+export async function importMuseScore(fileName, data, lineWidth) {
+  let text;
+  if (/\.mscz$/i.test(fileName)) {
+    const zip = unzipEntries(data);
+    let rootName = null;
+    if (zip.names.includes('META-INF/container.xml')) {
+      // MuseScore 4 kök listesinde stil, küçük resim vb. de var: .mscx olanı seç
+      const c = parseXML(await zip.read('META-INF/container.xml'));
+      const all = [];
+      const walk = el => { if (el.name === 'rootfile') all.push(el.attrs['full-path']); el.children.forEach(walk); };
+      walk(c);
+      rootName = all.find(p => /\.mscx$/i.test(p || '') && zip.names.includes(p)) || null;
+    }
+    rootName = rootName || zip.names.find(n => /\.mscx$/i.test(n));
+    if (!rootName) throw new Error('.mscx bulunamadı');
+    text = await zip.read(rootName);
+  } else text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+  const conv = mscxToMusicXML(text);
+  const res = importMusicXML(conv.xml, lineWidth);
+  if (conv.aeu) res.doc.system = 'aeu';
+  res.warnings = [...conv.warnings, ...res.warnings];
+  return res;
+}

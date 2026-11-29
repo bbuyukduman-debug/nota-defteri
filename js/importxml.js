@@ -41,6 +41,31 @@ async function inflateRaw(bytes) {
   const out = new Response(new Blob([bytes]).stream().pipeThrough(ds));
   return new Uint8Array(await out.arrayBuffer());
 }
+/** ZIP içindeki dosyalar: { names, read(name) → metin } */
+export function unzipEntries(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= 0; i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('zip değil');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const files = {};
+  const dec = new TextDecoder();
+  for (let k = 0; k < count; k++) {
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const nlen = dv.getUint16(p + 28, true), elen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nlen));
+    const lnlen = dv.getUint16(local + 26, true), lelen = dv.getUint16(local + 28, true);
+    files[name] = { method, data: u8.subarray(local + 30 + lnlen + lelen, local + 30 + lnlen + lelen + csize) };
+    p += 46 + nlen + elen + clen;
+  }
+  return {
+    names: Object.keys(files),
+    read: async name => { const f = files[name]; return dec.decode(f.method === 0 ? f.data : await inflateRaw(f.data)); },
+  };
+}
+
 export async function unzipMxl(buf) {
   const u8 = new Uint8Array(buf), dv = new DataView(buf);
   let eocd = -1;

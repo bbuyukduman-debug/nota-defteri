@@ -112,7 +112,7 @@
       <p class="hint">Donanımı ve ölçüyü porteye elle yazın: satır başındaki kesik çizgili <b>donanım</b> ve <b>ölçü</b> alanlarına. Eser ortasındaki ölçü değişikliği ölçü çizgisinden hemen sonra yazılır. Anahtarı değiştirmek için <b>Seç</b> modunda anahtara dokunun.</p>
       <div class="buttons">
         <button type="button" id="newDoc">Yeni eser</button>
-        <button type="button" id="openDoc">Dosyadan ekle (.json, MusicXML)</button>
+        <button type="button" id="openDoc">Dosyadan ekle (.json, MusicXML, MuseScore)</button>
         <button type="button" id="saveDoc">Dışa aktar (.json)</button>
         <button type="button" id="exportXml">MusicXML</button>
         <button type="button" id="pdfDoc">PDF / Yazdır</button>
@@ -120,7 +120,7 @@
         <button type="button" id="helpBtn">Nasıl yazılır?</button>
         <button value="close" class="primary">Tamam</button>
       </div>
-      <input type="file" id="fileInput" accept=".json,.musicxml,.xml,.mxl,application/json,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
+      <input type="file" id="fileInput" accept=".json,.musicxml,.xml,.mxl,.mscz,.mscx,application/json,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
     </form>
   </dialog>
 
@@ -141,7 +141,7 @@
     <form method="dialog" class="menu libmenu">
       <div class="libhead"><h2>Defter</h2><span class="libheadbtns"><button type="button" id="libImport">Dosyadan ekle</button><button type="button" id="libNew" class="primary">+ Yeni eser</button></span></div>
       <div id="libList" class="liblist"></div>
-      <p class="hint">Eserler bu cihazda saklanır; internet gerekmez. Yedek için menüden .json olarak dışa aktarabilirsiniz. "Dosyadan ekle" ile .json yedekleri ya da MuseScore vb. programlardan MusicXML (.musicxml, .mxl) dosyaları eklenir. PDF için yazdırma penceresinde "PDF olarak kaydet"i seçin.</p>
+      <p class="hint">Eserler bu cihazda saklanır; internet gerekmez. Yedek için menüden .json olarak dışa aktarabilirsiniz. "Dosyadan ekle" ile .json yedekleri ya da MuseScore dosyaları (.mscz, .mscx) ve MusicXML (.musicxml, .mxl) eklenir. PDF için yazdırma penceresinde "PDF olarak kaydet"i seçin.</p>
       <div class="buttons"><button value="close" class="primary">Kapat</button></div>
     </form>
   </dialog>
