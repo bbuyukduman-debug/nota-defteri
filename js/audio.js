@@ -65,31 +65,44 @@ export function preview(midis, seconds = 0.5) {
  * events: buildEvents çıktısı; onTick(symIds) çalan sembolleri bildirir.
  * Döndürür: stop()
  */
-export function playEvents(events, tempo, onTick, onEnd, fromTime = 0) {
+export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}) {
   ensureAudio();
   const spb = 60 / tempo;
   const t0 = ctx.currentTime + 0.1;
-  const timeline = [];
-  for (const ev of events) {
-    if (ev.time < fromTime - 1e-6) continue;
-    const start = t0 + (ev.time - fromTime) * spb;
-    if (ev.kind === 'note') {
-      for (const p of ev.pitches) {
-        if (p.tieCont) continue; // bağlı devam: yeniden basılmaz
-        voice(p.midi, start, Math.max(0.08, (p.soundBeats ?? p.beats) * spb * 0.95));
+  let timeline = [];
+  // bir geçişi (offset vuruş sonra) zamanla
+  const schedule = offset => {
+    for (const ev of events) {
+      if (ev.time < fromTime - 1e-6) continue;
+      const start = t0 + (offset + ev.time - fromTime) * spb;
+      if (ev.kind === 'note') {
+        for (const p of ev.pitches) {
+          if (p.tieCont) continue; // bağlı devam: yeniden basılmaz
+          voice(p.midi, start, Math.max(0.08, (p.soundBeats ?? p.beats) * spb * 0.95));
+        }
       }
+      if (ev.kind !== 'bar') timeline.push({ start, end: start + ev.beats * spb, ids: ev.syms.map(s => s.id) });
     }
-    if (ev.kind !== 'bar') timeline.push({ start, end: start + ev.beats * spb, ids: ev.syms.map(s => s.id) });
-  }
-  const last = timeline.length ? timeline[timeline.length - 1].end : t0;
+  };
+  // döngü: geçiş bitmeden bir sonrakini kesintisiz zamanla
+  const loopBeats = opts.loopBeats || 0;
+  let passes = 0;
+  schedule(0); passes = 1;
+  if (loopBeats) { schedule(loopBeats); passes = 2; }
+  let last = timeline.length ? timeline[timeline.length - 1].end : t0;
   let raf = null, stopped = false, current = null;
   const tick = () => {
     if (stopped) return;
     const now = ctx.currentTime;
+    if (loopBeats && now > t0 + (passes - 1) * loopBeats * spb) {
+      schedule(passes * loopBeats); passes++;
+      timeline = timeline.filter(t => t.end > now - 1);
+    }
     const cur = timeline.find(t => now >= t.start && now < t.end);
     const key = cur ? cur.ids.join(',') : '';
     if (key !== current) { current = key; onTick(cur ? cur.ids : []); }
-    if (now > last + 0.2) { stop(); onEnd && onEnd(); return; }
+    last = timeline.length ? timeline[timeline.length - 1].end : t0;
+    if (!loopBeats && now > last + 0.2) { stop(); onEnd && onEnd(); return; }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);

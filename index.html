@@ -63,6 +63,9 @@
     </div>
     <div class="row">
       <button id="edPlay">▶ Buradan çal</button>
+      <button id="edLoopStart">⟲ Döngü başı</button>
+      <button id="edLoopEnd">Döngü sonu ⟳</button>
+      <button id="edLoopClear">Döngüyü kaldır</button>
       <button id="edTie">Bağ</button>
       <button id="edTuplet">Üçlemeyi kaldır</button>
       <button id="edBarKind">Türünü değiştir</button>
@@ -88,7 +91,7 @@
           <input id="tempo" type="number" min="20" max="300" value="90">
         </label>
         <label>Porte boyutu
-          <input id="zoom" type="range" min="14" max="40" value="24">
+          <input id="zoom" type="range" min="14" max="48" value="24">
         </label>
         <label>Tanıma bekleme (ms)
           <input id="delay" type="range" min="250" max="1500" step="50" value="600">
@@ -161,6 +164,8 @@
         <li><b>1./2. son:</b> ölçünün üstüne "1" ya da "2" yazın; istenirse üstüne parantez çizgisi çekin. Çizgi çekilmezse son, ölçü çizgisine kadar sürer.</li>
         <li><b>Kaydırma:</b> iki parmakla. Etkin kalem (S Pen vb.) algılanınca tek parmak da kaydırır ve avuç içi yok sayılır.</li>
         <li><b>Geri tuşu:</b> son işlemi geri alır.</li>
+        <li><b>Yakınlaştırma:</b> iki parmağı açıp kapatın (bilgisayarda Ctrl + tekerlek).</li>
+        <li><b>Döngü:</b> Seç modunda bir notaya dokunup "Döngü başı", başka bir notada "Döngü sonu" deyin; Çal o bölümü durdurana kadar tekrar eder.</li>
       </ul>
       <div class="buttons"><button value="close" class="primary">Anladım</button></div>
     </form>

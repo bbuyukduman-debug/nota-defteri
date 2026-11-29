@@ -282,6 +282,7 @@ function clefSvg(clef, x) {
 export function renderSheet(doc, widthSpaces, opts = {}) {
   let out = '', heads = '';
   const layouts = [], staffSvgs = [], staffHeads = [];
+  let prevLast = null; // önceki satırın son notası (satırlar arası bağ için)
   doc.staves.forEach((staff, si) => {
     const oy = si * SYS_H + STAFF_TOP;
     const z = zonesFor(doc, si);
@@ -425,6 +426,19 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         g += `<g class="sym${sel}">${arcPath(x1, y, x2, y, (x1 + x2) / 2, y + sgn * Math.min(1.2, 0.45 + (x2 - x1) * 0.08), sgn, 0.13)}</g>`;
       }
     });
+
+    // önceki satırdan gelen bağ: satır başından ilk notaya
+    if (prevLast && prevLast.sym.tie && staffNotes[0]) {
+      const first = staffNotes[0];
+      const below = prevLast.dir === 'up', sgn = below ? 1 : -1;
+      for (const k of first.heads) {
+        if (!prevLast.heads.some(h => h.p === k.p)) continue;
+        const x1 = z.musicStart - 0.3, x2 = k.x - 0.55, y = k.y + sgn * 0.55;
+        if (x2 - x1 < 0.4) continue;
+        g += `<g class="sym">${arcPath(x1, y, x2, y, (x1 + x2) / 2, y + sgn * Math.min(1.2, 0.45 + (x2 - x1) * 0.08), sgn, 0.13)}</g>`;
+      }
+    }
+    prevLast = staffNotes.length ? staffNotes[staffNotes.length - 1] : null;
 
     // üçlemeler: grubun üstünde/altında "3" (kirişsizse köşeli parantezle)
     const tuplets = new Map();

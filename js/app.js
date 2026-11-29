@@ -42,6 +42,7 @@ let selected = null;      // sembol id
 let selectedHeadP = null;
 let stopPlayback = null;
 let pendingAcc = [];      // {staff, x, y, acc, t}
+let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol kimlikleri)
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
@@ -257,12 +258,36 @@ function render() {
   for (const pa of pendingAcc) {
     extra += `<g style="color:var(--pending)" transform="translate(0 ${pa.staff * SYS_H + STAFF_TOP})">${accidentalSvg(pa.acc, pa.x - 0.5, pa.y)}</g>`;
   }
-  musicG.innerHTML = res.svg + extra;
+  musicG.innerHTML = res.svg + extra + loopBandSvg();
   headsG.innerHTML = res.heads;
   updateHeads();
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
   if ($('systemBtn')) updateSystemBtn();
+}
+
+/** Döngü bölümünü portenin üstünde renkli bantla göster */
+function loopBandSvg() {
+  if (!loop.start) return '';
+  const syms = loopSymbols();
+  if (!syms.length) return '';
+  let out = '';
+  const byStaff = new Map();
+  for (const s of syms) { if (!byStaff.has(s.staff)) byStaff.set(s.staff, []); byStaff.get(s.staff).push(s.x); }
+  for (const [st, xs] of byStaff) {
+    const x0 = Math.min(...xs) - 0.9, x1 = Math.max(...xs) + 0.9, y = st * SYS_H + STAFF_TOP - 3.4;
+    out += `<rect class="loopband" x="${x0}" y="${y}" width="${x1 - x0}" height="0.45" rx="0.2"/>`;
+  }
+  return out;
+}
+/** Döngü başı ile sonu arasındaki notalar/suslar (okuma sırasında) */
+function loopSymbols() {
+  const seq = doc.symbols.filter(s => s.type === 'note' || s.type === 'rest').sort((a, b) => a.staff - b.staff || a.x - b.x);
+  const i0 = seq.findIndex(s => s.id === loop.start);
+  if (i0 < 0) return [];
+  let i1 = loop.end ? seq.findIndex(s => s.id === loop.end) : seq.length - 1;
+  if (i1 < i0) i1 = seq.length - 1;
+  return seq.slice(i0, i1 + 1);
 }
 
 function staffOfY(y) { return Math.max(0, Math.min(doc.staves.length - 1, Math.floor(y / SYS_H))); }
@@ -342,13 +367,50 @@ svg.addEventListener('contextmenu', e => e.preventDefault());
 //  - iki parmak her zaman kaydırır; çok geniş temaslar (avuç içi) yok sayılır.
 let penDevice = store.get('nd.penDevice', false);
 const touches = new Map(); // dokunma id -> {x, y}
-let twoFinger = null;      // {y, top}
+let twoFinger = null;      // iki parmak: kaydırma + yakınlaştırma {cx, cy, z0, d0, px, py}
 let touchHintShown = false;
 
 function touchDraws() { return settings.finger || !penDevice; }
 function isPalm(e) { return e.pointerType === 'touch' && (e.width > 45 || e.height > 45); }
 function avgY() { let y = 0; for (const t of touches.values()) y += t.y; return y / touches.size; }
 function avgX() { let x = 0; for (const t of touches.values()) x += t.x; return x / touches.size; }
+function spread() { const [a, b] = [...touches.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; }
+
+// İki parmak hareketi: parmakların altındaki nota noktası parmaklarla birlikte kalır (kaydırma);
+// parmaklar açılıp kapanınca porte büyür/küçülür (yakınlaştırma).
+const ZOOM_MIN = 14, ZOOM_MAX = 48;
+function startTwoFinger() {
+  const r = sheet.getBoundingClientRect();
+  const cx = avgX() - r.left, cy = avgY() - r.top, z = S();
+  twoFinger = { z0: z, d0: spread() || 1, px: (sheet.scrollLeft + cx) / z, py: (sheet.scrollTop + cy) / z, pinching: false };
+}
+let zoomRaf = null;
+function moveTwoFinger() {
+  const r = sheet.getBoundingClientRect();
+  const cx = avgX() - r.left, cy = avgY() - r.top;
+  const ratio = spread() / twoFinger.d0;
+  if (!twoFinger.pinching && Math.abs(ratio - 1) > 0.08) twoFinger.pinching = true; // küçük titremeler yakınlaştırmasın
+  const z = twoFinger.pinching ? Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(twoFinger.z0 * ratio))) : S();
+  const apply = () => {
+    zoomRaf = null;
+    if (z !== S()) { settings.zoom = z; render(); }
+    sheet.scrollLeft = twoFinger ? twoFinger.px * z - cx : sheet.scrollLeft;
+    sheet.scrollTop = twoFinger ? twoFinger.py * z - cy : sheet.scrollTop;
+  };
+  if (z !== S()) { if (!zoomRaf) zoomRaf = requestAnimationFrame(apply); }
+  else apply();
+}
+// bilgisayarda Ctrl + tekerlek
+sheet.addEventListener('wheel', e => {
+  if (!e.ctrlKey) return;
+  e.preventDefault();
+  const r = sheet.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top, z0 = S();
+  const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z0 * (e.deltaY < 0 ? 1.1 : 0.9))));
+  if (z === z0) return;
+  const px = (sheet.scrollLeft + cx) / z0, py = (sheet.scrollTop + cy) / z0;
+  settings.zoom = z; saveSettings(); render();
+  sheet.scrollLeft = px * z - cx; sheet.scrollTop = py * z - cy;
+}, { passive: false });
 
 svg.addEventListener('pointerdown', e => {
   armBackTrap();
@@ -364,7 +426,7 @@ svg.addEventListener('pointerdown', e => {
       // iki parmak: yarım kalan dokunma çizgisini iptal edip kaydır
       if (current && current.touch) { current.el.remove(); current = null; }
       touchScroll = null;
-      twoFinger = { x: avgX(), y: avgY(), left: sheet.scrollLeft, top: sheet.scrollTop };
+      startTwoFinger();
       return;
     }
     if (!touchDraws()) {
@@ -396,11 +458,7 @@ svg.addEventListener('pointermove', e => {
   if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
     const t = touches.get(e.pointerId);
     t.x = e.clientX; t.y = e.clientY;
-    if (twoFinger) {
-      sheet.scrollTop = twoFinger.top - (avgY() - twoFinger.y);
-      sheet.scrollLeft = twoFinger.left - (avgX() - twoFinger.x);
-      return;
-    }
+    if (twoFinger) { moveTwoFinger(); return; }
   }
   if (touchScroll && e.pointerId === touchScroll.id) {
     sheet.scrollTop = touchScroll.top - (e.clientY - touchScroll.y);
@@ -426,8 +484,8 @@ function releaseTouch(e) {
   if (e.pointerType !== 'touch' || !touches.has(e.pointerId)) return;
   touches.delete(e.pointerId);
   if (twoFinger) {
-    if (touches.size >= 2) twoFinger = { x: avgX(), y: avgY(), left: sheet.scrollLeft, top: sheet.scrollTop };
-    else if (touches.size === 0) twoFinger = null;
+    if (touches.size >= 2) startTwoFinger();
+    else if (touches.size === 0) { if (twoFinger.pinching) { saveSettings(); toast(`Porte boyutu: ${S()}`); } twoFinger = null; }
   }
 }
 
@@ -700,6 +758,11 @@ function openEditor() {
   $('edTie').classList.toggle('on', !!s.tie);
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
   $('edBarKind').style.display = s.type === 'bar' ? '' : 'none';
+  const music = isNote || s.type === 'rest';
+  $('edLoopStart').style.display = $('edLoopEnd').style.display = music ? '' : 'none';
+  $('edLoopClear').style.display = loop.start ? '' : 'none';
+  $('edLoopStart').classList.toggle('on', loop.start === s.id);
+  $('edLoopEnd').classList.toggle('on', loop.end === s.id);
   $('edDur').style.display = isSign ? 'none' : '';
   $('edPitch').style.display = isSign ? 'none' : '';
   buildAccButtons();
@@ -797,13 +860,54 @@ $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEa
 $('edDelete').onclick = () => { const s = selSym(); if (!s) return; pushUndo(); doc.symbols = doc.symbols.filter(x => x !== s); closeEditor(); changed(); };
 $('edClose').onclick = closeEditor;
 $('edPlay').onclick = () => startPlayback(selected);
+$('edLoopStart').onclick = () => {
+  const s = selSym(); if (!s || (s.type !== 'note' && s.type !== 'rest')) return;
+  loop = { start: s.id, end: loop.end && loopSymbolsFrom(s.id, loop.end) ? loop.end : null };
+  render(); openEditor();
+  toast(loop.end ? 'Döngü hazır — Çal\'a basın' : 'Döngü başı — şimdi sonunu seçin (ya da Çal\'a basın)');
+};
+$('edLoopEnd').onclick = () => {
+  const s = selSym(); if (!s || (s.type !== 'note' && s.type !== 'rest')) return;
+  if (!loop.start || !loopSymbolsFrom(loop.start, s.id)) loop.start = firstMusicOfMeasure(s) || s.id;
+  loop.end = s.id;
+  render(); openEditor();
+  toast('Döngü hazır — Çal\'a basın');
+};
+$('edLoopClear').onclick = () => { loop = { start: null, end: null }; render(); openEditor(); toast('Döngü kaldırıldı'); };
+/** b, a'dan sonra mı (okuma sırasında)? */
+function loopSymbolsFrom(a, b) {
+  const seq = doc.symbols.filter(s => s.type === 'note' || s.type === 'rest').sort((p, q) => p.staff - q.staff || p.x - q.x);
+  const ia = seq.findIndex(s => s.id === a), ib = seq.findIndex(s => s.id === b);
+  return ia >= 0 && ib >= ia;
+}
+/** Sembolün bulunduğu ölçünün ilk notası */
+function firstMusicOfMeasure(s) {
+  const staff = doc.symbols.filter(x => x.staff === s.staff);
+  const barBefore = Math.max(-Infinity, ...staff.filter(x => x.type === 'bar' && x.x < s.x).map(x => x.x));
+  const first = staff.filter(x => (x.type === 'note' || x.type === 'rest') && x.x > barBefore).sort((p, q) => p.x - q.x)[0];
+  return first ? first.id : null;
+}
 
 // ---------- çalma ----------
 function startPlayback(fromId = null) {
   finalizeGroup();
   if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
-  const events = expandRepeats(doc); // tekrarlar ve 1./2. sonlar açılmış sıra
+  let events = expandRepeats(doc); // tekrarlar ve 1./2. sonlar açılmış sıra
   if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }
+  let loopBeats = 0;
+  if (loop.start && !fromId) {
+    // döngü: başlangıçtan sona kadar olan bölüm, kesintisiz tekrar
+    const has = (e, id) => e.syms.some(s => s.id === id);
+    const i0 = events.findIndex(e => has(e, loop.start));
+    let i1 = loop.end ? events.findIndex((e, i) => i >= i0 && has(e, loop.end)) : events.length - 1;
+    if (i0 >= 0) {
+      if (i1 < 0) i1 = events.length - 1;
+      const base = events[i0].time;
+      events = events.slice(i0, i1 + 1).map(e => ({ ...e, time: e.time - base }));
+      const lastEv = events[events.length - 1];
+      loopBeats = lastEv.time + lastEv.beats;
+    }
+  }
   let from = 0;
   if (fromId) { const ev = events.find(e => e.syms.some(s => s.id === fromId)); if (ev) from = ev.time; }
   const btn = $('play');
@@ -825,7 +929,8 @@ function startPlayback(fromId = null) {
         if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
       }
     }
-  }, () => { stopPlayback = null; btn.classList.remove('playing'); btn.textContent = '▶ Çal'; }, from);
+  }, () => { stopPlayback = null; btn.classList.remove('playing'); btn.textContent = '▶ Çal'; }, loopBeats ? 0 : from, { loopBeats });
+  if (loopBeats) toast('Döngü çalınıyor — durdurmak için ■');
   const origStop = stopPlayback;
   stopPlayback = () => { origStop(); btn.classList.remove('playing'); btn.textContent = '▶ Çal'; };
 }
