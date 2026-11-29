@@ -1,12 +1,20 @@
-// Yazdırma / PDF: notayı A4 sayfa genişliğine göre ölçü ölçü yeniden dizer (satırlar ekrandan uzun olabildiği için).
-// Tarayıcının yazdırma penceresinden "PDF olarak kaydet" seçilir; tamamen çevrimdışı.
+// Yazdırma / PDF: takdim edilebilir nota dizgisi (internetsiz).
+// - Notalar süreye göre aralıklanır, satırlar dengeli kırılır (yarım kalan satır olmaz) ve iki yana yaslanır.
+// - Sayfalar uygulama tarafından A4 olarak dizilir: başlık, alt başlık, ölçü numaraları, sayfa numarası;
+//   tarayıcının kendi üst/alt bilgisi basılmaz (@page kenarı 0). Satırlar sayfaya dikeyde dengeli yayılır.
+// Tarayıcının yazdırma penceresinden "PDF olarak kaydet" seçilir.
 
-import { renderSheet, zonesFor, SYS_H, CLEF_END } from './render.js';
+import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END } from './render.js';
+import { ACCS } from './accidentals.js';
 
-const PAGE_W_MM = 180;   // A4 (210 mm) − 2 × 15 mm kenar
-export const SPACE_MM = 1.75; // porte aralığı (porte yüksekliği 7 mm)
+const PAGE_H = 297;                        // A4 (mm)
+const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
+const PAGE_W_MM = 180;                     // 210 − 2 × 15 mm yazı alanı
+export const SPACE_MM = 1.75;              // porte aralığı (porte yüksekliği 7 mm)
 const W = Math.floor(PAGE_W_MM / SPACE_MM); // satır genişliği (aralık)
 const MARKS = new Set(['slur', 'volta']);
+const BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
+const beatsOf = s => (BEATS[s.dur] || 1) * (s.dots === 2 ? 1.75 : s.dots === 1 ? 1.5 : 1) * (s.tuplet ? 2 / 3 : 1);
 
 /** Bir satırın notalarını ölçülere böl (ölçü çizgisi ölçünün sonundadır) */
 function measuresOf(doc, si) {
@@ -15,39 +23,22 @@ function measuresOf(doc, si) {
     .filter(s => s.staff === si && s.type !== 'keysig' && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart))
     .sort((a, b) => a.x - b.x);
   const out = [];
-  let cur = { syms: [], start: z.musicStart };
+  let cur = { syms: [] };
   for (const s of syms) {
     cur.syms.push(s);
-    if (s.type === 'bar') {
-      cur.end = s.x + 0.6;
-      out.push(cur);
-      cur = { syms: [], start: s.x + 0.6 };
-    }
+    if (s.type === 'bar') { cur.end = s.x + 0.6; out.push(cur); cur = { syms: [] }; }
   }
-  if (cur.syms.some(s => !MARKS.has(s.type))) {
-    cur.end = Math.max(...cur.syms.map(s => s.x)) + 2;
-    out.push(cur);
-  }
+  if (cur.syms.some(s => !MARKS.has(s.type))) { cur.end = Math.max(...cur.syms.map(s => s.x)) + 2; out.push(cur); }
   return out;
 }
 
-// ---------- düzenli aralık: notalar süreye göre, satırlar iki yana yaslı ----------
-const BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
-const beatsOf = s => (BEATS[s.dur] || 1) * (s.dots === 2 ? 1.75 : s.dots === 1 ? 1.5 : 1) * (s.tuplet ? 2 / 3 : 1);
-
-/**
- * Bir ölçünün sembollerini süreye göre yeniden aralıkla (el yazısındaki konumlar değil).
- * Döndürür: { items: [{ sym, x }], width } — x ölçü başından itibaren.
- */
+/** Ölçünün sembollerini süreye göre aralıkla. Döndürür: { items: [{ sym, x }], width } */
 function spaceMeasure(m) {
   const syms = m.syms.filter(s => !MARKS.has(s.type)).sort((a, b) => a.x - b.x);
   const items = [];
   let cursor = 0.6, prevNote = null;
   for (const s of syms) {
-    if (s.type === 'note' && prevNote && Math.abs(s.x - prevNote.sym.x) < 0.8) {
-      items.push({ sym: s, x: prevNote.x }); // akorun diğer simgesi: aynı sütun
-      continue;
-    }
+    if (s.type === 'note' && prevNote && Math.abs(s.x - prevNote.sym.x) < 0.8) { items.push({ sym: s, x: prevNote.x }); continue; }
     if (s.type === 'note' || s.type === 'rest') {
       const pre = (s.heads && s.heads.some(h => h.acc) ? 1.3 : 0) + (s.graces ? s.graces.length * 1.35 + 0.3 : 0);
       const lyric = s.lyric && s.lyric.text ? [...s.lyric.text].length * 0.75 + 0.9 : 0;
@@ -55,35 +46,27 @@ function spaceMeasure(m) {
       cursor += pre;
       const it = { sym: s, x: cursor };
       items.push(it);
-      if (s.type === 'note') prevNote = it; else prevNote = null;
+      prevNote = s.type === 'note' ? it : null;
       cursor += adv;
     } else if (s.type === 'timesig') {
-      items.push({ sym: s, x: cursor + 1.0 });
-      cursor += 2.8;
-      prevNote = null;
+      items.push({ sym: s, x: cursor + 1.0 }); cursor += 2.8; prevNote = null;
     } else if (s.type === 'bar') {
-      cursor += 0.2;
-      items.push({ sym: s, x: cursor });
-      cursor += s.kind === 'repStart' || s.kind === 'repBoth' ? 1.6 : 0.8;
-      prevNote = null;
+      cursor += 0.2; items.push({ sym: s, x: cursor });
+      cursor += s.kind === 'repStart' || s.kind === 'repBoth' ? 1.6 : 0.8; prevNote = null;
     } else items.push({ sym: s, x: cursor });
   }
-  // işaretler (yay, son parantezi) ölçünün başına göre
   for (const s of m.syms.filter(s => MARKS.has(s.type))) items.push({ sym: s, x: 0.3, mark: true });
   return { items, width: cursor };
 }
 
-/** Çok uzun (ölçü çizgisiz) bölümü sayfaya sığacak parçalara böl */
+/** Çok uzun (ölçü çizgisiz) bölümü parçalara böl */
 function splitSpaced(sp, maxW) {
   if (sp.width <= maxW) return [sp];
   const parts = [];
   let cur = { items: [], width: 0 }, base = 0;
   for (const it of sp.items) {
     if (!it.mark && it.x - base > maxW - 3 && cur.items.length) {
-      cur.width = it.x - base - 0.6;
-      parts.push(cur);
-      cur = { items: [], width: 0 };
-      base = it.x - 0.6;
+      cur.width = it.x - base - 0.6; parts.push(cur); cur = { items: [], width: 0 }; base = it.x - 0.6;
     }
     cur.items.push({ ...it, x: it.mark ? 0.3 : it.x - base });
   }
@@ -92,93 +75,174 @@ function splitSpaced(sp, maxW) {
   return parts;
 }
 
-/** Yazdırma belgesi: her satır sayfa genişliğinde, notalar düzenli aralıklı, satırlar iki yana yaslı */
+/** Yazdırma satır başı genişliği (sıkı): anahtar + donanım (+ ilk satırda ölçü) */
+function headerWidth(keyAccs, ts) {
+  const used = (keyAccs || []).reduce((a, k) => a + (ACCS[k.acc] || { w: 1 }).w + 0.15, 0);
+  const tsW = !ts ? 0 : Math.max(String(ts.num || '').length, String(ts.den || '').length) > 1 ? 3.7 : 2.6;
+  return CLEF_END + 0.3 + used + (used ? 0.4 : 0) + tsW + 0.8;
+}
+
+/**
+ * Dengeli satır kırma: ölçüleri satırlara, satırların doluluğu birbirine yakın olacak şekilde dağıt
+ * (yarım kalan satır ve aşırı gerilmiş tek ölçülü satır olmaz). Dinamik programlama.
+ */
+function breakLines(measures, availFirst, availRest, isDocEnd) {
+  const n = measures.length;
+  const best = new Array(n + 1).fill(Infinity), next = new Array(n + 1).fill(n);
+  best[n] = 0;
+  for (let i = n - 1; i >= 0; i--) {
+    let w = 0;
+    for (let j = i + 1; j <= n; j++) {
+      w += measures[j - 1].width;
+      const avail = i === 0 ? availFirst : availRest;
+      if (w > avail && j > i + 1) break;
+      const r = avail / Math.max(1, w);
+      const last = j === n;
+      let cost;
+      if (w > avail) cost = 1e6;                                       // tek ölçü bile sığmıyor
+      else if (last && isDocEnd) cost = r > 2.2 ? (r - 2.2) * 30 : 0; // eserin son satırı doğal genişlikte kalabilir
+      else cost = (r - 1) ** 2 * 100 + (r > 1.9 ? 800 : 0);
+      cost += 12; // daha az satır tercih edilir
+      if (cost + best[j] < best[i]) { best[i] = cost + best[j]; next[i] = j; }
+    }
+  }
+  const out = [];
+  for (let i = 0; i < n; i = next[i]) out.push(measures.slice(i, next[i]));
+  return out;
+}
+
+/** Yazdırma belgesi */
 export function buildPrintDoc(doc) {
-  const out = { ...doc, staves: [], symbols: [] };
+  const out = { ...doc, print: true, staves: [], symbols: [], measureNos: [], staffEnds: [] };
   let nextId = 1;
   const id = () => 'p' + (nextId++);
   const idMap = new Map();
+  const headerTs = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < zonesFor(doc, 0).musicStart);
 
-  // 1) satırlara dağıt (her satırın doğal genişliğiyle)
-  const lines = [];
-  let cur = null;
-  const startLine = si => {
-    cur = { si, clef: (doc.staves[si] || {}).clef || 'treble', measures: [], key: null, time: null };
-    const own = doc.symbols.find(s => s.type === 'keysig' && s.staff === si);
-    if (own && !lines.some(l => l.key && l.keySrc === si)) { cur.key = own.accs.map(a => ({ ...a })); cur.keySrc = si; }
-    if (!lines.length) {
-      const ts = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < zonesFor(doc, 0).musicStart);
-      if (ts) cur.time = ts;
-    }
-    lines.push(cur);
-  };
-  // satır başı genişliği: donanım (kendi ya da miras) ve ölçü alanı
-  const headerOf = () => {
-    const tmp = { ...doc, staves: lines.map(l => ({ clef: l.clef })), symbols: [] };
-    lines.forEach((l, i) => { if (l.key) tmp.symbols.push({ id: 'k' + i, type: 'keysig', staff: i, x: CLEF_END + 0.4, accs: l.key }); });
-    if (lines[0] && lines[0].time) tmp.symbols.push({ id: 't', type: 'timesig', staff: 0, x: 1, num: 4, den: 4 });
-    return zonesFor(tmp, lines.length - 1).musicStart + 0.4;
-  };
-  let used = 0;
+  // 1) bölümler: donanımı ya da anahtarı değişen satır yeni bölüm başlatır
+  const segments = [];
+  let seg = null, measNo = 0, keyNow = [];
   doc.staves.forEach((st, si) => {
-    const ownKey = doc.symbols.some(s => s.type === 'keysig' && s.staff === si);
-    const clefChange = cur && cur.clef !== (st.clef || 'treble');
-    if (!cur || (ownKey && si > 0) || clefChange) { startLine(si); used = headerOf(); }
+    const own = doc.symbols.find(s => s.type === 'keysig' && s.staff === si);
+    const clef = st.clef || 'treble';
+    if (!seg || (own && si > 0) || seg.clef !== clef) {
+      if (own) keyNow = own.accs.map(a => ({ ...a }));
+      seg = { clef, key: keyNow, ownKey: !!own || !segments.length, measures: [] };
+      segments.push(seg);
+    }
     for (const m of measuresOf(doc, si)) {
-      for (const sp of splitSpaced(spaceMeasure(m), W - headerOf() - 1)) {
-        if (used + sp.width > W - 0.5 && cur.measures.length) { startLine(si); used = headerOf(); }
-        sp.src = m;
-        cur.measures.push(sp);
-        used += sp.width;
-      }
+      measNo++;
+      const parts = splitSpaced(spaceMeasure(m), W - headerWidth(keyNow, null) - 1);
+      parts.forEach((sp, k) => { sp.src = m; sp.no = measNo; sp.cont = k > 0; seg.measures.push(sp); });
     }
   });
-  if (!lines.length) startLine(0);
+  if (!segments.length) segments.push({ clef: 'treble', key: [], ownKey: true, measures: [] });
 
-  // 2) yerleştir: son satır dışındakiler iki yana yaslanır
-  lines.forEach((l, li) => {
-    out.staves.push({ clef: l.clef });
-    if (l.key) out.symbols.push({ id: id(), type: 'keysig', staff: li, x: CLEF_END + 0.4, accs: l.key });
-    if (l.time) out.symbols.push({ ...l.time, id: id(), staff: li, x: 1 });
-    const start = zonesFor(out, li).musicStart + 0.4;
-    const natural = l.measures.reduce((a, m) => a + m.width, 0);
-    const last = li === lines.length - 1;
-    let k = (W - 0.6 - start) / Math.max(1, natural);
-    if (last) k = Math.min(1, k); // son satır doğal genişlikte
-    k = Math.max(0.6, Math.min(k, 1.8));
-    let cursor = start;
-    for (const m of l.measures) {
-      for (const it of m.items) {
-        const s = it.sym;
-        const c = JSON.parse(JSON.stringify(s));
-        delete c.ink;
-        c.id = id();
-        idMap.set(s.id, c.id);
-        c.staff = li;
-        c.x = cursor + it.x * k;
-        if (c.type === 'volta') c.endX = s.endX != null && m.src && s.endX <= m.src.end + 0.01 ? cursor + m.width * k - 0.4 : null;
-        out.symbols.push(c);
+  // 2) satırlara dağıt ve yerleştir
+  let li = -1;
+  segments.forEach((sg, gi) => {
+    const availFirst = W - 0.6 - headerWidth(sg.key, gi === 0 ? headerTs : null);
+    const availRest = W - 0.6 - headerWidth(sg.key, null);
+    const lines = sg.measures.length ? breakLines(sg.measures, availFirst, availRest, gi === segments.length - 1) : [[]];
+    lines.forEach((lm, k) => {
+      li++;
+      out.staves.push({ clef: sg.clef });
+      if (k === 0 && sg.ownKey && sg.key.length) out.symbols.push({ id: id(), type: 'keysig', staff: li, x: CLEF_END + 0.4, accs: sg.key.map(a => ({ ...a })) });
+      if (li === 0 && headerTs) out.symbols.push({ ...headerTs, id: id(), staff: 0, x: 1 });
+      out.measureNos[li] = lm.length ? lm[0].no : null;
+      const start = zonesFor(out, li).musicStart + 0.4;
+      const natural = lm.reduce((a, m) => a + m.width, 0);
+      const docLast = gi === segments.length - 1 && k === lines.length - 1;
+      let r = (W - 0.6 - start) / Math.max(1, natural);
+      if (docLast) r = Math.min(1, r);
+      r = Math.max(0.6, Math.min(r, 2.2));
+      let cursor = start;
+      for (const m of lm) {
+        for (const it of m.items) {
+          const s = it.sym;
+          const c = JSON.parse(JSON.stringify(s));
+          delete c.ink;
+          c.id = id();
+          idMap.set(s.id, c.id);
+          c.staff = li;
+          c.x = cursor + it.x * r;
+          if (c.type === 'volta') c.endX = s.endX != null && m.src && s.endX <= m.src.end + 0.01 ? cursor + m.width * r - 0.4 : null;
+          out.symbols.push(c);
+        }
+        cursor += m.width * r;
       }
-      cursor += m.width * k;
-    }
+      // eserin son satırı doğal genişlikteyse porte son ölçü çizgisinde biter
+      if (docLast && r < 1.0001) {
+        const lastBar = out.symbols.filter(s => s.staff === li && s.type === 'bar').sort((a, b) => b.x - a.x)[0];
+        if (lastBar && lastBar.x < W - 1.5) out.staffEnds[li] = lastBar.x;
+      }
+    });
   });
-  // legato yayları yeni kimliklerle
   for (const s of out.symbols) if (s.type === 'slur') { s.from = idMap.get(s.from); s.to = idMap.get(s.to); }
   out.symbols = out.symbols.filter(s => s.type !== 'slur' || (s.from && s.to));
   return out;
 }
 
-/** Yazdırma görünümünü hazırla (#print) ve yazdırma penceresini aç */
+/** Satırın dikey sınırları (porte aralığı): üst/alt taşan notalar, son parantezi, güfte */
+function lineExtent(lay, hasLyric) {
+  let top = -1.8, bot = 5.4;
+  for (const g of lay.geoms.values()) {
+    if (!g.box) continue;
+    top = Math.min(top, g.box.minY - 0.4);
+    bot = Math.max(bot, g.box.maxY + 0.4);
+  }
+  if (hasLyric) bot = Math.max(bot, Math.min(8.3, Math.max(6.7, bot - 0.4 + 1.7)) + 0.8);
+  return { top, bot };
+}
+
+/** Takdim edilebilir A4 sayfalarını hazırla (#print) */
 export function printDoc(doc, container) {
   const pdoc = buildPrintDoc(doc);
   const res = renderSheet(pdoc, W, { showInk: false });
-  const h = (SYS_H * SPACE_MM).toFixed(2);
-  let html = `<h1 class="printtitle">${escapeHtml(doc.title || 'Adsız')}</h1>`;
-  pdoc.staves.forEach((_, i) => {
-    html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="0 ${i * SYS_H} ${W} ${SYS_H}" width="${PAGE_W_MM}mm" height="${h}mm">${res.staffSvgs[i]}${res.staffHeads[i]}</svg>`;
+  const [title, subtitle] = String(doc.title || 'Adsız').split(/\s+[—–]\s+/);
+
+  // satırlar: görünüm + yükseklik
+  const lines = pdoc.staves.map((_, i) => {
+    const hasLyric = pdoc.symbols.some(s => s.staff === i && s.lyric && s.lyric.text);
+    const { top, bot } = lineExtent(res.layouts[i], hasLyric);
+    const no = pdoc.measureNos[i];
+    let svgBody = res.staffSvgs[i] + res.staffHeads[i];
+    if (i > 0 && no) svgBody += `<g transform="translate(0 ${i * SYS_H + STAFF_TOP})"><text class="measno" x="0.6" y="-1.3">${no}</text></g>`;
+    return { svg: svgBody, y0: i * SYS_H + STAFF_TOP + top, h: bot - top, mm: (bot - top) * SPACE_MM };
+  });
+
+  // sayfalara böl
+  const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
+  const titleBlock = 14 + (subtitle ? 7 : 0) + 4;
+  const minGap = 3; // satırlar arası en az boşluk (mm)
+  const pages = [];
+  let page = { lines: [], used: titleBlock, first: true };
+  for (const ln of lines) {
+    const need = ln.mm + (page.lines.length ? minGap : 0);
+    if (page.used + need > usable && page.lines.length) { pages.push(page); page = { lines: [], used: 0, first: false }; }
+    page.used += ln.mm + (page.lines.length ? minGap : 0);
+    page.lines.push(ln);
+  }
+  pages.push(page);
+
+  // dikey yaslama: satırlar sayfaya dengeli yayılır (son sayfa az doluysa doğal aralıkla)
+  let html = '';
+  pages.forEach((pg, pi) => {
+    const avail = usable - (pg.first ? titleBlock : 0);
+    const content = pg.lines.reduce((a, l) => a + l.mm, 0);
+    const isLast = pi === pages.length - 1;
+    let gap = minGap;
+    if (pg.lines.length > 1 && !(isLast && content / avail < 0.6)) gap = Math.max(minGap, Math.min(14, (avail - content) / (pg.lines.length - 1)));
+    html += `<section class="page">`;
+    if (pg.first) html += `<header class="printhead"><h1>${esc(title)}</h1>${subtitle ? `<h2>${esc(subtitle)}</h2>` : ''}</header>`;
+    pg.lines.forEach((l, k) => {
+      html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="0 ${l.y0.toFixed(3)} ${W} ${l.h.toFixed(3)}" width="${PAGE_W_MM}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
+    });
+    if (pages.length > 1) html += `<footer class="printfoot">${pi + 1} / ${pages.length}</footer>`;
+    html += `</section>`;
   });
   container.innerHTML = html;
   return pdoc;
 }
 
-function escapeHtml(s) { return String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c])); }
+const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));

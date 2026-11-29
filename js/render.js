@@ -46,8 +46,13 @@ export function zonesFor(doc, si) {
   }
   const items = layoutAccs(accs, CLEF_END + 0.4);
   const used = items.reduce((a, it) => a + (ACCS[it.acc] || { w: 1 }).w + 0.15, 0);
-  const keyEnd = CLEF_END + Math.max(KEY_MIN, 0.4 + used + 1.6);
-  const timeEnd = si === 0 ? keyEnd + TIME_W : keyEnd;
+  // yazdırmada (doc.print) satır başı sıkı: boş yer ve kılavuz bırakılmaz
+  const keyEnd = doc.print ? CLEF_END + 0.3 + used + (used ? 0.4 : 0) : CLEF_END + Math.max(KEY_MIN, 0.4 + used + 1.6);
+  const headTs = doc.print && si === 0 ? doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < 2) : null;
+  const hasTime = si === 0 && (!doc.print || !!headTs);
+  // iki basamaklı ölçü (10/8, 12/8) daha geniş yer ister
+  const tsW = headTs && Math.max(String(headTs.num || '').length, String(headTs.den || '').length) > 1 ? 3.7 : 2.6;
+  const timeEnd = hasTime ? keyEnd + (doc.print ? tsW : TIME_W) : keyEnd;
   return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited, keysigId: own ? own.id : null };
 }
 
@@ -300,7 +305,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     const z = zonesFor(doc, si);
     let g = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
     // çizgiler
-    for (let l = 0; l < 5; l++) g += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(widthSpaces - 0.5)}" y2="${l}"/>`;
+    const lineEnd = doc.staffEnds && doc.staffEnds[si] ? doc.staffEnds[si] : widthSpaces - 0.5; // yazdırmada son satır bitiş çizgisinde biter
+    for (let l = 0; l < 5; l++) g += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(lineEnd)}" y2="${l}"/>`;
 
     const lay = layoutStaff(doc, si);
     lay.zones = z;
@@ -308,19 +314,19 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
 
     // ---- satır başı (ayrı grup: sağa kaydırınca solda sabit kalır) ----
     let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
-    h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(z.musicStart + 0.1)}" height="${SYS_H}"/>`;
+    if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(z.musicStart + 0.1)}" height="${SYS_H}"/>`;
     for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(z.musicStart + 0.1)}" y2="${l}"/>`;
     h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
     h += `<g class="clef" data-staff="${si}">${clefSvg(staff.clef, 0.9)}</g>`;
-    for (const x of si === 0 ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {
+    if (!doc.print) for (const x of si === 0 ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {
       h += `<line class="headerline" x1="${f(x)}" y1="-1.5" x2="${f(x)}" y2="5.5"/>`;
     }
     // donanım (kendi ya da üst satırdan gelen)
-    const kcls = z.inherited ? 'sym inherited' : `sym${opts.selected && opts.selected === z.keysigId ? ' selected' : ''}`;
+    const kcls = z.inherited && !doc.print ? 'sym inherited' : `sym${opts.selected && opts.selected === z.keysigId ? ' selected' : ''}`;
     let kb = '';
     for (const a of z.items) kb += glyphSvg(a.acc, a.x, yFromPos(a.p));
     if (kb) h += `<g class="${kcls}"${z.keysigId ? ` data-id="${z.keysigId}"` : ''}>${kb}</g>`;
-    else h += `<text class="zonelabel" x="${f((z.keyStart + z.keyEnd) / 2)}" y="-0.6" text-anchor="middle">donanım</text>`;
+    else if (!doc.print) h += `<text class="zonelabel" x="${f((z.keyStart + z.keyEnd) / 2)}" y="-0.6" text-anchor="middle">donanım</text>`;
     // ölçü (ilk satır)
     if (si === 0) {
       const ts = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < z.musicStart);
@@ -328,9 +334,9 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         const tx = (z.timeStart + z.timeEnd) / 2;
         h += `<g class="sym${opts.selected === ts.id ? ' selected' : ''}" data-id="${ts.id}"><text class="timesig" x="${f(tx)}" y="1.85" text-anchor="middle">${ts.num || '?'}</text>` +
           `<text class="timesig" x="${f(tx)}" y="3.85" text-anchor="middle">${ts.den || '?'}</text></g>`;
-      } else h += `<text class="zonelabel" x="${f((z.timeStart + z.timeEnd) / 2)}" y="-0.6" text-anchor="middle">ölçü</text>`;
+      } else if (!doc.print) h += `<text class="zonelabel" x="${f((z.timeStart + z.timeEnd) / 2)}" y="-0.6" text-anchor="middle">ölçü</text>`;
     }
-    h += `<line class="headedge" x1="${f(z.musicStart + 0.1)}" y1="-1.5" x2="${f(z.musicStart + 0.1)}" y2="5.5"/>`;
+    if (!doc.print) h += `<line class="headedge" x1="${f(z.musicStart + 0.1)}" y1="-1.5" x2="${f(z.musicStart + 0.1)}" y2="5.5"/>`;
     h += '</g>';
     heads += h;
     staffHeads[si] = h;
