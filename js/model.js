@@ -55,8 +55,12 @@ export function pitchName(d, acc, system) {
 
 export function beatsOf(sym) {
   const b = DUR_BEATS[sym.dur] || 1;
-  return sym.dots === 2 ? b * 1.75 : sym.dots === 1 ? b * 1.5 : b;
+  const dotted = sym.dots === 2 ? b * 1.75 : sym.dots === 1 ? b * 1.5 : b;
+  return sym.tuplet ? dotted * 2 / 3 : dotted; // üçleme: 3 nota 2'nin süresinde
 }
+
+// Zamanı olmayan işaretler (bağ yayı, 1./2. son parantezi): çalma sırasına girmez
+const MARK_TYPES = new Set(['slur', 'volta']);
 
 /** Sembolleri satır ve x'e göre sırala */
 export function ordered(doc) {
@@ -78,7 +82,7 @@ export function keyMapOf(keysig, clef) {
  */
 export function buildEvents(doc) {
   const system = doc.system || 'aeu';
-  const syms = ordered(doc);
+  const syms = ordered(doc).filter(s => !MARK_TYPES.has(s.type));
   const events = [];
   let time = 0;
   let measureAcc = {};
@@ -133,7 +137,82 @@ export function buildEvents(doc) {
     time += ev.beats;
     i = j;
   }
+  applyTies(events, doc);
   return events;
+}
+
+/**
+ * Bağ: bağlı notanın aynı perdedeki devamı yeniden basılmaz (tieCont), ilk notanın sesi uzar (soundBeats).
+ * Bağlı devam notası ilk notanın arızasını taşır (ölçü çizgisini geçse bile).
+ */
+function applyTies(events, doc) {
+  const notes = events.filter(e => e.kind === 'note');
+  const symOf = id => doc.symbols.find(s => s.id === id);
+  const nextOf = (i, d) => {
+    const ev = notes[i + 1];
+    return ev ? ev.pitches.find(q => q.d === d) : null;
+  };
+  // ileri: devam notalarını işaretle, arızayı taşı
+  notes.forEach((ev, i) => {
+    for (const p of ev.pitches) {
+      const sym = symOf(p.symId);
+      if (!sym || !sym.tie) continue;
+      const q = nextOf(i, p.d);
+      if (q) { q.tieCont = true; q.acc = p.acc; q.midi = p.midi; p.tieStart = true; }
+    }
+  });
+  // geri: zincir bağlarda toplam süre
+  for (let i = notes.length - 1; i >= 0; i--) {
+    for (const p of notes[i].pitches) {
+      if (!p.tieStart) continue;
+      const q = nextOf(i, p.d);
+      if (q) p.soundBeats = p.beats + (q.soundBeats ?? q.beats);
+    }
+  }
+}
+
+/** Bir olayın satır ve x konumu */
+const posOf = ev => ({ staff: ev.syms[0].staff, x: ev.syms[0].x });
+
+/**
+ * Tekrarları açarak çalma sırasını üret.
+ * - |: … :| bölümü iki kez çalınır.
+ * - 1. son yalnız ilk geçişte, 2. son yalnız ikinci geçişte çalınır.
+ * Süre sırası (time) baştan hesaplanır; olaylar kopyalanır.
+ */
+export function expandRepeats(doc, events = buildEvents(doc)) {
+  const voltas = doc.symbols.filter(s => s.type === 'volta').map(v => {
+    let end = v.endX;
+    if (end == null) {
+      const bar = doc.symbols.filter(b => b.type === 'bar' && b.staff === v.staff && b.x > v.x + 0.5).sort((a, b) => a.x - b.x)[0];
+      end = bar ? bar.x : Infinity;
+    }
+    return { staff: v.staff, x0: v.x - 0.5, x1: end + 0.01, n: v.n };
+  });
+  const voltaOf = ev => {
+    const { staff, x } = posOf(ev);
+    const v = voltas.find(v => v.staff === staff && x > v.x0 && x <= v.x1);
+    return v ? v.n : null;
+  };
+  const out = [];
+  const jumped = new Set();
+  let start = 0, pass = 1, time = 0, guard = 0;
+  for (let i = 0; i < events.length && guard < 100000; i++, guard++) {
+    const ev = events[i];
+    const vn = voltaOf(ev);
+    if (vn && vn !== pass) continue; // bu geçişte çalınmayan son
+    out.push({ ...ev, time });
+    time += ev.beats;
+    if (ev.kind === 'bar') {
+      const k = ev.barKind;
+      if ((k === 'repEnd' || k === 'repBoth') && !jumped.has(i)) {
+        jumped.add(i); pass = 2; i = start - 1; continue;
+      }
+      if (k === 'repEnd' || k === 'repBoth') pass = 1;
+      if (k === 'repStart' || k === 'repBoth') { start = i + 1; }
+    }
+  }
+  return out;
 }
 
 /** Bir notanın tek başına perdesi (ses geri bildirimi için) */

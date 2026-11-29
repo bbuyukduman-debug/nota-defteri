@@ -74,7 +74,10 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0) {
     if (ev.time < fromTime - 1e-6) continue;
     const start = t0 + (ev.time - fromTime) * spb;
     if (ev.kind === 'note') {
-      for (const p of ev.pitches) voice(p.midi, start, Math.max(0.08, p.beats * spb * 0.95));
+      for (const p of ev.pitches) {
+        if (p.tieCont) continue; // bağlı devam: yeniden basılmaz
+        voice(p.midi, start, Math.max(0.08, (p.soundBeats ?? p.beats) * spb * 0.95));
+      }
     }
     if (ev.kind !== 'bar') timeline.push({ start, end: start + ev.beats * spb, ids: ev.syms.map(s => s.id) });
   }

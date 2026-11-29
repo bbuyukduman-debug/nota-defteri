@@ -192,7 +192,13 @@ export function recognizeGroup(strokes, ctx) {
   const up = recognizeAccUpgrade(strokes, gbox, ctx);
   if (up) return up;
 
-  // 3) ölçü rakamları (satır başında ya da ölçü çizgisinden hemen sonra)
+  // 3) portenin üstünde/altında: üçleme rakamı "3", 1./2. son ("1", "2" ve parantez çizgisi)
+  if (gbox.maxY < -0.3 || gbox.minY > 4.3) {
+    const ab = recognizeAboveBelow(strokes, gbox, ctx);
+    if (ab) return ab;
+  }
+
+  // 4) ölçü rakamları (satır başında ya da ölçü çizgisinden hemen sonra)
   if (inTimeZone(gbox, ctx)) {
     const ts = recognizeTimeSig(strokes, gbox, ctx);
     if (ts) return ts;
@@ -298,6 +304,87 @@ export function recognizeAccUpgrade(strokes, gbox, ctx) {
   }
   if (!best) return null;
   return { ops: [{ op: 'upgradeAcc', target: best.m.target, acc: best.next }], label: accLabel(best.next, 'aeu') };
+}
+
+// ---------- porte üstü / altı işaretler ----------
+function recognizeAboveBelow(strokes, gbox, ctx) {
+  const prims = strokes.flatMap((s, i) => decompose(s, i));
+  if (prims.some(p => p.kind === 'head')) return null; // yüksek/alçak nota olabilir
+  const above = gbox.maxY < -0.3;
+  // uzun yatay (ya da kancalı) çizgiler parantez, kalanlar rakam
+  const isBracket = s => { const b = bbox(s); return b.w >= 1.4 && b.h <= Math.max(1.6, b.w * 0.5); };
+  const bracket = strokes.filter(isBracket);
+  const digitStrokes = strokes.filter(s => !isBracket(s));
+  const bb = bracket.length ? bbox(bracket.flat()) : null;
+  let n = null;
+  if (digitStrokes.length) {
+    n = recognizeDigitParts(digitStrokes, ctx);
+    if (![1, 2, 3].includes(n)) return null;
+  }
+  if (n === 3) {
+    // üçleme: rakamın altındaki/üstündeki ardışık üç nota
+    const notes = (ctx.notes || []).slice().sort((a, b) => a.x - b.x);
+    if (notes.length < 3) return null;
+    const db = bbox(digitStrokes.flat());
+    let k = -1, bd = Infinity;
+    notes.forEach((nt, i) => { const d = Math.abs(nt.x - db.cx); if (d < bd) { bd = d; k = i; } });
+    if (bd > 3.5) return null;
+    let s0 = Math.max(0, Math.min(notes.length - 3, k - 1));
+    const ids = notes.slice(s0, s0 + 3).map(nt => nt.id);
+    return { ops: [{ op: 'tuplet', ids }], label: 'Üçleme' };
+  }
+  if (above && (n === 1 || n === 2)) {
+    const x = bb ? bb.minX : bbox(digitStrokes.flat()).minX - 0.4;
+    return { ops: [{ op: 'addSymbol', symbol: { type: 'volta', x, endX: bb ? bb.maxX : null, n } }], label: `${n}. son` };
+  }
+  if (above && !n && bb) {
+    // sonradan çizilen parantez: yakındaki 1./2. sona uzunluk ver
+    const v = (ctx.voltas || []).find(v => Math.abs(v.x - bb.minX) < 2.5);
+    if (v) return { ops: [{ op: 'modify', id: v.id, changes: { endX: bb.maxX } }], label: `${v.n}. son` };
+  }
+  return null;
+}
+
+// ---------- bağ ve legato yayı ----------
+// İki notayı birleştiren kavis: aynı perdedeki komşu iki nota → bağ; değilse legato yayı.
+function recognizeArc(stroke, gbox, ctx) {
+  const pts = resample(stroke, 0.1);
+  if (pts.length < 4 || gbox.w < 1.0 || gbox.h > Math.max(1.4, gbox.w * 0.55)) return null;
+  const a = pts[0], b = pts[pts.length - 1];
+  const chord = Math.hypot(b.x - a.x, b.y - a.y);
+  if (chord < 0.9 || Math.abs(b.y - a.y) > 0.5 * Math.abs(b.x - a.x) + 0.6) return null;
+  // sehim: kirişe en uzak nokta
+  let sag = 0, side = 0;
+  for (const p of pts) {
+    const d = ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / chord;
+    if (Math.abs(d) > Math.abs(sag)) sag = d;
+  }
+  if (Math.abs(sag) < Math.max(0.15, chord * 0.06)) return null; // düz çizgi (kiriş vb.)
+  const [l, r] = a.x < b.x ? [a, b] : [b, a];
+  const near = (pt, exclude) => {
+    let best = null, bd = Infinity;
+    for (const n of ctx.notes || []) {
+      if (exclude && n.id === exclude.id) continue;
+      for (const h of n.heads) {
+        const dx = Math.abs(h.x - pt.x), dy = Math.abs(h.y - pt.y);
+        if (dx < 1.7 && dy < 2.4 && dx + 0.5 * dy < bd) { bd = dx + 0.5 * dy; best = n; }
+      }
+    }
+    return best;
+  };
+  const left = near(l), right = left && near(r, left);
+  if (!left || !right || right.x <= left.x) return null;
+  const between = (ctx.notes || []).filter(n => n.x > left.x + 0.3 && n.x < right.x - 0.3);
+  const shared = left.heads.some(h => right.heads.some(k => k.p === h.p));
+  if (!between.length && shared) return { ops: [{ op: 'modify', id: left.id, changes: { tie: true } }], label: 'Bağ' };
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'slur', x: left.x, from: left.id, to: right.id } }], label: 'Legato bağı' };
+}
+
+// tekrar noktası: ölçü çizgisinin hemen solunda (:|) ya da sağında (|:)
+function repeatKind(kind, side) {
+  const st = kind === 'repStart' || kind === 'repBoth', en = kind === 'repEnd' || kind === 'repBoth';
+  const s2 = st || side === 'start', e2 = en || side === 'end';
+  return s2 && e2 ? 'repBoth' : s2 ? 'repStart' : 'repEnd';
 }
 
 // ---------- donanım ve ölçü bölgeleri ----------
@@ -564,13 +651,22 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
 
   // ölçü çizgisi
   const vls = prims.filter(p => p.kind === 'vline');
-  if (vls.length && vls.length === prims.length && vls.length <= 2) {
+  const dotsP = prims.filter(p => p.kind === 'dot');
+  if (vls.length && vls.length + dotsP.length === prims.length && vls.length <= 2) {
     const covers = vls.every(v => Math.min(v.box.maxY, 4) - Math.max(v.box.minY, 0) >= 2.5);
     if (covers) {
       const x = vls.reduce((a, v) => a + v.box.cx, 0) / vls.length;
-      const kind = vls.length === 2 ? 'double' : 'single';
-      return { ops: [{ op: 'addSymbol', symbol: { type: 'bar', x, kind } }], label: kind === 'double' ? 'Çift ölçü çizgisi' : 'Ölçü çizgisi' };
+      let kind = vls.length === 2 ? 'double' : 'single';
+      for (const d of dotsP) if (d.box.cy > 0.6 && d.box.cy < 3.4) kind = repeatKind(kind === 'double' || kind === 'single' ? 'none' : kind, d.box.cx < x ? 'end' : 'start');
+      const labels = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı' };
+      return { ops: [{ op: 'addSymbol', symbol: { type: 'bar', x, kind } }], label: labels[kind] };
     }
+  }
+
+  // bağ / legato yayı
+  if (strokes.length === 1 && prims.every(p => ['curve', 'hline', 'diag', 'restbar', 'short'].includes(p.kind))) {
+    const arc = recognizeArc(strokes[0], gbox, ctx);
+    if (arc) return arc;
   }
 
   // arıza / sus ön değerlendirmesi
@@ -617,6 +713,18 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
       const strokesCount = prims.filter(p => p.kind !== 'dot').length || 1;
       const idx = Math.min(DURS.length - 1, Math.max(DURS.indexOf(best.dur), 2) + strokesCount);
       return { ops: [{ op: 'modify', id: best.id, changes: { dur: DURS[idx] } }], label: DUR_NAMES[DURS[idx]] + ' yapıldı' };
+    }
+  }
+
+  // tekrar noktaları (ölçü çizgisinin hemen yanında, porte ortasında)
+  if (prims.length && prims.length <= 2 && prims.every(p => p.kind === 'dot')) {
+    const d = prims[0].box;
+    const bar = (ctx.barsInfo || []).filter(b => Math.abs(d.cx - b.x) < 1.1 && d.cy > 0.6 && d.cy < 3.4)
+      .sort((a, b) => Math.abs(d.cx - a.x) - Math.abs(d.cx - b.x))[0];
+    const headClose = notes.some(n => n.heads.some(h => { const dx = d.cx - (h.x + HEAD_RX); return dx > -0.2 && dx < Math.abs(d.cx - (bar ? bar.x : 1e9)) && Math.abs(d.cy - h.y) < 0.8; }));
+    if (bar && !headClose) {
+      const kind = repeatKind(bar.kind, d.cx < bar.x ? 'end' : 'start');
+      return { ops: [{ op: 'modify', id: bar.id, changes: { kind } }], label: kind === 'repStart' ? 'Tekrar başı' : kind === 'repEnd' ? 'Tekrar sonu' : 'Tekrar sonu ve başı' };
     }
   }
 

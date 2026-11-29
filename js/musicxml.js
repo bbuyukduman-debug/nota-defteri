@@ -4,7 +4,7 @@
 import { buildEvents, letterOf, octaveOf, diatonic } from './model.js';
 import { ACCS, accCents } from './accidentals.js';
 
-const DIV = 32; // dörtlük başına bölüm
+const DIV = 96; // dörtlük başına bölüm (üçlemeler ve otuzikilikler tam sayı olsun)
 const TYPE = { w: 'whole', h: 'half', q: 'quarter', '8': 'eighth', '16': '16th', '32': '32nd' };
 const STEP = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 const BEAMS = { '8': 1, '16': 2, '32': 3 };
@@ -59,7 +59,12 @@ export function toMusicXML(doc) {
   const cur = () => measures[measures.length - 1];
   for (const ev of events) {
     if (ev.kind === 'bar') {
-      if (cur().evs.length) { cur().barKind = ev.barKind; measures.push({ evs: [], attrs: [] }); fill = 0; }
+      const k = ev.barKind;
+      if (cur().evs.length) {
+        cur().barKind = k;
+        measures.push({ evs: [], attrs: [] }); fill = 0;
+      } else if (measures.length > 1) measures[measures.length - 2].barKind = k;
+      if (k === 'repStart' || k === 'repBoth') cur().repStart = true;
       continue;
     }
     if (ev.kind === 'keysig' || ev.kind === 'timesig') {
@@ -72,6 +77,37 @@ export function toMusicXML(doc) {
     fill += ev.beats;
   }
   if (measures.length > 1 && !cur().evs.length && !cur().attrs.length) measures.pop();
+
+  // 1./2. son: ölçünün ilk olayı bir son parantezi içindeyse
+  const voltas = doc.symbols.filter(s => s.type === 'volta').map(v => {
+    let end = v.endX;
+    if (end == null) {
+      const bar = doc.symbols.filter(b => b.type === 'bar' && b.staff === v.staff && b.x > v.x + 0.5).sort((a, b) => a.x - b.x)[0];
+      end = bar ? bar.x : Infinity;
+    }
+    return { staff: v.staff, x0: v.x - 0.5, x1: end + 0.01, n: v.n };
+  });
+  const voltaOfEv = ev => {
+    if (!ev) return null;
+    const s = ev.syms[0];
+    const v = voltas.find(v => v.staff === s.staff && s.x > v.x0 && s.x <= v.x1);
+    return v ? v.n : null;
+  };
+  measures.forEach(m => { m.volta = voltaOfEv(m.evs[0]); });
+
+  // legato yayları: başlangıç/bitiş notaları
+  const slurStart = new Map(), slurStop = new Map();
+  doc.symbols.filter(s => s.type === 'slur').forEach((s, i) => {
+    const num = (i % 6) + 1;
+    slurStart.set(s.from, (slurStart.get(s.from) || []).concat(num));
+    slurStop.set(s.to, (slurStop.get(s.to) || []).concat(num));
+  });
+
+  // üçleme grupları: ilk ve son nota
+  const tupletPos = new Map();
+  const tg = new Map();
+  events.filter(e => e.kind === 'note').map(e => e.syms[0]).forEach(s => { if (s.tuplet) { if (!tg.has(s.tuplet)) tg.set(s.tuplet, []); tg.get(s.tuplet).push(s.id); } });
+  for (const ids of tg.values()) { tupletPos.set(ids[0], 'start'); tupletPos.set(ids[ids.length - 1], 'stop'); }
 
   // kiriş durumları
   const beamState = new Map();
@@ -104,6 +140,11 @@ export function toMusicXML(doc) {
 `;
   measures.forEach((m, mi) => {
     xml += `    <measure number="${mi + 1}">\n`;
+    const voltaStarts = m.volta && (mi === 0 || measures[mi - 1].volta !== m.volta);
+    const voltaStops = m.volta && (mi === measures.length - 1 || measures[mi + 1].volta !== m.volta);
+    if (m.repStart || voltaStarts) {
+      xml += `      <barline location="left">${m.repStart ? '<bar-style>heavy-light</bar-style>' : ''}${voltaStarts ? `<ending number="${m.volta}" type="start">${m.volta}.</ending>` : ''}${m.repStart ? '<repeat direction="forward"/>' : ''}</barline>\n`;
+    }
     const keyEv = m.attrs.filter(a => a.kind === 'keysig').pop();
     const tsEv = m.attrs.filter(a => a.kind === 'timesig' && a.num && a.den).pop();
     if (mi === 0) {
@@ -119,22 +160,35 @@ export function toMusicXML(doc) {
       const dur = Math.round(ev.beats * DIV);
       if (ev.kind === 'rest') {
         const s = ev.syms[0];
-        xml += `      <note><rest/><duration>${dur}</duration><voice>1</voice><type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}</note>\n`;
+        xml += `      <note><rest/><duration>${dur}</duration><voice>1</voice><type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}${s.tuplet ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : ''}</note>\n`;
         continue;
       }
       const first = ev.syms[0];
+      const tup = first.tuplet ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '';
       ev.pitches.forEach((p, k) => {
         const sym = ev.syms.find(s => s.id === p.symId) || first;
+        const tieEl = (p.tieCont ? '<tie type="stop"/>' : '') + (p.tieStart ? '<tie type="start"/>' : '');
+        let nota = (p.tieCont ? '<tied type="stop"/>' : '') + (p.tieStart ? '<tied type="start"/>' : '');
+        if (k === 0) {
+          for (const n of slurStop.get(first.id) || []) nota += `<slur type="stop" number="${n}"/>`;
+          for (const n of slurStart.get(first.id) || []) nota += `<slur type="start" number="${n}" placement="above"/>`;
+          if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
+        }
+        const notations = nota ? `<notations>${nota}</notations>` : '';
         const head = sym.heads.find(h => diatonic(clef, h.p) === p.d);
         const shown = head && head.acc ? accidentalXml(head.acc, system) : '';
         const alter = alterOf(p.acc, system);
         const beams = k === 0 ? (beamState.get(first.id) || []).map(b => `<beam number="${b.num}">${b.val}</beam>`).join('') : '';
         xml += `      <note>${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letterOf(p.d)]}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octaveOf(p.d)}</octave></pitch>` +
-          `<duration>${dur}</duration><voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${beams}</note>\n`;
+          `<duration>${dur}</duration>${tieEl}<voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${beams}${notations}</note>\n`;
       });
     }
-    if (mi === measures.length - 1) xml += `      <barline location="right"><bar-style>light-heavy</bar-style></barline>\n`;
-    else if (m.barKind === 'double') xml += `      <barline location="right"><bar-style>light-light</bar-style></barline>\n`;
+    const repEnd = m.barKind === 'repEnd' || m.barKind === 'repBoth';
+    const stopType = voltaStops ? (m.volta === 1 || repEnd ? 'stop' : 'discontinue') : null;
+    if (repEnd || stopType || mi === measures.length - 1 || m.barKind === 'double') {
+      const style = repEnd || mi === measures.length - 1 ? 'light-heavy' : m.barKind === 'double' ? 'light-light' : 'regular';
+      xml += `      <barline location="right"><bar-style>${style}</bar-style>${stopType ? `<ending number="${m.volta}" type="${stopType}"/>` : ''}${repEnd ? '<repeat direction="backward"/>' : ''}</barline>\n`;
+    }
     xml += `    </measure>\n`;
   });
   xml += `  </part>\n</score-partwise>\n`;

@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/recognizer.test.js && node tests/aeu.test.js"
+    "test": "node tests/recognizer.test.js && node tests/aeu.test.js && node tests/marks.test.js"
   }
 }

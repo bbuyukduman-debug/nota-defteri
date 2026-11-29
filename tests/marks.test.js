@@ -1,0 +1,101 @@
+// Bağ, legato, üçleme, tekrar ve 1./2. son testleri.
+import { recognizeGroup, createPDollar, yFromPos } from '../js/recognizer.js';
+import { buildEvents, expandRepeats, newDoc } from '../js/model.js';
+import { toMusicXML } from '../js/musicxml.js';
+
+let seed = 11;
+const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+const j = (a = 0.04) => (rnd() - 0.5) * 2 * a;
+function poly(points, step = 0.08) {
+  const out = [];
+  for (let i = 0; i < points.length - 1; i++) {
+    const [x1, y1] = points[i], [x2, y2] = points[i + 1];
+    const n = Math.max(1, Math.ceil(Math.hypot(x2 - x1, y2 - y1) / step));
+    for (let k = 0; k < n; k++) out.push({ x: x1 + (x2 - x1) * k / n + j(), y: y1 + (y2 - y1) * k / n + j() });
+  }
+  out.push({ x: points[points.length - 1][0], y: points[points.length - 1][1] });
+  return out;
+}
+const arc = (x1, x2, y, depth) => Array.from({ length: 31 }, (_, i) => { const t = i / 30; return { x: x1 + (x2 - x1) * t + j(0.03), y: y + depth * 4 * t * (1 - t) + j(0.03) }; });
+const T = (strokes, dx, dy) => strokes.map(s => s.map(p => ({ x: p.x + dx, y: p.y + dy })));
+const DIG = {
+  1: () => [poly([[0.2, 0.3], [0.55, 0], [0.55, 2]])],
+  2: () => [poly([[0.05, 0.5], [0.4, 0.05], [0.85, 0.15], [0.9, 0.65], [0.1, 1.95], [1.0, 1.95]])],
+  3: () => [poly([[0.1, 0.25], [0.55, 0], [0.9, 0.35], [0.5, 0.95], [0.95, 1.4], [0.6, 2.0], [0.05, 1.75]])],
+};
+const S = 0.7; // porte üstündeki rakamlar daha küçük yazılır
+const small = st => st.map(s => s.map(p => ({ x: p.x * S, y: p.y * S })));
+
+const pd = createPDollar();
+let pass = 0, fail = 0;
+function check(name, got, want) {
+  if (JSON.stringify(got) === JSON.stringify(want)) pass++;
+  else { fail++; console.log(`✗ ${name}\n   beklenen: ${JSON.stringify(want)}\n   gelen:    ${JSON.stringify(got)}`); }
+}
+const sum = r => r.ops.map(o => o.op === 'modify' ? `mod:${JSON.stringify(o.changes)}` : o.op === 'addSymbol' ? `${o.symbol.type}${o.symbol.kind ? ':' + o.symbol.kind : ''}${o.symbol.n ? ':' + o.symbol.n : ''}` : o.op === 'tuplet' ? `tuplet:${o.ids.join('')}` : o.op).join(',') || `(${r.label})`;
+
+const note = (id, x, p, dir = 'up') => ({ id, x, dur: 'q', dots: 0, heads: [{ x, y: yFromPos(p), p }], hasStem: true, stemDir: dir, tip: { x: x + (dir === 'up' ? 0.56 : -0.56), y: yFromPos(p) + (dir === 'up' ? -3.5 : 3.5) } });
+
+for (let trial = 0; trial < 8; trial++) {
+  const notes = [note('a', 8, 3), note('b', 11, 3), note('c', 14, 5), note('d', 17, 2)];
+  const ctx = { notes, symbols: [], pd, system: 'aeu', headerEnd: 3.4, firstMusicX: 8, keysigs: [], timesigs: [], bars: [16], barsInfo: [{ id: 'bar', x: 16, kind: 'single' }], voltas: [] };
+  const y3 = yFromPos(3);
+  // bağ: aynı perdedeki komşu iki nota (sap yukarı → kavis aşağıda)
+  check('bağ', sum(recognizeGroup([arc(8.4, 10.6, y3 + 0.6, 0.7)], ctx)), 'mod:{"tie":true}');
+  // legato: farklı perdeler, araya nota giren
+  check('legato (2 nota farklı perde)', sum(recognizeGroup([arc(11.3, 13.7, y3 + 0.7, 0.8)], ctx)), 'slur');
+  check('legato (3 nota)', sum(recognizeGroup([arc(8.3, 13.8, y3 + 0.8, 1.0)], ctx)), 'slur');
+  // düz çizgi bağ sayılmamalı (kiriş olabilir)
+  check('düz çizgi bağ değil', sum(recognizeGroup([poly([[8.3, y3 + 0.6], [10.7, y3 + 0.6]])], ctx)) !== 'mod:{"tie":true}', true);
+  // üçleme: notaların üstüne 3
+  check('üçleme', sum(recognizeGroup(T(small(DIG[3]()), 10.7, -3.0), ctx)), 'tuplet:abc');
+  // tekrar: çizgi + noktalar birlikte
+  const bar = poly([[20, -0.1], [20.02, 4.1]]);
+  const dot = (x, y) => poly([[x, y], [x + 0.05, y + 0.03]]);
+  check('tekrar sonu (:|)', sum(recognizeGroup([bar, dot(19.4, 1.5), dot(19.4, 2.5)], ctx)), 'bar:repEnd');
+  check('tekrar başı (|:)', sum(recognizeGroup([bar, dot(20.6, 1.5), dot(20.6, 2.5)], ctx)), 'bar:repStart');
+  // sonradan nokta: mevcut ölçü çizgisinin solunda
+  check('sonradan tekrar noktası', sum(recognizeGroup([dot(15.45, 1.5)], ctx)), 'mod:{"kind":"repEnd"}');
+  // 1./2. son
+  check('1. son', sum(recognizeGroup(T(small(DIG[1]()), 16.6, -3.2), ctx)), 'volta:1');
+  check('2. son', sum(recognizeGroup(T(small(DIG[2]()), 16.6, -3.2), ctx)), 'volta:2');
+  check('2. son + parantez', sum(recognizeGroup([...T(small(DIG[2]()), 16.6, -2.6), poly([[16.3, -1.2], [16.3, -2.9], [21, -2.9]])], ctx)), 'volta:2');
+}
+
+// ---- model: bağ ve üçleme süreleri ----
+const d = newDoc();
+const n = (id, x, p, extra = {}) => ({ id, type: 'note', staff: 0, x, heads: [{ p, acc: null }], dur: 'q', dots: 0, ...extra });
+d.symbols = [n('a', 8, 3, { tie: true }), n('b', 11, 3), n('c', 14, 5, { tuplet: 't1', dur: '8' }), n('e', 15, 4, { tuplet: 't1', dur: '8' }), n('f', 16, 3, { tuplet: 't1', dur: '8' })];
+const ev = buildEvents(d).filter(e => e.kind === 'note');
+check('bağ: ilk nota 2 vuruş sürer', ev[0].pitches[0].soundBeats, 2);
+check('bağ: devam notası basılmaz', ev[1].pitches[0].tieCont, true);
+check('üçleme: 3 sekizlik = 1 vuruş', Math.round(ev.slice(2).reduce((a, e) => a + e.beats, 0) * 1000) / 1000, 1);
+
+// ---- tekrar ve 1./2. son açma ----
+const r = newDoc();
+const q = (id, x) => ({ id, type: 'note', staff: 0, x, heads: [{ p: 3, acc: null }], dur: 'q', dots: 0 });
+r.symbols = [
+  { id: 'rs', type: 'bar', staff: 0, x: 6, kind: 'repStart' }, q('A', 8), { id: 'b1', type: 'bar', staff: 0, x: 10, kind: 'single' },
+  { id: 'v1', type: 'volta', staff: 0, x: 10.6, endX: null, n: 1 }, q('B', 12), { id: 're', type: 'bar', staff: 0, x: 14, kind: 'repEnd' },
+  { id: 'v2', type: 'volta', staff: 0, x: 14.6, endX: null, n: 2 }, q('C', 16), { id: 'b3', type: 'bar', staff: 0, x: 18, kind: 'single' }, q('D', 20),
+];
+check('tekrar + 1./2. son sırası', expandRepeats(r).filter(e => e.kind === 'note').map(e => e.syms[0].id).join(''), 'ABACD');
+const r2 = newDoc();
+r2.symbols = [q('A', 8), q('B', 10), { id: 're', type: 'bar', staff: 0, x: 12, kind: 'repEnd' }, q('C', 14)];
+check('başsız tekrar', expandRepeats(r2).filter(e => e.kind === 'note').map(e => e.syms[0].id).join(''), 'ABABC');
+
+// ---- MusicXML ----
+const xd = newDoc();
+xd.symbols = [...r.symbols, { id: 'sl', type: 'slur', staff: 0, x: 8, from: 'A', to: 'B' }];
+xd.symbols.find(s => s.id === 'A').tie = true;
+const xml = toMusicXML(xd);
+check('xml: tekrar ileri/geri', /repeat direction="forward"/.test(xml) && /repeat direction="backward"/.test(xml), true);
+check('xml: 1. ve 2. son', /ending number="1" type="start"/.test(xml) && /ending number="2" type="start"/.test(xml), true);
+check('xml: legato', /<slur type="start"/.test(xml) && /<slur type="stop"/.test(xml), true);
+const tx = toMusicXML(d);
+check('xml: üçleme', /<actual-notes>3<\/actual-notes>/.test(tx) && /<tuplet type="start"/.test(tx) && /<tuplet type="stop"/.test(tx), true);
+check('xml: bağ', /<tie type="start"\/>/.test(tx) && /<tied type="stop"\/>/.test(tx), true);
+check('xml: süreler tam sayı', [...tx.matchAll(/<duration>([^<]+)<\/duration>/g)].every(m => Number.isInteger(+m[1])), true);
+
+console.log(`\nİşaretler: ${pass} geçti, ${fail} kaldı`);
+process.exit(fail ? 1 : 0);

@@ -130,10 +130,40 @@ export function layoutStaff(doc, staffIndex) {
       const w = Math.max(String(s.num || '?').length, String(s.den || '?').length) * 1.25;
       box = { minX: s.x - w / 2 - 0.2, maxX: s.x + w / 2 + 0.2, minY: -0.1, maxY: 4.1 };
       geoms.set(s.id, { type: 'timesig', sym: s });
+    } else if (s.type === 'slur') {
+      const a = geoms.get(s.from), b = geoms.get(s.to);
+      if (!a || !b || a.type !== 'note' || b.type !== 'note') continue; // notalardan biri silinmiş
+      const arc = slurArc(a, b);
+      box = { minX: arc.x1, maxX: arc.x2, minY: Math.min(arc.y1, arc.y2, arc.cy) - 0.4, maxY: Math.max(arc.y1, arc.y2, arc.cy) + 0.4 };
+      geoms.set(s.id, { type: 'slur', sym: s, arc });
+    } else if (s.type === 'volta') {
+      let end = s.endX;
+      if (end == null) {
+        const bar = syms.filter(b => b.type === 'bar' && b.x > s.x + 0.5).sort((p, q) => p.x - q.x)[0];
+        end = bar ? bar.x - 0.2 : s.x + 6;
+      }
+      box = { minX: s.x - 0.2, maxX: end + 0.2, minY: -2.9, maxY: -0.9 };
+      geoms.set(s.id, { type: 'volta', sym: s, end });
     }
-    geoms.get(s.id).box = box;
+    if (geoms.get(s.id)) geoms.get(s.id).box = box;
   }
   return { geoms, beams };
+}
+
+/** Legato yayı: sapların ters yanından, iki notanın başları arasında */
+function slurArc(a, b) {
+  const below = a.dir === 'up';
+  const s = below ? 1 : -1;
+  const ya = below ? a.bot + 0.7 : a.top - 0.7, yb = below ? b.bot + 0.7 : b.top - 0.7;
+  const x1 = a.sym.x + 0.2, x2 = b.sym.x - 0.2;
+  const lift = Math.min(2.2, 0.8 + (x2 - x1) * 0.06);
+  const cy = (below ? Math.max(ya, yb) : Math.min(ya, yb)) + s * lift;
+  return { x1, y1: ya, x2, y2: yb, cx: (x1 + x2) / 2, cy, s };
+}
+
+/** İçi dolu yay (hilal) */
+function arcPath(x1, y1, x2, y2, cx, cy, s, t = 0.16) {
+  return `<path d="M${f(x1)} ${f(y1)} Q${f(cx)} ${f(cy)} ${f(x2)} ${f(y2)} Q${f(cx)} ${f(cy - s * t * 2)} ${f(x1)} ${f(y1)} Z" fill="currentColor"/>`;
 }
 
 // ---------- glifler ----------
@@ -274,7 +304,21 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (geo.type === 'bar') {
         if (s.kind === 'double') body += `<line x1="${f(s.x - 0.35)}" y1="0" x2="${f(s.x - 0.35)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;
         else if (s.kind === 'final') body += `<line x1="${f(s.x - 0.5)}" y1="0" x2="${f(s.x - 0.5)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;
+        else if (s.kind === 'repStart' || s.kind === 'repEnd' || s.kind === 'repBoth') {
+          const thick = (x) => `<line x1="${f(x)}" y1="0" x2="${f(x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;
+          const thin = (x) => `<line x1="${f(x)}" y1="0" x2="${f(x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;
+          const dots = (x) => `<circle cx="${f(x)}" cy="1.5" r="0.22" fill="currentColor"/><circle cx="${f(x)}" cy="2.5" r="0.22" fill="currentColor"/>`;
+          body += thick(s.x);
+          if (s.kind !== 'repEnd') body += thin(s.x + 0.5) + dots(s.x + 0.95);
+          if (s.kind !== 'repStart') body += thin(s.x - 0.5) + dots(s.x - 0.95);
+        }
         else body += `<line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.13"/>`;
+      } else if (geo.type === 'slur') {
+        const a = geo.arc;
+        body += arcPath(a.x1, a.y1, a.x2, a.y2, a.cx, a.cy, a.s);
+      } else if (geo.type === 'volta') {
+        body += `<path d="M${f(s.x)} -1.2 L${f(s.x)} -2.5 L${f(geo.end)} -2.5" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
+          `<text class="voltanum" x="${f(s.x + 0.3)}" y="-1.45">${s.n}.</text>`;
       }
       g += `<g class="${cls}" data-id="${id}">${body}</g>`;
     }
@@ -304,6 +348,40 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       }
       g += `<g class="sym beam${sel}" data-beam="${b.id}">${body}</g>`;
     }
+    // bağlar: bağlı notadan sonraki notanın aynı perdesine (sonraki satırdaysa satır sonuna)
+    const staffNotes = [...lay.geoms.values()].filter(q => q.type === 'note').sort((p, q) => p.sym.x - q.sym.x);
+    staffNotes.forEach((a, i) => {
+      if (!a.sym.tie) return;
+      const b = staffNotes[i + 1];
+      const below = a.dir === 'up', sgn = below ? 1 : -1;
+      for (const h of a.heads) {
+        const k = b && b.heads.find(q => q.p === h.p);
+        if (b && !k) continue;
+        const x1 = h.x + 0.55, x2 = k ? k.x - 0.55 : widthSpaces - 0.8;
+        const y = h.y + sgn * 0.55;
+        const sel = a.sym.id === opts.selected ? ' selected' : '';
+        g += `<g class="sym${sel}">${arcPath(x1, y, x2, y, (x1 + x2) / 2, y + sgn * Math.min(1.2, 0.45 + (x2 - x1) * 0.08), sgn, 0.13)}</g>`;
+      }
+    });
+
+    // üçlemeler: grubun üstünde/altında "3" (kirişsizse köşeli parantezle)
+    const tuplets = new Map();
+    for (const q of staffNotes) if (q.sym.tuplet) { if (!tuplets.has(q.sym.tuplet)) tuplets.set(q.sym.tuplet, []); tuplets.get(q.sym.tuplet).push(q); }
+    for (const grp of tuplets.values()) {
+      const up = grp.filter(q => q.dir === 'up').length >= grp.length / 2;
+      const xs = grp.map(q => q.sym.x), x1 = Math.min(...xs) - 0.6, x2 = Math.max(...xs) + 0.6;
+      const ys = grp.map(q => q.hasStem ? q.tip : (up ? q.top : q.bot));
+      const y = up ? Math.min(-0.3, ...ys) - 0.9 : Math.max(4.3, ...ys) + 1.6;
+      const beamed = grp.every(q => q.beamed);
+      const sel = grp.some(q => q.sym.id === opts.selected) ? ' selected' : '';
+      let body = `<text class="tupletnum" x="${f((x1 + x2) / 2)}" y="${f(y + 0.5)}" text-anchor="middle">3</text>`;
+      if (!beamed) {
+        const hy = y + (up ? 0.35 : -0.35), m = (x1 + x2) / 2;
+        body += `<path d="M${f(x1)} ${f(hy + (up ? 0.4 : -0.4))} L${f(x1)} ${f(hy)} L${f(m - 0.5)} ${f(hy)} M${f(m + 0.5)} ${f(hy)} L${f(x2)} ${f(hy)} L${f(x2)} ${f(hy + (up ? 0.4 : -0.4))}" stroke="currentColor" stroke-width="0.09" fill="none"/>`;
+      }
+      g += `<g class="sym${sel}">${body}</g>`;
+    }
+
     g += '</g>';
     out += g;
   });

@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, buildEvents, pitchesForNote, pitchName, CLEFS } from './model.js';
+import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS } from './model.js';
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, headerWidth } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS } from './recognizer.js';
@@ -57,6 +57,9 @@ function pushUndo() {
 function updateUndoButtons() { $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length; }
 let saveTimer = null;
 function changed() {
+  // notalarından biri silinmiş legato yaylarını temizle
+  const ids = new Set(doc.symbols.map(s => s.id));
+  doc.symbols = doc.symbols.filter(s => s.type !== 'slur' || (ids.has(s.from) && ids.has(s.to)));
   render();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -150,6 +153,8 @@ function contextFor(staff) {
     keysigs: syms.filter(s => s.type === 'keysig').map(s => ({ id: s.id, box: boxOf(s.id) })).filter(k => k.box),
     timesigs: syms.filter(s => s.type === 'timesig').map(s => ({ id: s.id, x: s.x, num: s.num, den: s.den, box: boxOf(s.id) })).filter(t => t.box),
     bars: syms.filter(s => s.type === 'bar').map(s => s.x),
+    barsInfo: syms.filter(s => s.type === 'bar').map(s => ({ id: s.id, x: s.x, kind: s.kind })),
+    voltas: syms.filter(s => s.type === 'volta').map(s => ({ id: s.id, x: s.x, endX: s.endX, n: s.n })),
     accMarks: accMarksFor(staff, lay),
   };
 }
@@ -417,6 +422,12 @@ function applyOp(op, staff, strokes) {
     case 'erase':
       doc.symbols = doc.symbols.filter(s => !op.ids.includes(s.id));
       return [];
+    case 'tuplet': {
+      const syms = op.ids.map(find).filter(Boolean);
+      const t = 't' + (doc.nextId++);
+      syms.forEach(s => { s.tuplet = t; });
+      return [];
+    }
     case 'beam': {
       const syms = op.ids.map(find).filter(Boolean);
       const same = syms.every(s => s.beam && s.beam === syms[0].beam);
@@ -504,7 +515,11 @@ function openEditor() {
   const ed = $('editor');
   ed.hidden = false;
   const isNote = s.type === 'note', isRest = s.type === 'rest';
-  const isSign = ['bar', 'keysig', 'timesig'].includes(s.type);
+  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta'].includes(s.type);
+  $('edTie').style.display = isNote ? '' : 'none';
+  $('edTie').classList.toggle('on', !!s.tie);
+  $('edTuplet').style.display = s.tuplet ? '' : 'none';
+  $('edBarKind').style.display = s.type === 'bar' ? '' : 'none';
   $('edDur').style.display = isSign ? 'none' : '';
   $('edPitch').style.display = isSign ? 'none' : '';
   buildAccButtons();
@@ -526,6 +541,9 @@ function openEditor() {
   } else if (isRest) info = 'Sus';
   else if (s.type === 'keysig') info = 'Donanım: ' + s.accs.map(a => accLabel(a.acc, doc.system)).join(', ');
   else if (s.type === 'timesig') info = `Ölçü ${s.num || '?'}/${s.den || '?'}`;
+  else if (s.type === 'slur') info = 'Legato bağı';
+  else if (s.type === 'volta') info = `${s.n}. son`;
+  else if (s.type === 'bar') info = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı', final: 'Bitiş çizgisi' }[s.kind] || 'Ölçü çizgisi';
   else info = 'Ölçü çizgisi';
   $('edInfo').textContent = info;
 }
@@ -581,6 +599,10 @@ $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
 });
+$('edTie').onclick = () => editSel(s => { if (s.tie) delete s.tie; else s.tie = true; });
+$('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.forEach(x => { if (x.tuplet === t) delete x.tuplet; }); });
+const BAR_KINDS = ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final'];
+$('edBarKind').onclick = () => editSel(s => { s.kind = BAR_KINDS[(BAR_KINDS.indexOf(s.kind) + 1) % BAR_KINDS.length]; });
 $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
 $('edDelete').onclick = () => { const s = selSym(); if (!s) return; pushUndo(); doc.symbols = doc.symbols.filter(x => x !== s); closeEditor(); changed(); };
 $('edClose').onclick = closeEditor;
@@ -590,7 +612,7 @@ $('edPlay').onclick = () => startPlayback(selected);
 function startPlayback(fromId = null) {
   finalizeGroup();
   if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
-  const events = buildEvents(doc);
+  const events = expandRepeats(doc); // tekrarlar ve 1./2. sonlar açılmış sıra
   if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }
   let from = 0;
   if (fromId) { const ev = events.find(e => e.syms.some(s => s.id === fromId)); if (ev) from = ev.time; }
