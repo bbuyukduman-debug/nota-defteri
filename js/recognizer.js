@@ -188,6 +188,14 @@ export function recognizeGroup(strokes, ctx) {
     if (ids.length) return { ops: [{ op: 'erase', ids }], label: 'Silindi' };
   }
 
+  // 1b) satır başı alanları: yazılan yer neyin yazıldığını belirler
+  if (ctx.zones) {
+    const z = ctx.zones, cx = gbox.cx;
+    if (cx < z.keyStart) return { ops: [], label: 'Anahtar alanı — anahtarı değiştirmek için Seç modunda dokunun' };
+    if (cx < z.keyEnd) return recognizeKeyZone(strokes, gbox, ctx);
+    if (cx < z.timeEnd) return recognizeTimeSig(strokes, gbox, ctx) || { ops: [], label: null };
+  }
+
   // 2) daha önce yazılmış bir arızaya eklenen çizgi (♭ + çizgi = bakiye, + ikinci çizgi = büyük mücenneb; ♯ + çizgi = büyük mücenneb)
   const up = recognizeAccUpgrade(strokes, gbox, ctx);
   if (up) return up;
@@ -387,16 +395,29 @@ function repeatKind(kind, side) {
   return s2 && e2 ? 'repBoth' : s2 ? 'repStart' : 'repEnd';
 }
 
-// ---------- donanım ve ölçü bölgeleri ----------
+// ---------- donanım alanı ----------
+// Bu alana yazılan her şey arıza olarak okunur ve satırın donanımına eklenir.
+function recognizeKeyZone(strokes, gbox, ctx) {
+  const up = recognizeAccUpgrade(strokes, gbox, ctx); // ♭ + çizgi = bakiye vb.
+  if (up) return up;
+  const prims = strokes.flatMap((s, i) => decompose(s, i));
+  markFlatBowls(prims, ctx.system === 'aeu');
+  const acc = classifyAccidental(strokes, prims, ctx);
+  if (acc) return { ops: [{ op: 'keysig', x: gbox.minX, p: posFromY(accRefY(acc.name, gbox)), acc: acc.name }], label: 'Donanım: ' + accLabel(acc.name, ctx.system) };
+  return { ops: [], label: null };
+}
+
+// ---------- donanım ve ölçü bölgeleri (alan bilgisi yoksa: eski tahmine dayalı yöntem) ----------
 function firstMusicX(ctx) { return ctx.firstMusicX ?? Infinity; }
 export function inKeyZone(g, ctx) {
+  if (ctx.zones) return false; // alanlar varsa donanım yalnız donanım alanına yazılır
   if (!(g.maxX < firstMusicX(ctx) - 0.2)) return false;
   if ((ctx.timesigs || []).some(t => t.box.maxX < g.minX)) return false;
   const nearKey = (ctx.keysigs || []).some(k => g.minX > k.box.minX && g.minX - k.box.maxX < 1.6);
   return g.minX < (ctx.headerEnd ?? 3.4) + 1.6 || nearKey;
 }
 export function inTimeZone(g, ctx) {
-  if (g.maxX < firstMusicX(ctx) - 0.2) {
+  if (!ctx.zones && g.maxX < firstMusicX(ctx) - 0.2) {
     // anahtarın hemen sağında ya da donanımın hemen sağında
     if (g.minX < (ctx.headerEnd ?? 3.4) + 3) return true;
     if ((ctx.keysigs || []).some(k => g.minX > k.box.minX && g.minX - k.box.maxX < 2.5)) return true;

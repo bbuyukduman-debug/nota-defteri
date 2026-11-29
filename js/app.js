@@ -1,7 +1,7 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
 import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS } from './model.js';
-import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, headerWidth } from './render.js';
+import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS } from './recognizer.js';
 import { SYMBOL_LABELS } from './templates.js';
@@ -9,7 +9,7 @@ import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
 
 const $ = id => document.getElementById(id);
-const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink');
+const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
 const NS = 'http://www.w3.org/2000/svg';
 
 // ---------- kalıcı depolama ----------
@@ -60,6 +60,7 @@ function changed() {
   // notalarından biri silinmiş legato yaylarını temizle
   const ids = new Set(doc.symbols.map(s => s.id));
   doc.symbols = doc.symbols.filter(s => s.type !== 'slur' || (ids.has(s.from) && ids.has(s.to)));
+  normalizeLayout();
   render();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -69,6 +70,45 @@ function changed() {
   }, 300);
 }
 function newId() { return 's' + (doc.nextId++); }
+
+// Nota alanı satır başı alanlarının (donanım genişledikçe) sağında kalsın: gerekirse satırın notalarını sağa kaydır.
+function normalizeLayout() {
+  doc.staves.forEach((_, si) => {
+    const z = zonesFor(doc, si);
+    const syms = doc.symbols.filter(s => s.staff === si);
+    if (si === 0) {
+      // satır başındaki ölçü işareti ölçü alanının ortasına
+      const firstNote = Math.min(Infinity, ...syms.filter(s => s.type === 'note' || s.type === 'rest').map(s => s.x));
+      for (const t of syms.filter(s => s.type === 'timesig' && s.x < firstNote && s.x < z.musicStart + 3)) t.x = (z.timeStart + z.timeEnd) / 2;
+    }
+    const music = syms.filter(s => s.type !== 'keysig' && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart));
+    if (!music.length) return;
+    const left = s => s.type === 'note' ? s.x - 0.62 - (s.heads.some(h => h.acc) ? 1.5 : 0.2) : s.type === 'slur' ? Infinity : s.x - 0.6;
+    const need = z.musicStart + 0.4 - Math.min(...music.map(left));
+    if (need > 0.01) {
+      for (const s of music) {
+        s.x += need;
+        if (s.endX != null) s.endX += need;
+        if (s.ink) s.ink = s.ink.map(st => st.map(([x, y]) => [x + need, y]));
+      }
+      pendingAcc.forEach(p => { if (p.staff === si) p.x += need; });
+    }
+  });
+}
+
+// Sağa kaydırılınca satır başı solda sabit: sayfa koordinatını satır başı koordinatına çevir
+function scrollOffset() { return sheet.scrollLeft / S(); }
+function headerPoint(lp, staff) {
+  const z = layouts[staff] && layouts[staff].zones;
+  const off = scrollOffset();
+  if (z && off > 0 && lp.x - off < z.musicStart) return { x: lp.x - off, y: lp.y, header: true };
+  return lp;
+}
+function updateHeads() {
+  headsG.setAttribute('transform', `translate(${scrollOffset()} 0)`);
+  svg.classList.toggle('scrolled', sheet.scrollLeft > 0);
+}
+sheet.addEventListener('scroll', updateHeads, { passive: true });
 
 let toastTimer = null;
 function toast(msg, bad = false) {
@@ -104,6 +144,8 @@ function render() {
     extra += `<g style="color:var(--pending)" transform="translate(0 ${pa.staff * SYS_H + STAFF_TOP})">${accidentalSvg(pa.acc, pa.x - 0.5, pa.y)}</g>`;
   }
   musicG.innerHTML = res.svg + extra;
+  headsG.innerHTML = res.heads;
+  updateHeads();
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
   if ($('systemBtn')) updateSystemBtn();
@@ -148,7 +190,8 @@ function contextFor(staff) {
   return {
     notes, symbols, pd,
     system: doc.system || 'aeu',
-    headerEnd: headerWidth(),
+    headerEnd: lay && lay.zones ? lay.zones.musicStart : CLEF_END,
+    zones: lay && lay.zones,
     firstMusicX: music.length ? Math.min(...music.map(s => s.x)) : Infinity,
     keysigs: syms.filter(s => s.type === 'keysig').map(s => ({ id: s.id, box: boxOf(s.id) })).filter(k => k.box),
     timesigs: syms.filter(s => s.type === 'timesig').map(s => ({ id: s.id, x: s.x, num: s.num, den: s.den, box: boxOf(s.id) })).filter(t => t.box),
@@ -324,7 +367,11 @@ function finalizeGroup() {
   if (!group) return;
   const g = group;
   group = null;
-  const strokes = g.strokes.map(s => s.pts.map(p => toLocal(p, g.staff)));
+  let strokes = g.strokes.map(s => s.pts.map(p => toLocal(p, g.staff)));
+  {
+    const z = layouts[g.staff] && layouts[g.staff].zones, off = scrollOffset();
+    if (z && off > 0 && (g.box.minX + g.box.maxX) / 2 - off < z.musicStart) strokes = strokes.map(s => s.map(p => ({ x: p.x - off, y: p.y })));
+  }
   if (mode === 'teach') { openTeach(strokes, g); return; }
 
   pendingAcc = pendingAcc.filter(p => Date.now() - p.t < 20000);
@@ -406,17 +453,22 @@ function applyOp(op, staff, strokes) {
       return [];
     }
     case 'keysig': {
-      // aynı satırdaki donanıma ekle (yanındaysa), yoksa yeni donanım başlat
-      const lay = layouts[staff];
-      let ks = doc.symbols.find(s => s.staff === staff && s.type === 'keysig' && lay && lay.geoms.get(s.id) &&
-        op.x > lay.geoms.get(s.id).box.minX && op.x - lay.geoms.get(s.id).box.maxX < 1.6);
-      if (!ks) { ks = { id: newId(), type: 'keysig', staff, x: op.x, accs: [] }; doc.symbols.push(ks); }
+      // satırın donanımına ekle; satırın kendi donanımı yoksa (üstten geliyorsa) yenisini başlat
+      let ks = doc.symbols.find(s => s.staff === staff && s.type === 'keysig');
+      if (!ks) { ks = { id: newId(), type: 'keysig', staff, x: CLEF_END + 0.4, accs: [] }; doc.symbols.push(ks); }
       ks.accs = ks.accs.filter(a => a.p !== op.p);
       ks.accs.push({ p: op.p, acc: op.acc });
       return [];
     }
     case 'addSymbol': {
-      doc.symbols.push({ id: newId(), staff, ...op.symbol, ink: roundInk(strokes) });
+      const sym = { id: newId(), staff, ...op.symbol, ink: roundInk(strokes) };
+      const z = layouts[staff] && layouts[staff].zones;
+      if (sym.type === 'timesig' && staff === 0 && z && sym.x < z.musicStart) {
+        // ölçü alanı: tek ölçü işareti, alanın ortasında
+        sym.x = (z.timeStart + z.timeEnd) / 2;
+        doc.symbols = doc.symbols.filter(s => !(s.type === 'timesig' && s.staff === 0 && s.x < z.musicStart));
+      }
+      doc.symbols.push(sym);
       return [];
     }
     case 'erase':
@@ -447,12 +499,18 @@ function eraseAt(pt) {
   const staff = staffOfY(pt.y);
   const lay = layouts[staff];
   if (!lay) return;
-  const lp = toLocal(pt, staff);
+  const lp = headerPoint(toLocal(pt, staff), staff);
   for (const [id, g] of lay.geoms) {
     const b = g.box;
     if (lp.x >= b.minX - 0.2 && lp.x <= b.maxX + 0.2 && lp.y >= b.minY - 0.2 && lp.y <= b.maxY + 0.2 && !eraseBatch.ids.has(id)) {
+      if (g.type === 'keysig') {
+        // donanımdan yalnız üstünden geçilen arızayı sil
+        const it = g.items.find(a => lp.x >= a.x - 0.15 && lp.x <= a.x + (ACCS[a.acc] || { w: 1 }).w + 0.15 && Math.abs(lp.y - (8 - a.p) / 2) < 1.6);
+        if (it) { eraseBatch.keyItems = eraseBatch.keyItems || new Set(); eraseBatch.keyItems.add(id + '|' + it.p); }
+        continue;
+      }
       eraseBatch.ids.add(id);
-      const el = musicG.querySelector(`[data-id="${id}"]`);
+      const el = svg.querySelector(`[data-id="${id}"]`);
       if (el) el.style.opacity = 0.25;
     }
   }
@@ -461,19 +519,26 @@ function eraseAt(pt) {
 }
 function commitErase() {
   const ids = eraseBatch ? [...eraseBatch.ids] : [];
+  const keyItems = eraseBatch && eraseBatch.keyItems ? [...eraseBatch.keyItems] : [];
   eraseBatch = null;
-  if (!ids.length) { render(); return; }
+  if (!ids.length && !keyItems.length) { render(); return; }
   pushUndo();
   doc.symbols = doc.symbols.filter(s => !ids.includes(s.id));
+  for (const k of keyItems) {
+    const [id, p] = k.split('|');
+    const ks = doc.symbols.find(s => s.id === id);
+    if (ks) ks.accs = ks.accs.filter(a => a.p !== +p);
+  }
+  doc.symbols = doc.symbols.filter(s => s.type !== 'keysig' || s.accs.length);
   changed();
-  toast(`${ids.length} sembol silindi`);
+  toast(`${ids.length + keyItems.length} sembol silindi`);
 }
 
 // ---------- seçim ve düzenleyici ----------
 function hitTest(pt) {
   const staff = staffOfY(pt.y);
   const lay = layouts[staff];
-  const lp = toLocal(pt, staff);
+  const lp = headerPoint(toLocal(pt, staff), staff);
   let best = null, bd = Infinity;
   if (lay) for (const [id, g] of lay.geoms) {
     const b = g.box;
@@ -486,7 +551,7 @@ function hitTest(pt) {
 
 function handleSelectTap(pt) {
   const { staff, lp, hit } = hitTest(pt);
-  if (!hit && lp.x < 3.4 && lp.y > -1.5 && lp.y < 5.5) {
+  if (!hit && lp.x < CLEF_END && lp.y > -1.5 && lp.y < 5.5) {
     pushUndo();
     const st = doc.staves[staff];
     st.clef = st.clef === 'treble' ? 'bass' : 'treble';
@@ -840,6 +905,7 @@ document.addEventListener('keydown', e => {
   if ((e.key === 'Delete' || e.key === 'Backspace') && selected && e.target === document.body) $('edDelete').click();
 });
 updateUndoButtons();
+normalizeLayout();
 render();
 if (!store.get('nd.seenHelp', false)) { store.set('nd.seenHelp', true); setTimeout(() => $('help').showModal(), 400); }
 

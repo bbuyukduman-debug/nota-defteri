@@ -8,14 +8,47 @@ export const STAFF_TOP = 4.5; // satır içinde üst çizginin konumu
 const STEM_LEN = 3.5;
 const BEAM_COUNT = { '8': 1, '16': 2, '32': 3 };
 
-// Satır başında yalnız anahtar basılır; donanım ve ölçü porteye elle yazılır.
-export function headerWidth() { return 3.4; }
+// ---------- satır başı alanları ----------
+// Her satır: anahtar | donanım alanı | (yalnız ilk satırda) ölçü alanı | nota alanı; aralarında kesik çizgi.
+// Donanım alanı yazılan arızalarla genişler; sağında her zaman bir arızalık boş yer kalır.
+export const CLEF_END = 3.4;
+const KEY_MIN = 4.0;
+const TIME_W = 3.4;
+const CLEF_BASE = { treble: 30, bass: 18 };
 
-/** Donanım sembolündeki arızaların x konumları (yazıldıkları sırayla) */
-export function keysigLayout(sym) {
-  let x = sym.x;
-  return sym.accs.map(a => { const w = (ACCS[a.acc] || { w: 1 }).w; const r = { ...a, x }; x += w + 0.15; return r; });
+/** Donanım arızalarını alanın içinde sırayla diz */
+function layoutAccs(accs, x0) {
+  let x = x0;
+  return accs.map(a => { const w = (ACCS[a.acc] || { w: 1 }).w; const r = { ...a, x }; x += w + 0.15; return r; });
 }
+export function keysigLayout(sym) { return layoutAccs(sym.accs, CLEF_END + 0.4); }
+
+/** Satırın alan sınırları ve (kendi ya da üst satırdan gelen) donanımı */
+export function zonesFor(doc, si) {
+  const own = doc.symbols.find(s => s.type === 'keysig' && s.staff === si);
+  let accs = own ? own.accs : [];
+  let inherited = false;
+  if (!own) {
+    for (let k = si - 1; k >= 0; k--) {
+      const ks = doc.symbols.find(s => s.type === 'keysig' && s.staff === k);
+      if (ks) {
+        // aynı harfler; anahtar farklıysa porte içine düşecek oktava taşı
+        const shift = CLEF_BASE[(doc.staves[k] || {}).clef || 'treble'] - CLEF_BASE[(doc.staves[si] || {}).clef || 'treble'];
+        accs = ks.accs.map(a => { let p = a.p + shift; while (p > 9) p -= 7; while (p < 0) p += 7; return { p, acc: a.acc }; });
+        inherited = accs.length > 0;
+        break;
+      }
+    }
+  }
+  const items = layoutAccs(accs, CLEF_END + 0.4);
+  const used = items.reduce((a, it) => a + (ACCS[it.acc] || { w: 1 }).w + 0.15, 0);
+  const keyEnd = CLEF_END + Math.max(KEY_MIN, 0.4 + used + 1.6);
+  const timeEnd = si === 0 ? keyEnd + TIME_W : keyEnd;
+  return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited, keysigId: own ? own.id : null };
+}
+
+/** Eski arayüz uyumu: satır başının bittiği yer */
+export function headerWidth(doc, si = 0) { return doc ? zonesFor(doc, si).musicStart : CLEF_END; }
 
 const f = n => Math.round(n * 1000) / 1000;
 
@@ -128,7 +161,9 @@ export function layoutStaff(doc, staffIndex) {
       geoms.set(s.id, { type: 'keysig', sym: s, items });
     } else if (s.type === 'timesig') {
       const w = Math.max(String(s.num || '?').length, String(s.den || '?').length) * 1.25;
-      box = { minX: s.x - w / 2 - 0.2, maxX: s.x + w / 2 + 0.2, minY: -0.1, maxY: 4.1 };
+      const z0 = staffIndex === 0 ? zonesFor(doc, 0) : null;
+      const cx = z0 && s.x < z0.musicStart ? (z0.timeStart + z0.timeEnd) / 2 : s.x;
+      box = { minX: cx - w / 2 - 0.2, maxX: cx + w / 2 + 0.2, minY: -0.1, maxY: 4.1 };
       geoms.set(s.id, { type: 'timesig', sym: s });
     } else if (s.type === 'slur') {
       const a = geoms.get(s.from), b = geoms.get(s.to);
@@ -245,21 +280,46 @@ function clefSvg(clef, x) {
  * @returns {{ svg: string, layouts: Array }}
  */
 export function renderSheet(doc, widthSpaces, opts = {}) {
-  let out = '';
+  let out = '', heads = '';
   const layouts = [];
   doc.staves.forEach((staff, si) => {
     const oy = si * SYS_H + STAFF_TOP;
+    const z = zonesFor(doc, si);
     let g = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
     // çizgiler
     for (let l = 0; l < 5; l++) g += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(widthSpaces - 0.5)}" y2="${l}"/>`;
-    g += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
-    // başlık: anahtar, donanım, ölçü
-    g += `<g class="clef" data-staff="${si}">${clefSvg(staff.clef, 0.9)}</g>`;
-    const hw = headerWidth(doc, si);
-    g += `<line class="headerline" x1="${f(hw)}" y1="-1.5" x2="${f(hw)}" y2="5.5"/>`;
 
     const lay = layoutStaff(doc, si);
+    lay.zones = z;
     layouts[si] = lay;
+
+    // ---- satır başı (ayrı grup: sağa kaydırınca solda sabit kalır) ----
+    let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
+    h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(z.musicStart + 0.1)}" height="${SYS_H}"/>`;
+    for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(z.musicStart + 0.1)}" y2="${l}"/>`;
+    h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
+    h += `<g class="clef" data-staff="${si}">${clefSvg(staff.clef, 0.9)}</g>`;
+    for (const x of si === 0 ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {
+      h += `<line class="headerline" x1="${f(x)}" y1="-1.5" x2="${f(x)}" y2="5.5"/>`;
+    }
+    // donanım (kendi ya da üst satırdan gelen)
+    const kcls = z.inherited ? 'sym inherited' : `sym${opts.selected && opts.selected === z.keysigId ? ' selected' : ''}`;
+    let kb = '';
+    for (const a of z.items) kb += glyphSvg(a.acc, a.x, yFromPos(a.p));
+    if (kb) h += `<g class="${kcls}"${z.keysigId ? ` data-id="${z.keysigId}"` : ''}>${kb}</g>`;
+    else h += `<text class="zonelabel" x="${f((z.keyStart + z.keyEnd) / 2)}" y="-0.6" text-anchor="middle">donanım</text>`;
+    // ölçü (ilk satır)
+    if (si === 0) {
+      const ts = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < z.musicStart);
+      if (ts) {
+        const tx = (z.timeStart + z.timeEnd) / 2;
+        h += `<g class="sym${opts.selected === ts.id ? ' selected' : ''}" data-id="${ts.id}"><text class="timesig" x="${f(tx)}" y="1.85" text-anchor="middle">${ts.num || '?'}</text>` +
+          `<text class="timesig" x="${f(tx)}" y="3.85" text-anchor="middle">${ts.den || '?'}</text></g>`;
+      } else h += `<text class="zonelabel" x="${f((z.timeStart + z.timeEnd) / 2)}" y="-0.6" text-anchor="middle">ölçü</text>`;
+    }
+    h += `<line class="headedge" x1="${f(z.musicStart + 0.1)}" y1="-1.5" x2="${f(z.musicStart + 0.1)}" y2="5.5"/>`;
+    h += '</g>';
+    heads += h;
 
     // mürekkep izi
     if (opts.showInk) {
@@ -271,6 +331,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
 
     for (const [id, geo] of lay.geoms) {
       const s = geo.sym;
+      if (geo.type === 'keysig' || (geo.type === 'timesig' && si === 0 && s.x < z.musicStart)) continue; // satır başında çizilir
       const cls = `sym${opts.selected === id ? ' selected' : ''}`;
       let body = '';
       if (geo.type === 'note') {
@@ -385,5 +446,5 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     g += '</g>';
     out += g;
   });
-  return { svg: out, layouts };
+  return { svg: out, heads, layouts };
 }

@@ -39,6 +39,7 @@
     <svg id="svg" xmlns="http://www.w3.org/2000/svg">
       <g id="scale">
         <g id="music"></g>
+        <g id="heads"></g>
         <g id="ink"></g>
       </g>
     </svg>
@@ -99,7 +100,7 @@
         <label class="check"><input id="sound" type="checkbox" checked> Yazarken sesli geri bildirim</label>
         <label class="check"><input id="finger" type="checkbox"> Kalem algılansa da parmakla yaz</label>
       </div>
-      <p class="hint">Donanımı ve ölçüyü porteye elle yazın: donanım anahtarın hemen sağına, ölçü rakamları donanımın sağına (ya da ölçü çizgisinden hemen sonra). Anahtarı değiştirmek için <b>Seç</b> modunda anahtara dokunun.</p>
+      <p class="hint">Donanımı ve ölçüyü porteye elle yazın: satır başındaki kesik çizgili <b>donanım</b> ve <b>ölçü</b> alanlarına. Eser ortasındaki ölçü değişikliği ölçü çizgisinden hemen sonra yazılır. Anahtarı değiştirmek için <b>Seç</b> modunda anahtara dokunun.</p>
       <div class="buttons">
         <button type="button" id="newDoc">Yeni</button>
         <button type="button" id="openDoc">Aç…</button>
@@ -133,7 +134,7 @@
         <li><b>Kiriş:</b> iki ya da daha fazla notanın sap uçlarını birleştiren çizgi (sekizlik). İkinci kiriş = onaltılık.</li>
         <li><b>Nokta:</b> başın sağına küçük bir nokta.</li>
         <li><b>Arıza:</b> notanın soluna; önce ya da sonra yazılabilir. AEU'da: ters bemol = koma, sapı bir çizgiyle kesilmiş bemol = bakiye, düz bemol = küçük mücenneb, sapı iki çizgiyle kesilmiş bemol = büyük mücenneb. Tek sap iki çizgi = koma diyezi, düz diyez = bakiye, tek sap üç çizgi = küçük mücenneb, iki sap üç çizgi = büyük mücenneb. Bemolün sapına sonradan çizgi çekerek bakiye / büyük mücenneb, koma diyezine üçüncü çizgiyi ekleyerek küçük mücenneb yazılabilir.</li>
-        <li><b>Donanım:</b> anahtarın hemen sağına arızaları yazın; sonraki satırlara da geçer. <b>Ölçü:</b> donanımın sağına iki rakamı üst üste yazın (ör. 9 üstte, 8 altta).</li>
+        <li><b>Satır başı:</b> anahtar | donanım alanı | ölçü alanı (ilk satırda) | nota alanı — aralarında kesik çizgi var. <b>Donanım</b> alanına yazılan her şey arıza olarak okunur; donanım alt satırlara otomatik basılır, bir satıra yenisini yazarsanız oradan itibaren o geçerli olur. <b>Ölçü</b> alanına iki rakamı üst üste yazın (ör. 9 üstte, 8 altta). Sağa kaydırınca satır başı solda sabit kalır.</li>
         <li><b>Sus:</b> dörtlük sus zikzak, sekizlik sus "7" biçimi. Tam sus 4. çizginin altına, yarım sus 3. çizginin üstüne kısa kalın çizgi.</li>
         <li><b>Ölçü çizgisi:</b> porteyi baştan sona kesen dikey çizgi. Yan yana iki çizgi = çift çizgi.</li>
         <li><b>Silmek:</b> sembolün üstünü karalayın ya da Silgi modunu (veya kalemin silgi düğmesini) kullanın.</li>
