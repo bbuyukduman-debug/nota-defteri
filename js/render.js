@@ -57,7 +57,17 @@ export function layoutStaff(doc, staffIndex) {
         tip = Math.max(bot + STEM_LEN, 2);
       }
     }
-    geoms.set(n.id, { type: 'note', sym: n, heads, dir, hasStem, stemX, stemBase, tip, top, bot });
+    // arıza glif konumları (sol kenar x, perde y)
+    const accPos = [];
+    const shiftL = heads.some(k => k.shift && k.x < n.x) ? 1.2 : 0;
+    let lastP = null, col = 0;
+    for (const h of heads.filter(h => h.acc).sort((a, b) => b.p - a.p)) {
+      col = lastP !== null && lastP - h.p < 6 ? col + 1 : 0;
+      lastP = h.p;
+      const aw = (ACCS[h.acc] || { w: 1 }).w;
+      accPos.push({ p: h.p, acc: h.acc, x: n.x - HEAD_RX - 0.25 - aw - col * 1.3 - shiftL, y: h.y });
+    }
+    geoms.set(n.id, { type: 'note', sym: n, heads, dir, hasStem, stemX, stemBase, tip, top, bot, accPos });
   }
 
   // kirişler
@@ -241,14 +251,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           body += noteheadSvg(h.x, h.y, s.dur);
         }
         // arızalar
-        const accHeads = geo.heads.filter(h => h.acc).sort((a, b) => b.p - a.p);
-        let lastP = null, col = 0;
-        for (const h of accHeads) {
-          col = lastP !== null && lastP - h.p < 6 ? col + 1 : 0;
-          lastP = h.p;
-          const aw = (ACCS[h.acc] || { w: 1 }).w;
-          body += glyphSvg(h.acc, s.x - HEAD_RX - 0.25 - aw - col * 1.3 - (geo.heads.some(k => k.shift && k.x < s.x) ? 1.2 : 0), h.y);
-        }
+        for (const a of geo.accPos) body += glyphSvg(a.acc, a.x, a.y);
         if (geo.hasStem) {
           body += `<line x1="${f(geo.stemX)}" y1="${f(geo.stemBase)}" x2="${f(geo.stemX)}" y2="${f(geo.tip)}" stroke="currentColor" stroke-width="0.12"/>`;
           if (!geo.beamed && BEAM_COUNT[s.dur]) body += flagSvg(geo.stemX, geo.tip, geo.dir, BEAM_COUNT[s.dur]);

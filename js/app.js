@@ -109,6 +109,21 @@ function render() {
 function staffOfY(y) { return Math.max(0, Math.min(doc.staves.length - 1, Math.floor(y / SYS_H))); }
 function toLocal(pt, staff) { return { x: pt.x, y: pt.y - staff * SYS_H - STAFF_TOP }; }
 
+/** Satırdaki yazılı arızaların glif konumları (sapına çizgi çekip yükseltmek için) */
+function accMarksFor(staff, lay) {
+  const marks = [];
+  if (lay) for (const [id, g] of lay.geoms) {
+    if (g.type === 'note') for (const a of g.accPos) marks.push({ target: { kind: 'note', id, p: a.p }, acc: a.acc, left: a.x, y: a.y });
+    if (g.type === 'keysig') for (const a of g.items) marks.push({ target: { kind: 'keysig', id, p: a.p }, acc: a.acc, left: a.x, y: (8 - a.p) / 2 });
+  }
+  pendingAcc.forEach((pa, index) => {
+    if (pa.staff !== staff) return;
+    const w = (ACCS[pa.acc] || { w: 1 }).w;
+    marks.push({ target: { kind: 'pending', index }, acc: pa.acc, left: pa.x - 0.5 - w / 2, y: pa.y });
+  });
+  return marks;
+}
+
 /** Tanıyıcıya verilecek mevcut sembol bilgisi */
 function contextFor(staff) {
   const lay = layouts[staff];
@@ -135,6 +150,7 @@ function contextFor(staff) {
     keysigs: syms.filter(s => s.type === 'keysig').map(s => ({ id: s.id, box: boxOf(s.id) })).filter(k => k.box),
     timesigs: syms.filter(s => s.type === 'timesig').map(s => ({ id: s.id, x: s.x, num: s.num, den: s.den, box: boxOf(s.id) })).filter(t => t.box),
     bars: syms.filter(s => s.type === 'bar').map(s => s.x),
+    accMarks: accMarksFor(staff, lay),
   };
 }
 
@@ -375,6 +391,15 @@ function applyOp(op, staff, strokes) {
     case 'pendingAcc':
       pendingAcc.push({ staff, x: op.x, y: op.y, acc: op.acc, t: Date.now() });
       return [];
+    case 'upgradeAcc': {
+      const t = op.target;
+      if (t.kind === 'pending') { if (pendingAcc[t.index]) pendingAcc[t.index].acc = op.acc; return []; }
+      const s = find(t.id);
+      if (!s) return [];
+      if (t.kind === 'note') { const h = s.heads.find(h => h.p === t.p); if (h) h.acc = op.acc; return [s.id]; }
+      if (t.kind === 'keysig') { const a = s.accs.find(a => a.p === t.p); if (a) a.acc = op.acc; }
+      return [];
+    }
     case 'keysig': {
       // aynı satırdaki donanıma ekle (yanındaysa), yoksa yeni donanım başlat
       const lay = layouts[staff];

@@ -80,6 +80,22 @@ for (let trial = 0; trial < 8; trial++) {
   check('ölçü yalnız pay', summary(recognizeGroup(T(DIG[9](), 4.2, 0), tz)), 'timesig:9/null');
 }
 
+// ---- sonradan çizgi: ♭ → bakiye → büyük mücenneb, ♯ → büyük mücenneb ----
+for (let trial = 0; trial < 8; trial++) {
+  const y = yFromPos(3);
+  const marks = [
+    { target: { kind: 'note', id: 'n', p: 3 }, acc: 'flat', left: 8.0, y },
+    { target: { kind: 'pending', index: 0 }, acc: 'b4', left: 14.0, y },
+    { target: { kind: 'keysig', id: 'k', p: 8 }, acc: 'sharp', left: 4.0, y: yFromPos(8) },
+  ];
+  const ctx = { notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10, accMarks: marks };
+  const up = r => r.ops.map(o => o.op === 'upgradeAcc' ? `${o.target.kind}:${o.acc}` : o.op).join(',');
+  check('♭ + çizgi = bakiye', up(recognizeGroup([line(7.65, y - 1.1, 8.5, y - 1.25)], ctx)), 'note:b4');
+  check('bakiye + çizgi = büyük mücenneb', up(recognizeGroup([line(13.6, y - 1.6, 14.5, y - 1.7)], ctx)), 'pending:b8');
+  check('♯ + üçüncü çizgi = büyük mücenneb', up(recognizeGroup([line(3.85, yFromPos(8) + 0.9, 5.15, yFromPos(8) + 0.6)], ctx)), 'keysig:d8');
+  check('Batı sisteminde yükseltme yok', up(recognizeGroup([line(7.65, y - 1.1, 8.5, y - 1.25)], { ...ctx, system: 'west' })) !== 'note:b4', true);
+}
+
 // ---- perde hesabı ----
 const close = (a, b) => Math.abs(a - b) < 0.01;
 check('AEU La4 = 69', close(pitchMidi(5, 4, null, 'aeu'), 69), true);

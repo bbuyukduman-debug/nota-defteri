@@ -188,7 +188,11 @@ export function recognizeGroup(strokes, ctx) {
     if (ids.length) return { ops: [{ op: 'erase', ids }], label: 'Silindi' };
   }
 
-  // 2) ölçü rakamları (satır başında ya da ölçü çizgisinden hemen sonra)
+  // 2) daha önce yazılmış bir arızaya eklenen çizgi (♭ + çizgi = bakiye, + ikinci çizgi = büyük mücenneb; ♯ + çizgi = büyük mücenneb)
+  const up = recognizeAccUpgrade(strokes, gbox, ctx);
+  if (up) return up;
+
+  // 3) ölçü rakamları (satır başında ya da ölçü çizgisinden hemen sonra)
   if (inTimeZone(gbox, ctx)) {
     const ts = recognizeTimeSig(strokes, gbox, ctx);
     if (ts) return ts;
@@ -265,6 +269,33 @@ function classifyAccidental(strokeList, prims, ctx) {
   if (st && !allowed.includes(st)) { ctx.aeuHint = st; return null; }
   if (res && res.score < PD_THRESHOLD) return { name: res.name, score: res.score };
   return null;
+}
+
+// ---------- arıza yükseltme ----------
+// Elle yazımda bakiye bemolü önce düz bemol yazılıp sonra sapına çizgi çekilerek yazılır.
+// ctx.accMarks: sayfadaki arızalar [{target, acc, left, y}] (left = glifin sol kenarı, y = perde çizgisi)
+const UPGRADE = { flat: 'b4', b4: 'b8', sharp: 'd8' };
+export function recognizeAccUpgrade(strokes, gbox, ctx) {
+  if (ctx.system !== 'aeu' || !ctx.accMarks || !ctx.accMarks.length || strokes.length !== 1) return null;
+  if (gbox.h > 0.9 || gbox.w < 0.3 || gbox.w > 1.9 || gbox.h > gbox.w * 1.1) return null;
+  let best = null, bd = Infinity;
+  for (const m of ctx.accMarks) {
+    const next = UPGRADE[m.acc];
+    if (!next) continue;
+    let ok, d;
+    if (m.acc === 'sharp') {
+      // üçüncü çizgi iki sapı da kesmeli
+      ok = gbox.minX < m.left + 0.4 && gbox.maxX > m.left + 0.6 && gbox.cy > m.y - 1.6 && gbox.cy < m.y + 1.6;
+      d = Math.abs(gbox.cx - (m.left + 0.5)) + 0.3 * Math.abs(gbox.cy - m.y);
+    } else {
+      // bemol ailesi: sap glifin sol kenarında; çizgi sapın üst bölümünü (halkanın üstünü) kesmeli
+      ok = gbox.minX < m.left + 0.4 && gbox.maxX > m.left - 0.05 && gbox.cy > m.y - 2.6 && gbox.cy < m.y - 0.2;
+      d = Math.abs(gbox.cx - (m.left + 0.15)) + 0.3 * Math.abs(gbox.cy - (m.y - 1.2));
+    }
+    if (ok && d < bd) { bd = d; best = { m, next }; }
+  }
+  if (!best) return null;
+  return { ops: [{ op: 'upgradeAcc', target: best.m.target, acc: best.next }], label: accLabel(best.next, 'aeu') };
 }
 
 // ---------- donanım ve ölçü bölgeleri ----------
