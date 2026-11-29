@@ -54,70 +54,6 @@ function voice(midi, start, dur, vel = 0.8) {
   return v;
 }
 
-// ---------- kudüm (usûl darpları) ----------
-// DÜM: sağ kudüm, pes ve dolgun; TEK ailesi: sol kudüm, tiz ve kısa. KÂ kuvvetli, TE-KE zayıf (Yarkın s. 8–11).
-const DARP = {
-  'düm': { f0: 95, f1: 62, dec: 0.42, vel: 1.0, noise: 0.25, low: true },
-  'dü':  { f0: 95, f1: 65, dec: 0.25, vel: 0.8, noise: 0.2, low: true },
-  'tek': { f0: 330, f1: 270, dec: 0.13, vel: 0.75, noise: 0.5 },
-  'kâ':  { f0: 320, f1: 265, dec: 0.17, vel: 0.85, noise: 0.5 },
-  'te':  { f0: 340, f1: 285, dec: 0.1, vel: 0.5, noise: 0.45 },
-  'ke':  { f0: 345, f1: 290, dec: 0.09, vel: 0.42, noise: 0.45 },
-  'me':  { f0: 340, f1: 285, dec: 0.1, vel: 0.5, noise: 0.45 },
-  'hek': { f0: 300, f1: 250, dec: 0.15, vel: 0.8, noise: 0.6 },
-  'ta':  { f0: 340, f1: 285, dec: 0.08, vel: 0.35, noise: 0.4 },
-};
-let noiseBuf = null;
-function noiseBuffer() {
-  if (noiseBuf) return noiseBuf;
-  noiseBuf = ctx.createBuffer(1, ctx.sampleRate * 0.5, ctx.sampleRate);
-  const d = noiseBuf.getChannelData(0);
-  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1;
-  return noiseBuf;
-}
-let drumGain = 0.7;
-export function setDrumVolume(v) { drumGain = v; }
-
-function drum(name, start) {
-  const k = DARP[name] || DARP.tek;
-  const out = ctx.createGain();
-  out.connect(master);
-  const peak = 0.55 * k.vel * drumGain;
-  out.gain.setValueAtTime(0.0001, start);
-  out.gain.exponentialRampToValueAtTime(peak, start + 0.004);
-  out.gain.exponentialRampToValueAtTime(0.0001, start + k.dec);
-  // zar sesi: perdesi düşen sinüs
-  const o = ctx.createOscillator();
-  o.type = 'sine';
-  o.frequency.setValueAtTime(k.f0, start);
-  o.frequency.exponentialRampToValueAtTime(k.f1, start + k.dec * 0.8);
-  o.connect(out);
-  // vuruş sesi: süzülmüş gürültü
-  const n = ctx.createBufferSource();
-  n.buffer = noiseBuffer();
-  const bp = ctx.createBiquadFilter();
-  bp.type = k.low ? 'lowpass' : 'bandpass';
-  bp.frequency.value = k.low ? 500 : 2200;
-  bp.Q.value = k.low ? 0.7 : 1.2;
-  const ng = ctx.createGain();
-  ng.gain.setValueAtTime(k.noise, start);
-  ng.gain.exponentialRampToValueAtTime(0.001, start + Math.min(0.06, k.dec));
-  n.connect(bp).connect(ng).connect(out);
-  o.start(start); o.stop(start + k.dec + 0.05);
-  n.start(start); n.stop(start + k.dec + 0.05);
-  const v = { oscs: [o, n], out };
-  active.push(v);
-  o.onended = () => { active = active.filter(a => a !== v); };
-}
-
-/** Bir usûl devrini çal (seçerken dinlemek için) */
-export function previewUsul(darps, tempo) {
-  ensureAudio();
-  const spb = 60 / tempo;
-  let t = ctx.currentTime + 0.05;
-  for (const d of darps) { drum(d.name, t); t += d.beats * spb; }
-}
-
 /** Tek nota/akor hemen çal (yazarken geri bildirim) */
 export function preview(midis, seconds = 0.5) {
   ensureAudio();
@@ -129,7 +65,7 @@ export function preview(midis, seconds = 0.5) {
  * events: buildEvents çıktısı; onTick(symIds) çalan sembolleri bildirir.
  * Döndürür: stop()
  */
-export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, drums = []) {
+export function playEvents(events, tempo, onTick, onEnd, fromTime = 0) {
   ensureAudio();
   const spb = 60 / tempo;
   const t0 = ctx.currentTime + 0.1;
@@ -144,10 +80,6 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, drums = [
       }
     }
     if (ev.kind !== 'bar') timeline.push({ start, end: start + ev.beats * spb, ids: ev.syms.map(s => s.id) });
-  }
-  for (const d of drums) {
-    if (d.time < fromTime - 1e-6) continue;
-    drum(d.name, t0 + (d.time - fromTime) * spb);
   }
   const last = timeline.length ? timeline[timeline.length - 1].end : t0;
   let raf = null, stopped = false, current = null;

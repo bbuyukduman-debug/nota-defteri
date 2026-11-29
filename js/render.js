@@ -2,7 +2,6 @@
 
 import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
-import { usulOf } from './usul.js';
 
 export const SYS_H = 13;      // bir porte satırının yüksekliği
 export const STAFF_TOP = 4.5; // satır içinde üst çizginin konumu
@@ -302,8 +301,6 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (geo.type === 'timesig') {
         body += `<text class="timesig" x="${f(s.x)}" y="1.85" text-anchor="middle">${s.num || '?'}</text>` +
           `<text class="timesig" x="${f(s.x)}" y="3.85" text-anchor="middle">${s.den || '?'}</text>`;
-        const u = opts.showUsul !== false ? usulOf(s) : null;
-        if (u) body += `<text class="usulname" x="${f(s.x)}" y="-0.7" text-anchor="middle">${u.name}</text>`;
       } else if (geo.type === 'bar') {
         if (s.kind === 'double') body += `<line x1="${f(s.x - 0.35)}" y1="0" x2="${f(s.x - 0.35)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;
         else if (s.kind === 'final') body += `<line x1="${f(s.x - 0.5)}" y1="0" x2="${f(s.x - 0.5)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;

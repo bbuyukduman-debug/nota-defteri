@@ -5,8 +5,7 @@ import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, headerWidth } from './ren
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS } from './recognizer.js';
 import { SYMBOL_LABELS } from './templates.js';
-import { ensureAudio, preview, playEvents, previewUsul } from './audio.js';
-import { usulSchedule, usulOf, candidatesFor } from './usul.js';
+import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
 
 const $ = id => document.getElementById(id);
@@ -20,7 +19,7 @@ const store = {
 };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', usul: true }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto' }, store.get('nd.settings', {}));
 let doc = migrate(store.get('nd.doc', null)) || newDoc();
 let templates = store.get('nd.templates', []);
 let pd = createPDollar(templates);
@@ -98,7 +97,7 @@ function render() {
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
   scaleG.setAttribute('transform', `scale(${s})`);
-  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, showUsul: settings.usul });
+  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk });
   layouts = res.layouts;
   let extra = '';
   for (const pa of pendingAcc) {
@@ -521,7 +520,6 @@ function openEditor() {
   $('edTie').classList.toggle('on', !!s.tie);
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
   $('edBarKind').style.display = s.type === 'bar' ? '' : 'none';
-  buildUsulButtons(s);
   $('edDur').style.display = isSign ? 'none' : '';
   $('edPitch').style.display = isSign ? 'none' : '';
   buildAccButtons();
@@ -542,36 +540,13 @@ function openEditor() {
     info = `${describeNote(s)} · ${ps.map(p => pitchName(p.d, p.acc, doc.system)).join(' ')}`;
   } else if (isRest) info = 'Sus';
   else if (s.type === 'keysig') info = 'Donanım: ' + s.accs.map(a => accLabel(a.acc, doc.system)).join(', ');
-  else if (s.type === 'timesig') { const u = usulOf(s); info = `Ölçü ${s.num || '?'}/${s.den || '?'}${u ? ' · ' + u.name : ''}`; }
+  else if (s.type === 'timesig') info = `Ölçü ${s.num || '?'}/${s.den || '?'}`;
   else if (s.type === 'slur') info = 'Legato bağı';
   else if (s.type === 'volta') info = `${s.n}. son`;
   else if (s.type === 'bar') info = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı', final: 'Bitiş çizgisi' }[s.kind] || 'Ölçü çizgisi';
   else info = 'Ölçü çizgisi';
   $('edInfo').textContent = info;
 }
-// usûl düğmeleri: seçili ölçü işareti için bu ölçüdeki usûller
-function buildUsulButtons(s) {
-  const row = $('edUsul');
-  row.innerHTML = '';
-  if (s.type !== 'timesig' || !s.num || !s.den) { row.style.display = 'none'; return; }
-  const cands = candidatesFor(s.num, s.den);
-  row.style.display = '';
-  const cur = usulOf(s);
-  for (const u of cands) {
-    const b = document.createElement('button');
-    b.textContent = u.name;
-    b.classList.toggle('on', !!cur && cur.name === u.name);
-    b.onclick = () => editSel(x => { x.usul = u.name; previewUsul(u.darps, doc.tempo); });
-    row.appendChild(b);
-  }
-  const none = document.createElement('button');
-  none.textContent = cands.length ? 'Usûlsüz' : 'Bu ölçüye kayıtlı usûl yok';
-  none.disabled = !cands.length;
-  none.classList.toggle('on', s.usul === 'none' && cands.length > 0);
-  none.onclick = () => editSel(x => { x.usul = 'none'; });
-  row.appendChild(none);
-}
-
 // arıza düğmeleri: belgenin yazım sistemine göre (AEU: 8 koma arızası + natürel)
 let accButtonsFor = null;
 function buildAccButtons() {
@@ -638,7 +613,6 @@ function startPlayback(fromId = null) {
   finalizeGroup();
   if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
   const events = expandRepeats(doc); // tekrarlar ve 1./2. sonlar açılmış sıra
-  const drums = settings.usul ? usulSchedule(events) : [];
   if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }
   let from = 0;
   if (fromId) { const ev = events.find(e => e.syms.some(s => s.id === fromId)); if (ev) from = ev.time; }
@@ -661,7 +635,7 @@ function startPlayback(fromId = null) {
         if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
       }
     }
-  }, () => { stopPlayback = null; btn.classList.remove('playing'); btn.textContent = '▶ Çal'; }, from, drums);
+  }, () => { stopPlayback = null; btn.classList.remove('playing'); btn.textContent = '▶ Çal'; }, from);
   const origStop = stopPlayback;
   stopPlayback = () => { origStop(); btn.classList.remove('playing'); btn.textContent = '▶ Çal'; };
 }
@@ -705,7 +679,6 @@ function syncMenu() {
   $('showInk').checked = settings.showInk;
   $('sound').checked = settings.sound;
   $('finger').checked = settings.finger;
-  $('usulOn').checked = settings.usul;
 }
 function saveSettings() { store.set('nd.settings', settings); }
 $('menuBtn').onclick = () => { finalizeGroup(); syncMenu(); $('menu').showModal(); };
@@ -719,7 +692,6 @@ $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').t
 $('showInk').onchange = () => { settings.showInk = $('showInk').checked; saveSettings(); render(); };
 $('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };
 $('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };
-$('usulOn').onchange = () => { settings.usul = $('usulOn').checked; saveSettings(); render(); };
 $('helpBtn').onclick = () => { $('menu').close(); $('help').showModal(); };
 
 function download(name, text, type) {

@@ -84,7 +84,6 @@ button { font: inherit; cursor: pointer; }
 #svg .ledger { stroke: var(--ink); stroke-width: 0.09; }
 #svg .headerline { stroke: var(--guide); stroke-width: 0.05; stroke-dasharray: 0.3 0.3; }
 #svg .tupletnum, #svg .voltanum { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.5px; fill: currentColor; }
-#svg .usulname { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-size: 0.95px; fill: currentColor; opacity: .8; }
 #svg .timesig { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.6px; fill: currentColor; }
 #svg .sym.selected, #svg .clef.selected { color: var(--select); }
 #svg .sym.playing { color: var(--play); }
