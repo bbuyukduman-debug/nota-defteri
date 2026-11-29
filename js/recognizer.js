@@ -3,11 +3,13 @@
 // y = 0 üst çizgi, y = 4 alt çizgi. Porte konumu p = 8 - 2y (0 = alt çizgi, 8 = üst çizgi).
 
 import { PDollar } from './pdollar.js';
-import { DEFAULT_TEMPLATES } from './templates.js';
+import { DEFAULT_TEMPLATES, DIGIT_CLASSES } from './templates.js';
+import { accsFor, accLabel } from './accidentals.js';
 
 export const HEAD_RX = 0.62;
-const ACC_CLASSES = ['sharp', 'flat', 'natural'];
 const REST_CLASSES = ['qrest', 'erest', 'srest'];
+const FLAT_FAMILY = new Set(['flat', 'b1', 'b4', 'b8']);
+const accClasses = ctx => accsFor(ctx.system || 'west');
 export const PD_THRESHOLD = 2.6; // $P skor eşiği (küçük = daha iyi)
 
 export const DURS = ['w', 'h', 'q', '8', '16', '32'];
@@ -165,7 +167,7 @@ function isScribbleErase(strokes) {
 }
 
 function accRefY(cls, box) {
-  return cls === 'flat' ? box.maxY - 0.45 : box.cy;
+  return FLAT_FAMILY.has(cls) ? box.maxY - 0.7 : box.cy;
 }
 
 // ---------- grup tanıma ----------
@@ -186,8 +188,14 @@ export function recognizeGroup(strokes, ctx) {
     if (ids.length) return { ops: [{ op: 'erase', ids }], label: 'Silindi' };
   }
 
+  // 2) ölçü rakamları (satır başında ya da ölçü çizgisinden hemen sonra)
+  if (inTimeZone(gbox, ctx)) {
+    const ts = recognizeTimeSig(strokes, gbox, ctx);
+    if (ts) return ts;
+  }
+
   const prims = strokes.flatMap((s, i) => decompose(s, i));
-  markFlatBowls(prims);
+  markFlatBowls(prims, ctx.system === 'aeu');
   let heads = prims.filter(p => p.kind === 'head');
 
   // üst üste binen başları birleştir (önce boş çizip sonra içini doldurma)
@@ -198,14 +206,122 @@ export function recognizeGroup(strokes, ctx) {
 }
 
 // Bemol: küçük halkanın SOL kenarından YUKARI çıkan çizgi. Notada sol kenardaki sap aşağı iner.
-function markFlatBowls(prims) {
+// AEU koma bemolü (ters bemol): küçük BOŞ halkanın SAĞ kenarından yukarı çıkan KISA çizgi.
+// İkilik notadan farkı: halka küçük (≤ ~1 aralık) ve çizgi kısa (≤ ~3 aralık).
+function markFlatBowls(prims, aeu) {
   for (const h of prims) {
     if (h.kind !== 'head' || h.f.maxDim > 1.2) continue;
     const v = prims.find(v => v.kind === 'vline' &&
       v.box.cx >= h.box.minX - 0.35 && v.box.cx <= h.box.minX + 0.35 &&
       Math.abs(v.box.maxY - h.box.maxY) < 0.55 && v.box.minY < h.box.minY - 1.2);
-    if (v) { h.kind = 'accpart'; v.kind = 'accpart'; }
+    if (v) { h.kind = 'accpart'; h.bowl = 'right'; v.kind = 'accpart'; v.stem = true; continue; }
+    if (!aeu || h.filled || h.f.maxDim > 1.05) continue;
+    const r = prims.find(v => v.kind === 'vline' &&
+      v.box.cx >= h.box.maxX - 0.35 && v.box.cx <= h.box.maxX + 0.35 &&
+      Math.abs(v.box.maxY - h.box.maxY) < 0.55 && v.box.minY < h.box.minY - 1.2 && v.box.h <= 3.1);
+    if (r) { h.kind = 'accpart'; h.bowl = 'left'; r.kind = 'accpart'; r.stem = true; }
   }
+}
+
+// ---------- arıza sınıflandırma: yapı + şekil ----------
+// Yapısal kurallar (Bravura/SMuFL AEU gliflerine göre):
+//  halkalı: halka sapın solunda → koma bemolü (b1); sağında → sapı kesen yatay sayısı 0/1/2 → ♭ / bakiye (b4) / büyük mücenneb (b8)
+//  halkasız: 1 dikey + 2 kısa yatay → koma diyezi (d1); 1 dikey + 2 uzun yatay → küçük mücenneb diyezi (d5)
+//            2 dikey + 2 yatay → ♯ (ya da natürel); 2 dikey + 3 yatay → büyük mücenneb diyezi (d8)
+function structuralAccidental(prims) {
+  const bowl = prims.find(p => p.bowl);
+  const stems = prims.filter(p => p.stem || p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 0.9));
+  const bars = prims.filter(p => !p.stem && !p.bowl && ['hline', 'diag', 'short', 'curve'].includes(p.kind) &&
+    p.box.w >= 0.35 && p.box.h < Math.max(0.9, p.box.w * 1.2) && !stems.includes(p));
+  if (bowl) {
+    if (bowl.bowl === 'left') return 'b1';
+    const stem = stems[0];
+    const crossing = stem ? bars.filter(b => b.box.minX < stem.box.cx + 0.15 && b.box.maxX > stem.box.cx - 0.15 && b.box.cy < bowl.box.minY + 0.2).length : 0;
+    return crossing === 0 ? 'flat' : crossing === 1 ? 'b4' : 'b8';
+  }
+  if (stems.length === 1 && bars.length === 2) {
+    const sh = stems[0].box.h || 1;
+    const bw = (bars[0].box.w + bars[1].box.w) / 2;
+    return bw / sh < 0.38 ? 'd1' : 'd5';
+  }
+  if (stems.length === 2 && bars.length === 3) return 'd8';
+  if (stems.length === 2 && bars.length === 2) {
+    const [l, r] = stems.slice().sort((a, b) => a.box.cx - b.box.cx);
+    const natural = r.box.minY - l.box.minY > 0.5 && r.box.maxY - l.box.maxY > 0.5;
+    return natural ? 'natural' : 'sharp';
+  }
+  return null;
+}
+
+/** Arıza tanı: yapı kuralları + $P şablonları. Kullanıcının öğrettiği çok iyi eşleşme her zaman önceliklidir. */
+function classifyAccidental(strokeList, prims, ctx) {
+  const allowed = accClasses(ctx);
+  const res = ctx.pd.recognize(strokeList, allowed);
+  const custom = res && ctx.pd.templates.some(t => t.custom && t.name === res.name) && res.score < PD_THRESHOLD * 0.6;
+  if (custom) return { name: res.name, score: res.score };
+  const st = structuralAccidental(prims);
+  if (st && allowed.includes(st)) return { name: st, score: Math.min(res ? res.score : PD_THRESHOLD, PD_THRESHOLD * 0.9), structural: true };
+  if (res && res.score < PD_THRESHOLD) return { name: res.name, score: res.score };
+  return null;
+}
+
+// ---------- donanım ve ölçü bölgeleri ----------
+function firstMusicX(ctx) { return ctx.firstMusicX ?? Infinity; }
+export function inKeyZone(g, ctx) {
+  if (!(g.maxX < firstMusicX(ctx) - 0.2)) return false;
+  if ((ctx.timesigs || []).some(t => t.box.maxX < g.minX)) return false;
+  const nearKey = (ctx.keysigs || []).some(k => g.minX > k.box.minX && g.minX - k.box.maxX < 1.6);
+  return g.minX < (ctx.headerEnd ?? 3.4) + 1.6 || nearKey;
+}
+export function inTimeZone(g, ctx) {
+  if (g.maxX < firstMusicX(ctx) - 0.2) {
+    // anahtarın hemen sağında ya da donanımın hemen sağında
+    if (g.minX < (ctx.headerEnd ?? 3.4) + 3) return true;
+    if ((ctx.keysigs || []).some(k => g.minX > k.box.minX && g.minX - k.box.maxX < 2.5)) return true;
+  }
+  const notesX = (ctx.notes || []).map(n => n.x);
+  return (ctx.bars || []).some(bx => g.minX > bx && g.minX - bx < 3.5 && !notesX.some(nx => nx > bx && nx < g.minX));
+}
+
+function recognizeDigitParts(strokeList, ctx) {
+  // x'e göre sırala; aralarında boşluk olan çizgiler ayrı rakamdır (ör. 12)
+  const items = strokeList.map(s => ({ s, b: bbox(s) })).sort((a, b) => a.b.minX - b.b.minX);
+  const parts = [];
+  for (const it of items) {
+    const last = parts[parts.length - 1];
+    if (last && it.b.minX < last.box.maxX + 0.25) { last.strokes.push(it.s); last.box = unionBox([last.box, it.b]); }
+    else parts.push({ strokes: [it.s], box: it.b });
+  }
+  let num = '';
+  for (const part of parts) {
+    if (part.box.h < 0.8) return null;
+    const res = ctx.pd.recognize(part.strokes, [...DIGIT_CLASSES, ...accClasses(ctx), ...REST_CLASSES]);
+    if (!res || !DIGIT_CLASSES.includes(res.name) || res.score > PD_THRESHOLD * 1.1) return null;
+    num += res.name.slice(1); // 'n4' → '4'
+  }
+  return num ? parseInt(num, 10) : null;
+}
+
+function recognizeTimeSig(strokes, gbox, ctx) {
+  if (gbox.minY < -1.2 || gbox.maxY > 5.2) return null;
+  const upper = [], lower = [];
+  for (const s of strokes) { const b = bbox(s); (b.cy < 2 ? upper : lower).push(s); }
+  const ub = upper.length ? bbox(upper.flat()) : null, lb = lower.length ? bbox(lower.flat()) : null;
+  if (ub && (ub.maxY > 2.6 || ub.h > 2.8)) return null;
+  if (lb && (lb.minY < 1.4 || lb.h > 2.8)) return null;
+  const num = upper.length ? recognizeDigitParts(upper, ctx) : null;
+  const den = lower.length ? recognizeDigitParts(lower, ctx) : null;
+  if ((upper.length && !num) || (lower.length && !den)) return null;
+  if (num && (num < 1 || num > 32)) return null;
+  if (den && ![1, 2, 4, 8, 16, 32].includes(den)) return null;
+  // yarım kalmış (yalnız pay ya da payda yazılmış) ölçüyü tamamla
+  const partial = (ctx.timesigs || []).find(t => Math.abs(t.x - gbox.cx) < 1.8 && ((num && !t.num) || (den && !t.den)));
+  if (partial) {
+    const changes = {}; if (num) changes.num = num; if (den) changes.den = den;
+    return { ops: [{ op: 'modify', id: partial.id, changes }], label: 'Ölçü' };
+  }
+  const label = num && den ? `Ölçü ${num}/${den}` : 'Ölçü (diğer rakamı bekliyor)';
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'timesig', x: gbox.cx, num: num || null, den: den || null } }], label };
 }
 
 function overlap(a, b) {
@@ -340,8 +456,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       if (c) { c.idx.push(i); c.box = unionBox([c.box, b]); } else clusters.push({ idx: [i], box: b });
     }
     for (const c of clusters) {
-      const res = pd.recognize(c.idx.map(i => strokes[i]), ACC_CLASSES);
-      if (res && res.score < PD_THRESHOLD) {
+      const res = classifyAccidental(c.idx.map(i => strokes[i]), prims.filter(p => c.idx.includes(p.strokeIndex)), ctx);
+      if (res) {
         const ry = accRefY(res.name, c.box);
         let bestH = null, bd = Infinity;
         for (const h of heads) {
@@ -422,11 +538,17 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     }
   }
 
-  // $P ön değerlendirme
+  // arıza / sus ön değerlendirmesi
   let pres = null;
-  if (gbox.h >= 1.0) pres = pd.recognize(strokes);
-  const confidentAcc = pres && ACC_CLASSES.includes(pres.name) && pres.score < PD_THRESHOLD * 0.65 &&
-    notes.some(n => n.heads.some(h => h.x > gbox.maxX && h.x - gbox.maxX < 3.5 && Math.abs(h.y - accRefY(pres.name, gbox)) < 1.2));
+  if (gbox.h >= 1.0) {
+    const acc = classifyAccidental(strokes, prims, ctx);
+    const rest = pd.recognize(strokes, REST_CLASSES);
+    if (acc && (acc.structural || !rest || acc.score <= rest.score)) pres = { ...acc, kind: 'acc' };
+    else if (rest && rest.score < PD_THRESHOLD) pres = { ...rest, kind: 'rest' };
+  }
+  const keyZone = inKeyZone(gbox, ctx);
+  const confidentAcc = pres && pres.kind === 'acc' && (pres.structural || pres.score < PD_THRESHOLD * 0.65) &&
+    (keyZone || notes.some(n => n.heads.some(h => h.x > gbox.maxX && h.x - gbox.maxX < 3.5 && Math.abs(h.y - accRefY(pres.name, gbox)) < 1.2)));
 
   // kiriş (mevcut sap uçlarını birleştiren çizgi)
   if (prims.length === 1 && ['hline', 'diag', 'curve'].includes(prims[0].kind) && gbox.w >= 1.3) {
@@ -484,10 +606,11 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur } }], label: dur === 'w' ? 'Birlik sus' : 'İkilik sus' };
   }
 
-  // $P: arıza ya da sus
-  if (pres && pres.score < PD_THRESHOLD) {
-    if (ACC_CLASSES.includes(pres.name)) {
+  // arıza ya da sus
+  if (pres) {
+    if (pres.kind === 'acc') {
       const ry = accRefY(pres.name, gbox);
+      const name = accLabel(pres.name, ctx.system);
       let best = null, bh = null, bd = Infinity;
       for (const n of notes) {
         for (const h of n.heads) {
@@ -497,13 +620,14 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
           if (Math.abs(h.y - ry) < 1.2 && d < bd) { bd = d; best = n; bh = h; }
         }
       }
-      const name = { sharp: 'Diyez', flat: 'Bemol', natural: 'Natürel' }[pres.name];
       if (best) {
         return { ops: [{ op: 'setAcc', id: best.id, p: bh.p, acc: pres.name }], label: name };
       }
+      // satır başında (anahtarın hemen sağında ya da mevcut donanımın yanında) → donanım
+      if (keyZone) return { ops: [{ op: 'keysig', x: gbox.minX, p: posFromY(ry), acc: pres.name }], label: 'Donanım: ' + name };
       return { ops: [{ op: 'pendingAcc', acc: pres.name, x: gbox.maxX, y: ry }], label: name + ' (notayı bekliyor)' };
     }
-    if (REST_CLASSES.includes(pres.name) && gbox.cy > -0.5 && gbox.cy < 4.5) {
+    if (pres.kind === 'rest' && gbox.cy > -0.5 && gbox.cy < 4.5) {
       const dur = { qrest: 'q', erest: '8', srest: '16' }[pres.name];
       return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur } }], label: DUR_NAMES[dur] + ' sus' };
     }

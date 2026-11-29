@@ -1,7 +1,8 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, buildEvents, pitchesForNote, pitchName, diatonic, CLEFS } from './model.js';
+import { newDoc, migrate, buildEvents, pitchesForNote, pitchName, CLEFS } from './model.js';
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, headerWidth } from './render.js';
+import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS } from './recognizer.js';
 import { SYMBOL_LABELS } from './templates.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
@@ -19,7 +20,7 @@ const store = {
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
 const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto' }, store.get('nd.settings', {}));
-let doc = store.get('nd.doc', null) || newDoc();
+let doc = migrate(store.get('nd.doc', null)) || newDoc();
 let templates = store.get('nd.templates', []);
 let pd = createPDollar(templates);
 
@@ -43,7 +44,7 @@ function snapshot() {
   return JSON.stringify({ ...doc, symbols: doc.symbols.map(({ ink, ...rest }) => rest) });
 }
 function restore(json) {
-  const d = JSON.parse(json);
+  const d = migrate(JSON.parse(json));
   for (const s of d.symbols) { const ink = inkById.get(s.id); if (ink) s.ink = ink; }
   return d;
 }
@@ -122,7 +123,18 @@ function contextFor(staff) {
       });
     }
   }
-  return { notes, symbols, pd };
+  const syms = doc.symbols.filter(s => s.staff === staff);
+  const music = syms.filter(s => s.type === 'note' || s.type === 'rest');
+  const boxOf = id => (lay && lay.geoms.get(id) || {}).box;
+  return {
+    notes, symbols, pd,
+    system: doc.system || 'aeu',
+    headerEnd: headerWidth(),
+    firstMusicX: music.length ? Math.min(...music.map(s => s.x)) : Infinity,
+    keysigs: syms.filter(s => s.type === 'keysig').map(s => ({ id: s.id, box: boxOf(s.id) })).filter(k => k.box),
+    timesigs: syms.filter(s => s.type === 'timesig').map(s => ({ id: s.id, x: s.x, num: s.num, den: s.den, box: boxOf(s.id) })).filter(t => t.box),
+    bars: syms.filter(s => s.type === 'bar').map(s => s.x),
+  };
 }
 
 // ---------- kalem girişi ----------
@@ -356,6 +368,16 @@ function applyOp(op, staff, strokes) {
     case 'pendingAcc':
       pendingAcc.push({ staff, x: op.x, y: op.y, acc: op.acc, t: Date.now() });
       return [];
+    case 'keysig': {
+      // aynı satırdaki donanıma ekle (yanındaysa), yoksa yeni donanım başlat
+      const lay = layouts[staff];
+      let ks = doc.symbols.find(s => s.staff === staff && s.type === 'keysig' && lay && lay.geoms.get(s.id) &&
+        op.x > lay.geoms.get(s.id).box.minX && op.x - lay.geoms.get(s.id).box.maxX < 1.6);
+      if (!ks) { ks = { id: newId(), type: 'keysig', staff, x: op.x, accs: [] }; doc.symbols.push(ks); }
+      ks.accs = ks.accs.filter(a => a.p !== op.p);
+      ks.accs.push({ p: op.p, acc: op.acc });
+      return [];
+    }
     case 'addSymbol': {
       doc.symbols.push({ id: newId(), staff, ...op.symbol, ink: roundInk(strokes) });
       return [];
@@ -450,8 +472,11 @@ function openEditor() {
   const ed = $('editor');
   ed.hidden = false;
   const isNote = s.type === 'note', isRest = s.type === 'rest';
-  $('edDur').style.display = s.type === 'bar' ? 'none' : '';
-  $('edPitch').style.display = s.type === 'bar' ? 'none' : '';
+  const isSign = ['bar', 'keysig', 'timesig'].includes(s.type);
+  $('edDur').style.display = isSign ? 'none' : '';
+  $('edPitch').style.display = isSign ? 'none' : '';
+  buildAccButtons();
+  $('edAcc').style.display = isNote ? '' : 'none';
   [...ed.querySelectorAll('[data-dur]')].forEach(b => b.classList.toggle('on', b.dataset.dur === s.dur));
   $('edDot').classList.toggle('on', !!s.dots);
   [...ed.querySelectorAll('[data-acc]')].forEach(b => { b.style.display = isNote ? '' : 'none'; });
@@ -465,11 +490,35 @@ function openEditor() {
   let info = '';
   if (isNote) {
     const ps = pitchesForNote(doc, s.id);
-    info = `${describeNote(s)} · ${ps.map(p => pitchName(p.d, p.alter)).join(' ')}`;
+    info = `${describeNote(s)} · ${ps.map(p => pitchName(p.d, p.acc, doc.system)).join(' ')}`;
   } else if (isRest) info = 'Sus';
+  else if (s.type === 'keysig') info = 'Donanım: ' + s.accs.map(a => accLabel(a.acc, doc.system)).join(', ');
+  else if (s.type === 'timesig') info = `Ölçü ${s.num || '?'}/${s.den || '?'}`;
   else info = 'Ölçü çizgisi';
   $('edInfo').textContent = info;
 }
+// arıza düğmeleri: belgenin yazım sistemine göre (AEU: 8 koma arızası + natürel)
+let accButtonsFor = null;
+function buildAccButtons() {
+  const sys = doc.system || 'aeu';
+  if (accButtonsFor === sys) return;
+  accButtonsFor = sys;
+  const row = $('edAcc');
+  row.innerHTML = '';
+  for (const acc of accsFor(sys)) {
+    const b = document.createElement('button');
+    b.dataset.acc = acc;
+    b.title = accLabel(acc, sys);
+    const w = ACCS[acc].w;
+    b.innerHTML = `<svg viewBox="${-0.15} -2.3 ${w + 0.3} 3.8" width="${Math.round((w + 0.3) * 9)}" height="34" style="color:currentColor">${glyphSvg(acc, 0, 0)}</svg>`;
+    row.appendChild(b);
+  }
+  const none = document.createElement('button');
+  none.dataset.acc = '';
+  none.textContent = 'Arızasız';
+  row.appendChild(none);
+}
+
 function closeEditor() {
   $('editor').hidden = true;
   if (selected) { selected = null; render(); }
@@ -566,20 +615,9 @@ $('addStaff').onclick = () => { pushUndo(); doc.staves.push({ clef: doc.staves[d
 $('title').onchange = () => { pushUndo(); doc.title = $('title').value.trim() || 'Adsız'; changed(); };
 
 // ---------- menü ----------
-const KEY_NAMES = {
-  0: 'Yok — Do majör / La minör',
-  1: '1♯ — Sol majör / Mi minör', 2: '2♯ — Re majör / Si minör', 3: '3♯ — La majör / Fa♯ minör',
-  4: '4♯ — Mi majör / Do♯ minör', 5: '5♯ — Si majör / Sol♯ minör', 6: '6♯ — Fa♯ majör / Re♯ minör', 7: '7♯ — Do♯ majör / La♯ minör',
-  '-1': '1♭ — Fa majör / Re minör', '-2': '2♭ — Si♭ majör / Sol minör', '-3': '3♭ — Mi♭ majör / Do minör',
-  '-4': '4♭ — La♭ majör / Fa minör', '-5': '5♭ — Re♭ majör / Si♭ minör', '-6': '6♭ — Sol♭ majör / Mi♭ minör', '-7': '7♭ — Do♭ majör / La♭ minör',
-};
-const keySel = $('keySig');
-for (let k = -7; k <= 7; k++) { const o = document.createElement('option'); o.value = k; o.textContent = KEY_NAMES[k]; keySel.appendChild(o); }
-[...keySel.options].sort((a, b) => Math.abs(a.value) - Math.abs(b.value) || b.value - a.value).forEach(o => keySel.appendChild(o));
 
 function syncMenu() {
-  keySel.value = doc.keySig;
-  $('timeSig').value = doc.time.join('/');
+  $('system').value = doc.system || 'aeu';
   $('tempo').value = doc.tempo;
   $('zoom').value = settings.zoom;
   $('delay').value = settings.delay;
@@ -590,8 +628,10 @@ function syncMenu() {
 }
 function saveSettings() { store.set('nd.settings', settings); }
 $('menuBtn').onclick = () => { finalizeGroup(); syncMenu(); $('menu').showModal(); };
-keySel.onchange = () => { pushUndo(); doc.keySig = +keySel.value; changed(); };
-$('timeSig').onchange = () => { pushUndo(); doc.time = $('timeSig').value.split('/').map(Number); changed(); };
+$('system').onchange = () => {
+  pushUndo(); doc.system = $('system').value; accButtonsFor = null; changed();
+  toast(doc.system === 'aeu' ? 'Türk mûsikîsi (AEU): ♭ = küçük mücenneb, ♯ = bakiye' : 'Batı müziği: ♭ ♯ yarım ses');
+};
 $('tempo').onchange = () => { pushUndo(); doc.tempo = Math.max(20, Math.min(300, +$('tempo').value || 90)); changed(); };
 $('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(); };
 $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').textContent = settings.delay + ' ms'; saveSettings(); };
@@ -612,7 +652,7 @@ function download(name, text, type) {
 const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
 $('newDoc').onclick = () => {
   if (doc.symbols.length && !confirm('Mevcut nota silinsin mi? (Geri al ile dönebilirsiniz)')) return;
-  pushUndo(); const t = doc; doc = newDoc(); doc.time = t.time; doc.tempo = t.tempo; pendingAcc = []; changed(); $('menu').close();
+  pushUndo(); const t = doc; doc = newDoc(); doc.system = t.system || 'aeu'; doc.tempo = t.tempo; pendingAcc = []; changed(); $('menu').close();
 };
 $('saveDoc').onclick = () => download(safeName() + '.json', JSON.stringify(doc, null, 1), 'application/json');
 $('exportXml').onclick = () => download(safeName() + '.musicxml', toMusicXML(doc), 'application/vnd.recordare.musicxml+xml');
@@ -623,7 +663,7 @@ $('fileInput').onchange = async () => {
   try {
     const d = JSON.parse(await file.text());
     if (!Array.isArray(d.symbols) || !Array.isArray(d.staves)) throw new Error('biçim');
-    pushUndo(); doc = Object.assign(newDoc(), d); changed(); $('menu').close(); toast('Açıldı: ' + doc.title);
+    pushUndo(); doc = Object.assign(newDoc(), migrate(d)); accButtonsFor = null; changed(); $('menu').close(); toast('Açıldı: ' + doc.title);
   } catch { toast('Dosya okunamadı', true); }
   $('fileInput').value = '';
 };

@@ -1,4 +1,4 @@
-﻿// Tanıyıcı testi: gürültülü sentetik "el yazısı" çizgileriyle.
+// Tanıyıcı testi: gürültülü sentetik "el yazısı" çizgileriyle.
 import { recognizeGroup, createPDollar, yFromPos } from '../js/recognizer.js';
 
 let seed = 7;
@@ -35,7 +35,7 @@ function poly(points, step = 0.08) {
 const T = (pts, dx, dy, s = 1) => pts.map(p => ({ x: p.x * s + dx, y: p.y * s + dy }));
 
 const pd = createPDollar();
-const ctxEmpty = { notes: [], symbols: [], pd };
+const ctxEmpty = { notes: [], symbols: [], pd, headerEnd: -10 };
 let pass = 0, fail = 0;
 function check(name, got, want) {
   const ok = JSON.stringify(got) === JSON.stringify(want);
@@ -81,7 +81,7 @@ for (let trial = 0; trial < 5; trial++) {
 
   // mevcut notaya ekleme
   const existing = { id: 'n1', x: 5, heads: [{ x: 5, y: y3, p: 3 }], hasStem: true, stemDir: 'up', tip: { x: 5.6, y: y3 - 3.5 }, dur: 'q', dots: 0 };
-  const ctx1 = { notes: [existing], symbols: [{ id: 'n1', box: { minX: 4.3, maxX: 5.7, minY: y3 - 3.5, maxY: y3 + 0.5 } }], pd };
+  const ctx1 = { notes: [existing], symbols: [{ id: 'n1', box: { minX: 4.3, maxX: 5.7, minY: y3 - 3.5, maxY: y3 + 0.5 } }], pd, headerEnd: -10, firstMusicX: 5 };
   check('sonradan bayrak', sum(recognizeGroup([poly([[5.65, y3 - 3.4], [6.0, y3 - 2.8], [6.5, y3 - 2.3], [6.3, y3 - 1.6]])], ctx1)), 'mod:{"dur":"8"}');
   check('sonradan nokta', sum(recognizeGroup([line(6.1, y3 - 0.35, 6.15, y3 - 0.33, 2)], ctx1)), 'mod:{"dots":1}');
   check('sonradan diyez', sum(recognizeGroup(sharp, ctx1)), 'setAcc:sharp');

@@ -1,16 +1,20 @@
 // Notaların temiz (basılı) görünümünü SVG olarak çizer. Tüm ölçüler porte aralığı birimindedir.
 
 import { HEAD_RX, yFromPos } from './recognizer.js';
+import { ACCS, glyphSvg } from './accidentals.js';
 
 export const SYS_H = 13;      // bir porte satırının yüksekliği
 export const STAFF_TOP = 4.5; // satır içinde üst çizginin konumu
 const STEM_LEN = 3.5;
-const SHARP_P = [8, 5, 9, 6, 3, 7, 4];
-const FLAT_P = [4, 7, 3, 6, 2, 5, 1];
 const BEAM_COUNT = { '8': 1, '16': 2, '32': 3 };
 
-export function headerWidth(doc, staffIndex) {
-  return 3.6 + Math.abs(doc.keySig) * 0.95 + (staffIndex === 0 ? 2.4 : 0) + 0.6;
+// Satır başında yalnız anahtar basılır; donanım ve ölçü porteye elle yazılır.
+export function headerWidth() { return 3.4; }
+
+/** Donanım sembolündeki arızaların x konumları (yazıldıkları sırayla) */
+export function keysigLayout(sym) {
+  let x = sym.x;
+  return sym.accs.map(a => { const w = (ACCS[a.acc] || { w: 1 }).w; const r = { ...a, x }; x += w + 0.15; return r; });
 }
 
 const f = n => Math.round(n * 1000) / 1000;
@@ -106,6 +110,16 @@ export function layoutStaff(doc, staffIndex) {
     } else if (s.type === 'bar') {
       box = { minX: s.x - 0.6, maxX: s.x + 0.4, minY: 0, maxY: 4 };
       geoms.set(s.id, { type: 'bar', sym: s });
+    } else if (s.type === 'keysig') {
+      const items = keysigLayout(s);
+      const ys = items.map(a => yFromPos(a.p));
+      const last = items[items.length - 1];
+      box = { minX: s.x - 0.1, maxX: last ? last.x + (ACCS[last.acc] || { w: 1 }).w : s.x + 0.5, minY: Math.min(0, ...ys.map(y => y - 1.6)), maxY: Math.max(4, ...ys.map(y => y + 1.0)) };
+      geoms.set(s.id, { type: 'keysig', sym: s, items });
+    } else if (s.type === 'timesig') {
+      const w = Math.max(String(s.num || '?').length, String(s.den || '?').length) * 1.25;
+      box = { minX: s.x - w / 2 - 0.2, maxX: s.x + w / 2 + 0.2, minY: -0.1, maxY: 4.1 };
+      geoms.set(s.id, { type: 'timesig', sym: s });
     }
     geoms.get(s.id).box = box;
   }
@@ -126,25 +140,10 @@ function noteheadSvg(x, y, dur) {
   return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${HEAD_RX}" ry="0.44" ${rot} fill="currentColor"/>`;
 }
 
+/** Arıza glifi; x = glifin ortası */
 export function accidentalSvg(type, x, y) {
-  if (type === 'sharp') {
-    return `<g stroke="currentColor" fill="none" stroke-linecap="butt">` +
-      `<line x1="${f(x - 0.22)}" y1="${f(y - 1.15)}" x2="${f(x - 0.22)}" y2="${f(y + 1.3)}" stroke-width="0.11"/>` +
-      `<line x1="${f(x + 0.22)}" y1="${f(y - 1.3)}" x2="${f(x + 0.22)}" y2="${f(y + 1.15)}" stroke-width="0.11"/>` +
-      `<line x1="${f(x - 0.5)}" y1="${f(y - 0.25)}" x2="${f(x + 0.5)}" y2="${f(y - 0.5)}" stroke-width="0.3"/>` +
-      `<line x1="${f(x - 0.5)}" y1="${f(y + 0.5)}" x2="${f(x + 0.5)}" y2="${f(y + 0.25)}" stroke-width="0.3"/></g>`;
-  }
-  if (type === 'flat') {
-    return `<g stroke="currentColor" fill="none"><line x1="${f(x - 0.3)}" y1="${f(y - 1.9)}" x2="${f(x - 0.3)}" y2="${f(y + 0.55)}" stroke-width="0.12"/>` +
-      `<path d="M${f(x - 0.3)} ${f(y + 0.55)} C ${f(x + 0.2)} ${f(y + 0.15)} ${f(x + 0.75)} ${f(y - 0.25)} ${f(x + 0.45)} ${f(y - 0.55)} C ${f(x + 0.2)} ${f(y - 0.75)} ${f(x - 0.15)} ${f(y - 0.45)} ${f(x - 0.3)} ${f(y - 0.2)}" stroke-width="0.17"/></g>`;
-  }
-  if (type === 'natural') {
-    return `<g stroke="currentColor" fill="none"><line x1="${f(x - 0.28)}" y1="${f(y - 1.35)}" x2="${f(x - 0.28)}" y2="${f(y + 0.55)}" stroke-width="0.11"/>` +
-      `<line x1="${f(x + 0.28)}" y1="${f(y - 0.55)}" x2="${f(x + 0.28)}" y2="${f(y + 1.35)}" stroke-width="0.11"/>` +
-      `<line x1="${f(x - 0.28)}" y1="${f(y - 0.2)}" x2="${f(x + 0.28)}" y2="${f(y - 0.42)}" stroke-width="0.28"/>` +
-      `<line x1="${f(x - 0.28)}" y1="${f(y + 0.42)}" x2="${f(x + 0.28)}" y2="${f(y + 0.2)}" stroke-width="0.28"/></g>`;
-  }
-  return '';
+  const a = ACCS[type];
+  return a ? glyphSvg(type, x - a.w / 2, y) : '';
 }
 
 function flagSvg(x, y, dir, count) {
@@ -216,18 +215,6 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     g += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
     // başlık: anahtar, donanım, ölçü
     g += `<g class="clef" data-staff="${si}">${clefSvg(staff.clef, 0.9)}</g>`;
-    const shift = staff.clef === 'bass' ? -2 : 0;
-    let kx = 3.6;
-    const n = Math.abs(doc.keySig);
-    for (let i = 0; i < n; i++) {
-      const p = (doc.keySig > 0 ? SHARP_P[i] : FLAT_P[i]) + shift;
-      g += accidentalSvg(doc.keySig > 0 ? 'sharp' : 'flat', kx + 0.4, yFromPos(p));
-      kx += 0.95;
-    }
-    if (si === 0) {
-      g += `<text class="timesig" x="${f(kx + 0.9)}" y="1.85" text-anchor="middle">${doc.time[0]}</text>` +
-        `<text class="timesig" x="${f(kx + 0.9)}" y="3.85" text-anchor="middle">${doc.time[1]}</text>`;
-    }
     const hw = headerWidth(doc, si);
     g += `<line class="headerline" x1="${f(hw)}" y1="-1.5" x2="${f(hw)}" y2="5.5"/>`;
 
@@ -259,7 +246,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         for (const h of accHeads) {
           col = lastP !== null && lastP - h.p < 6 ? col + 1 : 0;
           lastP = h.p;
-          body += accidentalSvg(h.acc, s.x - HEAD_RX - 0.85 - col * 1.0 - (geo.heads.some(k => k.shift && k.x < s.x) ? 1.2 : 0), h.y);
+          const aw = (ACCS[h.acc] || { w: 1 }).w;
+          body += glyphSvg(h.acc, s.x - HEAD_RX - 0.25 - aw - col * 1.3 - (geo.heads.some(k => k.shift && k.x < s.x) ? 1.2 : 0), h.y);
         }
         if (geo.hasStem) {
           body += `<line x1="${f(geo.stemX)}" y1="${f(geo.stemBase)}" x2="${f(geo.stemX)}" y2="${f(geo.tip)}" stroke="currentColor" stroke-width="0.12"/>`;
@@ -275,6 +263,11 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (geo.type === 'rest') {
         body += restSvg(s.dur, s.x);
         if (s.dots) body += `<circle cx="${f(s.x + 1.0)}" cy="1.5" r="0.18" fill="currentColor"/>`;
+      } else if (geo.type === 'keysig') {
+        for (const a of geo.items) body += glyphSvg(a.acc, a.x, yFromPos(a.p));
+      } else if (geo.type === 'timesig') {
+        body += `<text class="timesig" x="${f(s.x)}" y="1.85" text-anchor="middle">${s.num || '?'}</text>` +
+          `<text class="timesig" x="${f(s.x)}" y="3.85" text-anchor="middle">${s.den || '?'}</text>`;
       } else if (geo.type === 'bar') {
         if (s.kind === 'double') body += `<line x1="${f(s.x - 0.35)}" y1="0" x2="${f(s.x - 0.35)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;
         else if (s.kind === 'final') body += `<line x1="${f(s.x - 0.5)}" y1="0" x2="${f(s.x - 0.5)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;
