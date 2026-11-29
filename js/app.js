@@ -7,6 +7,8 @@ import { recognizeGroup, createPDollar, applyPending, describeNote, DURS } from 
 import { SYMBOL_LABELS } from './templates.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
+import * as Lib from './library.js';
+import { printDoc } from './print.js';
 
 const $ = id => document.getElementById(id);
 const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
@@ -20,14 +22,20 @@ const store = {
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
 const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto' }, store.get('nd.settings', {}));
-let doc = migrate(store.get('nd.doc', null)) || newDoc();
+// Defter: birden çok eser; açık olanın kimliği nd.current
+let library = Lib.loadLibrary();
+let docId = Lib.currentId();
+if (!docId || !library.some(e => e.id === docId)) docId = library.length ? library[0].id : null;
+let doc = (docId && migrate(Lib.loadDoc(docId))) || newDoc();
+if (!docId) { docId = Lib.newId(); library.unshift({ id: docId, title: doc.title, updated: Date.now() }); Lib.saveLibrary(library); }
+Lib.setCurrentId(docId);
 let templates = store.get('nd.templates', []);
 let pd = createPDollar(templates);
 
 let mode = 'pen';
 // Geri alma geçmişi kalıcıdır: Android uygulamayı arka planda kapatıp açsa da korunur.
 // Yer kazanmak için anlık görüntülerde el yazısı izi (ink) tutulmaz; geri yüklerken id ile eklenir.
-let undoStack = store.get('nd.undo', []), redoStack = store.get('nd.redo', []);
+let { undo: undoStack, redo: redoStack } = Lib.loadUndo(docId);
 const UNDO_MAX = 60;
 let layouts = [];
 let selected = null;      // sembol id
@@ -64,10 +72,105 @@ function changed() {
   render();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
-    store.set('nd.doc', doc);
-    store.set('nd.undo', undoStack);
-    store.set('nd.redo', redoStack);
+    saveNow();
   }, 300);
+}
+let storageWarned = false;
+function saveNow() {
+  clearTimeout(saveTimer);
+  const ok = Lib.saveDoc(library, docId, doc, undoStack, redoStack);
+  if (!ok && !storageWarned) { storageWarned = true; toast('Cihaz depolaması doldu — eski eserleri silin ya da .json olarak dışa aktarın', true); }
+}
+
+// ---------- defter ----------
+function openPiece(id) {
+  finalizeGroup();
+  saveNow();
+  const d = Lib.loadDoc(id);
+  if (!d) { toast('Eser bulunamadı', true); return; }
+  docId = id; Lib.setCurrentId(id);
+  doc = Object.assign(newDoc(), migrate(d));
+  ({ undo: undoStack, redo: redoStack } = Lib.loadUndo(id));
+  pendingAcc = []; selected = null; accButtonsFor = null;
+  closeEditor(); updateUndoButtons();
+  sheet.scrollTo({ left: 0, top: 0 });
+  changed();
+}
+function addPiece(d) {
+  finalizeGroup();
+  saveNow();
+  const id = Lib.newId();
+  library.unshift({ id, title: d.title || 'Adsız', updated: Date.now() });
+  Lib.saveDoc(library, id, d, [], []);
+  openPiece(id);
+}
+function newPiece() {
+  const d = newDoc();
+  d.system = doc.system || 'aeu';
+  d.tempo = doc.tempo;
+  d.title = 'Adsız ' + (library.length + 1);
+  addPiece(d);
+  toast('Yeni eser');
+}
+const fmtDate = t => new Date(t).toLocaleString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+function renderLibrary() {
+  saveNow();
+  const list = $('libList');
+  list.innerHTML = '';
+  for (const e of library.slice().sort((a, b) => b.updated - a.updated)) {
+    const d = e.id === docId ? doc : Lib.loadDoc(e.id);
+    if (!d) continue;
+    const row = document.createElement('div');
+    row.className = 'librow' + (e.id === docId ? ' current' : '');
+    // küçük önizleme: ilk satırın başı
+    let pv = '';
+    try {
+      const r = renderSheet(migrate(JSON.parse(JSON.stringify(d))), 48, {});
+      pv = `<svg class="libpreview printsvg" viewBox="0 1.5 48 10" preserveAspectRatio="xMinYMid slice">${r.staffSvgs[0] || ''}${r.staffHeads[0] || ''}</svg>`;
+    } catch { pv = '<div class="libpreview"></div>'; }
+    const notes = d.symbols.filter(s => s.type === 'note').length;
+    row.innerHTML = `${pv}<div class="libinfo"><b></b><small>${fmtDate(e.updated)} · ${notes} nota${e.id === docId ? ' · açık' : ''}</small></div>
+      <div class="libbtns"><button data-a="open" class="primary">Aç</button><button data-a="rename">Adlandır</button><button data-a="copy">Kopyala</button><button data-a="pdf">PDF</button><button data-a="del" class="danger">Sil</button></div>`;
+    row.querySelector('b').textContent = d.title || 'Adsız';
+    row.querySelector('.libpreview').onclick = () => { openPiece(e.id); $('library').close(); };
+    row.querySelector('.libbtns').onclick = ev => {
+      const a = ev.target.closest('button')?.dataset.a;
+      if (!a) return;
+      if (a === 'open') { openPiece(e.id); $('library').close(); }
+      if (a === 'rename') {
+        const t = prompt('Eserin adı', d.title || 'Adsız');
+        if (t && t.trim()) {
+          if (e.id === docId) { pushUndo(); doc.title = t.trim(); changed(); }
+          else { d.title = t.trim(); const u = Lib.loadUndo(e.id); Lib.saveDoc(library, e.id, d, u.undo, u.redo); }
+          renderLibrary();
+        }
+      }
+      if (a === 'copy') { const c = JSON.parse(JSON.stringify(d)); c.title = (d.title || 'Adsız') + ' (kopya)'; addPiece(c); renderLibrary(); }
+      if (a === 'pdf') { $('library').close(); printPiece(e.id === docId ? doc : d); }
+      if (a === 'del') {
+        if (!confirm(`"${d.title || 'Adsız'}" kalıcı olarak silinsin mi? Bu geri alınamaz.`)) return;
+        Lib.deleteDoc(library, e.id);
+        if (e.id === docId) {
+          if (library.length) openPiece(library.slice().sort((a, b) => b.updated - a.updated)[0].id);
+          else { docId = null; newPiece(); }
+        }
+        renderLibrary();
+      }
+    };
+    list.appendChild(row);
+  }
+}
+$('libBtn').onclick = () => { finalizeGroup(); renderLibrary(); $('library').showModal(); };
+$('libNew').onclick = () => { newPiece(); $('library').close(); };
+
+// ---------- PDF (yazdırma) ----------
+function printPiece(d) {
+  finalizeGroup();
+  printDoc(d, $('print'));
+  document.body.classList.add('printing');
+  const done = () => { document.body.classList.remove('printing'); $('print').innerHTML = ''; window.removeEventListener('afterprint', done); };
+  window.addEventListener('afterprint', done);
+  setTimeout(() => window.print(), 50);
 }
 function newId() { return 's' + (doc.nextId++); }
 
@@ -769,10 +872,8 @@ function download(name, text, type) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
-$('newDoc').onclick = () => {
-  if (doc.symbols.length && !confirm('Mevcut nota silinsin mi? (Geri al ile dönebilirsiniz)')) return;
-  pushUndo(); const t = doc; doc = newDoc(); doc.system = t.system || 'aeu'; doc.tempo = t.tempo; pendingAcc = []; changed(); $('menu').close();
-};
+$('newDoc').onclick = () => { $('menu').close(); newPiece(); };
+$('pdfDoc').onclick = () => { $('menu').close(); printPiece(doc); };
 $('saveDoc').onclick = () => download(safeName() + '.json', JSON.stringify(doc, null, 1), 'application/json');
 $('exportXml').onclick = () => download(safeName() + '.musicxml', toMusicXML(doc), 'application/vnd.recordare.musicxml+xml');
 $('openDoc').onclick = () => $('fileInput').click();
@@ -782,7 +883,7 @@ $('fileInput').onchange = async () => {
   try {
     const d = JSON.parse(await file.text());
     if (!Array.isArray(d.symbols) || !Array.isArray(d.staves)) throw new Error('biçim');
-    pushUndo(); doc = Object.assign(newDoc(), migrate(d)); accButtonsFor = null; changed(); $('menu').close(); toast('Açıldı: ' + doc.title);
+    $('menu').close(); addPiece(Object.assign(newDoc(), migrate(d))); toast('Deftere eklendi: ' + doc.title);
   } catch { toast('Dosya okunamadı', true); }
   $('fileInput').value = '';
 };
@@ -929,4 +1030,5 @@ window.__nd = {
     }
   },
   reset() { doc = newDoc(); undoStack = []; redoStack = []; pendingAcc = []; changed(); },
+  newPiece, openPiece, printPiece, get library() { return library; }, get docId() { return docId; },
 };

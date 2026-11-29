@@ -13,6 +13,7 @@
 </head>
 <body>
   <header class="toolbar">
+    <button id="libBtn" class="libbtn" title="Defter: tüm eserler">▤ Defter</button>
     <input id="title" class="title" value="Adsız" aria-label="Eser adı">
     <div class="group modes" role="radiogroup" aria-label="Araç">
       <button data-mode="pen" class="active" title="Kalem: yaz">✎ Kalem</button>
@@ -102,16 +103,29 @@
       </div>
       <p class="hint">Donanımı ve ölçüyü porteye elle yazın: satır başındaki kesik çizgili <b>donanım</b> ve <b>ölçü</b> alanlarına. Eser ortasındaki ölçü değişikliği ölçü çizgisinden hemen sonra yazılır. Anahtarı değiştirmek için <b>Seç</b> modunda anahtara dokunun.</p>
       <div class="buttons">
-        <button type="button" id="newDoc">Yeni</button>
-        <button type="button" id="openDoc">Aç…</button>
-        <button type="button" id="saveDoc">Kaydet (.json)</button>
+        <button type="button" id="newDoc">Yeni eser</button>
+        <button type="button" id="openDoc">Dosyadan ekle (.json)</button>
+        <button type="button" id="saveDoc">Dışa aktar (.json)</button>
         <button type="button" id="exportXml">MusicXML</button>
+        <button type="button" id="pdfDoc">PDF / Yazdır</button>
         <button type="button" id="helpBtn">Nasıl yazılır?</button>
         <button value="close" class="primary">Tamam</button>
       </div>
       <input type="file" id="fileInput" accept=".json,application/json" hidden>
     </form>
   </dialog>
+
+  <!-- defter -->
+  <dialog id="library">
+    <form method="dialog" class="menu libmenu">
+      <div class="libhead"><h2>Defter</h2><button type="button" id="libNew" class="primary">+ Yeni eser</button></div>
+      <div id="libList" class="liblist"></div>
+      <p class="hint">Eserler bu cihazda saklanır; internet gerekmez. Yedek için menüden .json olarak dışa aktarabilirsiniz. PDF için yazdırma penceresinde "PDF olarak kaydet"i seçin.</p>
+      <div class="buttons"><button value="close" class="primary">Kapat</button></div>
+    </form>
+  </dialog>
+
+  <div id="print" class="print"></div>
 
   <!-- öğret -->
   <dialog id="teach">

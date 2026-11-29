@@ -281,7 +281,7 @@ function clefSvg(clef, x) {
  */
 export function renderSheet(doc, widthSpaces, opts = {}) {
   let out = '', heads = '';
-  const layouts = [];
+  const layouts = [], staffSvgs = [], staffHeads = [];
   doc.staves.forEach((staff, si) => {
     const oy = si * SYS_H + STAFF_TOP;
     const z = zonesFor(doc, si);
@@ -320,6 +320,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     h += `<line class="headedge" x1="${f(z.musicStart + 0.1)}" y1="-1.5" x2="${f(z.musicStart + 0.1)}" y2="5.5"/>`;
     h += '</g>';
     heads += h;
+    staffHeads[si] = h;
 
     // mürekkep izi
     if (opts.showInk) {
@@ -445,6 +446,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
 
     g += '</g>';
     out += g;
+    staffSvgs[si] = g;
   });
-  return { svg: out, heads, layouts };
+  return { svg: out, heads, layouts, staffSvgs, staffHeads };
 }
