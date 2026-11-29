@@ -66,6 +66,7 @@
       <button id="edLoopStart">⟲ Döngü başı</button>
       <button id="edLoopEnd">Döngü sonu ⟳</button>
       <button id="edLoopClear">Döngüyü kaldır</button>
+      <button id="edLyric">Söz yaz</button>
       <button id="edDelHead">Bu sesi sil</button>
       <button id="edTie">Bağ</button>
       <button id="edTuplet">Üçlemeyi kaldır</button>
@@ -120,6 +121,18 @@
     </form>
   </dialog>
 
+  <!-- güfte -->
+  <dialog id="lyricDlg">
+    <form method="dialog" class="menu">
+      <h2>Güfte</h2>
+      <textarea id="lyricText" rows="2" lang="tr" spellcheck="false" autocomplete="off" placeholder="Sözü yazın, ör. gönlüm şen olsun"></textarea>
+      <div id="lyricPreview" class="lyricpreview"></div>
+      <div id="lyricInfo" class="lyricinfo"></div>
+      <p class="hint">Söz, seçtiğiniz notadan başlayarak hecelere bölünüp notalara dağıtılır (sus ve bağlı devam notası atlanır, sonraki satırlara da geçer). Elle bölmek için tire (gö-nül), bir heceyi sonraki notaya uzatmak için alt çizgi (ey_) kullanın. Tablette klavyenin <b>el yazısı</b> moduyla kalemle yazabilirsiniz.</p>
+      <div class="buttons"><button type="button" id="lyricClear" class="danger">Sözü sil</button><button value="cancel">Vazgeç</button><button type="button" id="lyricApply" class="primary">Uygula</button></div>
+    </form>
+  </dialog>
+
   <!-- defter -->
   <dialog id="library">
     <form method="dialog" class="menu libmenu">
@@ -162,6 +175,7 @@
         <li><b>Bağ / legato:</b> iki notanın başlarını birleştiren kavis. Aynı perdedeki komşu iki nota → bağ (tek uzun ses); farklı perdeler → legato bağı.</li>
         <li><b>Üçleme:</b> üç notanın üstüne (ya da altına) "3" yazın.</li>
         <li><b>Tekrar:</b> ölçü çizgisinin soluna iki nokta = tekrar sonu (:|), sağına = tekrar başı (|:). Noktalar çizgiyle birlikte ya da sonradan yazılabilir.</li>
+        <li><b>Güfte:</b> Seç modunda sözün başlayacağı notaya dokunun, "Söz yaz" deyin ve satırın sözünü yazın; heceler notalara otomatik dağıtılır. Klavyenin el yazısı moduyla kalemle yazılabilir.</li>
         <li><b>1./2. son:</b> ölçünün üstüne "1" ya da "2" yazın; istenirse üstüne parantez çizgisi çekin. Çizgi çekilmezse son, ölçü çizgisine kadar sürer.</li>
         <li><b>Kaydırma:</b> iki parmakla. Etkin kalem (S Pen vb.) algılanınca tek parmak da kaydırır ve avuç içi yok sayılır.</li>
         <li><b>Geri tuşu:</b> son işlemi geri alır.</li>

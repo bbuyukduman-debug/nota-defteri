@@ -9,6 +9,7 @@ import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
 import * as Lib from './library.js';
 import { printDoc } from './print.js';
+import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from './lyrics.js';
 
 const $ = id => document.getElementById(id);
 const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
@@ -766,6 +767,7 @@ function openEditor() {
   const isNote = s.type === 'note', isRest = s.type === 'rest';
   const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta'].includes(s.type);
   $('edTie').style.display = isNote ? '' : 'none';
+  $('edLyric').style.display = isNote ? '' : 'none';
   $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
   $('edTie').classList.toggle('on', !!s.tie);
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
@@ -864,6 +866,42 @@ $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
 });
+// ---------- güfte ----------
+let lyricStart = null;
+$('edLyric').onclick = () => { const s = selSym(); if (s && s.type === 'note') openLyrics(s.id); };
+function openLyrics(id) {
+  lyricStart = id;
+  $('lyricText').value = detokenize(existingUnits(lyricTargets(doc, id)));
+  updateLyricPreview();
+  $('lyricDlg').showModal();
+  setTimeout(() => { const t = $('lyricText'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }, 60);
+}
+function updateLyricPreview() {
+  const units = tokenize($('lyricText').value);
+  const n = lyricTargets(doc, lyricStart).length;
+  $('lyricPreview').innerHTML = units.map((u, i) => `<span class="${u.cont ? 'cont' : ''}${i >= n ? ' over' : ''}">${u.cont ? '—' : escapeHtml(u.text + (u.hyphen ? '-' : ''))}</span>`).join('');
+  const info = $('lyricInfo');
+  info.textContent = units.length > n ? `${units.length} hece, ama bu notadan sonra ${n} nota var: ${units.length - n} hece sığmaz.` : `${units.length} hece → ${n} notanın ilk ${units.length} tanesine.`;
+  info.classList.toggle('over', units.length > n);
+}
+const escapeHtml = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+$('lyricText').addEventListener('input', updateLyricPreview);
+$('lyricText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('lyricApply').click(); } });
+$('lyricApply').onclick = () => {
+  pushUndo();
+  const r = applyLyrics(lyricTargets(doc, lyricStart), tokenize($('lyricText').value));
+  $('lyricDlg').close();
+  changed(); openEditor();
+  toast(r.overflow ? `Söz yazıldı — ${r.overflow} hece sığmadı` : 'Söz yazıldı');
+};
+$('lyricClear').onclick = () => {
+  pushUndo();
+  applyLyrics(lyricTargets(doc, lyricStart), []);
+  $('lyricDlg').close();
+  changed(); openEditor();
+  toast('Söz silindi');
+};
+
 $('edDelHead').onclick = () => editSel(s => {
   if (!s.heads || s.heads.length < 2) return;
   s.heads = s.heads.filter(h => h.p !== selectedHeadP);

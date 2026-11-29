@@ -90,6 +90,8 @@ button { font: inherit; cursor: pointer; }
 :is(#svg, .printsvg) .zonelabel { font-family: system-ui, sans-serif; font-size: 0.8px; fill: var(--staff); opacity: .6; }
 :is(#svg, .printsvg) .inherited { opacity: .6; }
 :is(#svg, .printsvg) .tupletnum, :is(#svg, .printsvg) .voltanum { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.5px; fill: currentColor; }
+:is(#svg, .printsvg) .lyric { font-family: Georgia, "Times New Roman", serif; font-size: 1.3px; fill: currentColor; }
+:is(#svg, .printsvg) .lyricline { stroke: currentColor; stroke-width: 0.09; }
 :is(#svg, .printsvg) .timesig { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.6px; fill: currentColor; }
 :is(#svg, .printsvg) .sym.selected, :is(#svg, .printsvg) .clef.selected { color: var(--select); }
 :is(#svg, .printsvg) .sym.playing { color: var(--play); }
@@ -151,6 +153,15 @@ dialog::backdrop { background: rgba(10,14,24,.45); }
   .toolbar button { padding: 0 9px; font-size: 14px; }
   .toolbar .title { display: none; }
 }
+
+/* güfte paneli */
+#lyricText { width: 100%; font: 20px Georgia, "Times New Roman", serif; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); resize: vertical; }
+.lyricpreview { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; }
+.lyricpreview span { padding: 3px 8px; border-radius: 12px; background: var(--chrome-2); color: var(--chrome-text); font-size: 15px; }
+.lyricpreview span.cont { opacity: .6; }
+.lyricpreview span.over { background: var(--bad); color: #fff; }
+.lyricinfo { font-size: 14px; }
+.lyricinfo.over { color: var(--bad); font-weight: 600; }
 
 /* defter */
 .toolbar .libbtn { flex: none; }

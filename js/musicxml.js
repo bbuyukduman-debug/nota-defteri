@@ -129,6 +129,23 @@ export function toMusicXML(doc) {
     }
   }
 
+  // güfte: hece türü (tek / baş / orta / son) ve uzatma çizgisi
+  const lyricNotes = events.filter(e => e.kind === 'note').map(e => e.syms[0]).filter(s => s.lyric);
+  const lyricInfo = new Map();
+  let prevHy = false;
+  lyricNotes.forEach((s, i) => {
+    if (s.lyric.cont) return;
+    const hy = !!s.lyric.hyphen;
+    const syl = hy ? (prevHy ? 'middle' : 'begin') : (prevHy ? 'end' : 'single');
+    const extend = !hy && !!(lyricNotes[i + 1] && lyricNotes[i + 1].lyric.cont); // uzatma çizgisi yalnız kelime sonunda
+    lyricInfo.set(s.id, { syl, extend, text: s.lyric.text });
+    prevHy = hy;
+  });
+  const lyricXml = s => {
+    const L = lyricInfo.get(s.id);
+    return L ? `<lyric number="1"><syllabic>${L.syl}</syllabic><text>${esc(L.text)}</text>${L.extend ? '<extend/>' : ''}</lyric>` : '';
+  };
+
   let currentClef = (doc.staves[0] || {}).clef || 'treble';
   let xml = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
@@ -175,12 +192,13 @@ export function toMusicXML(doc) {
           if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
         }
         const notations = nota ? `<notations>${nota}</notations>` : '';
+        const lyric = k === 0 ? lyricXml(first) : '';
         const head = sym.heads.find(h => diatonic(clef, h.p) === p.d);
         const shown = head && head.acc ? accidentalXml(head.acc, system) : '';
         const alter = alterOf(p.acc, system);
         const beams = k === 0 ? (beamState.get(first.id) || []).map(b => `<beam number="${b.num}">${b.val}</beam>`).join('') : '';
         xml += `      <note>${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letterOf(p.d)]}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octaveOf(p.d)}</octave></pitch>` +
-          `<duration>${dur}</duration>${tieEl}<voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${beams}${notations}</note>\n`;
+          `<duration>${dur}</duration>${tieEl}<voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${beams}${notations}${lyric}</note>\n`;
       });
     }
     const repEnd = m.barKind === 'repEnd' || m.barKind === 'repBoth';
