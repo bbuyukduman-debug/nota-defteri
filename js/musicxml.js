@@ -147,6 +147,7 @@ export function toMusicXML(doc) {
   };
 
   let currentClef = (doc.staves[0] || {}).clef || 'treble';
+  let lastKey = null, lastTime = firstTs ? `${firstTs.num}/${firstTs.den}` : null;
   let xml = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="3.1">
@@ -162,8 +163,15 @@ export function toMusicXML(doc) {
     if (m.repStart || voltaStarts) {
       xml += `      <barline location="left">${m.repStart ? '<bar-style>heavy-light</bar-style>' : ''}${voltaStarts ? `<ending number="${m.volta}" type="start">${m.volta}.</ending>` : ''}${m.repStart ? '<repeat direction="forward"/>' : ''}</barline>\n`;
     }
-    const keyEv = m.attrs.filter(a => a.kind === 'keysig').pop();
-    const tsEv = m.attrs.filter(a => a.kind === 'timesig' && a.num && a.den).pop();
+    // donanım ve ölçü yalnız gerçekten değiştiklerinde yazılır (satır başlarında tekrarlanan donanım yeni donanım değildir)
+    let keyEv = m.attrs.filter(a => a.kind === 'keysig').pop();
+    let tsEv = m.attrs.filter(a => a.kind === 'timesig' && a.num && a.den).pop();
+    const keySig = keyEv ? JSON.stringify(keyEv.keyMap) : null;
+    if (keyEv && keySig === lastKey) keyEv = null;
+    if (keyEv) lastKey = keySig;
+    const tsSig = tsEv ? `${tsEv.num}/${tsEv.den}` : null;
+    if (tsEv && tsSig === lastTime) tsEv = null;
+    if (tsEv) lastTime = tsSig;
     if (mi === 0) {
       xml += `      <attributes><divisions>${DIV}</divisions>${keyXml(keyEv ? keyEv.keyMap : {}, system)}` +
         `<time${firstTs ? '' : ' print-object="no"'}><beats>${time[0]}</beats><beat-type>${time[1]}</beat-type></time>${clefXml(currentClef)}</attributes>\n`;

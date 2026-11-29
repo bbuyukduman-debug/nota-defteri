@@ -24,5 +24,21 @@ check('donanım ilk satırda, alt satırlar miras alır', [p.symbols.filter(s =>
 check('ölçü işareti ilk satırın başında', p.symbols.filter(s => s.type === 'timesig').map(s => s.staff), [0]);
 check('legato yeni kimliklerle', p.symbols.filter(s => s.type === 'slur').every(s => p.symbols.some(q => q.id === s.from) && p.symbols.some(q => q.id === s.to)), true);
 check('el yazısı izi yazdırılmaz', p.symbols.some(s => s.ink), false);
+// düzenli aralık: el yazısında düzensiz konumlar → eşit süreli notalar eşit aralıklı
+{
+  const h = newDoc();
+  const xs = [12, 13.1, 17.9, 19];          // düzensiz el yazısı konumları
+  xs.forEach((x, i) => h.symbols.push({ id: 'q' + i, type: 'note', staff: 0, x, heads: [{ p: 3, acc: null }], dur: 'q', dots: 0 }));
+  h.symbols.push({ id: 'bb', type: 'bar', staff: 0, x: 21, kind: 'single' });
+  const pp = buildPrintDoc(h);
+  const nx = pp.symbols.filter(s => s.type === 'note').map(s => s.x).sort((a, b) => a - b);
+  const gaps = nx.slice(1).map((x, i) => +(x - nx[i]).toFixed(3));
+  check('eşit süreli notalar eşit aralıklı', gaps.every(g => Math.abs(g - gaps[0]) < 0.01), true);
+}
+// iki yana yaslı: son satır dışındaki satırların son ölçü çizgisi sağ kenarda
+{
+  const lastBars = p.staves.slice(0, -1).map((_, i) => Math.max(...p.symbols.filter(s => s.staff === i && s.type === 'bar').map(s => s.x)));
+  check('satırlar sağ kenara yaslı', lastBars.every(x => x > 100 && x < 102), true);
+}
 console.log(`\nYazdırma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

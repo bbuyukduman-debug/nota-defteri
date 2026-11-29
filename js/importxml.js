@@ -111,19 +111,35 @@ const FLATS = new Set(['flat', 'b1', 'b4', 'b8']);
 /** <alter> değerinden arıza kodu (AEU sent tablosuna en yakın) */
 function accFromAlter(alter, system) {
   if (!alter) return 'natural';
-  if (system === 'west' && Math.abs(Math.abs(alter) - 1) < 0.01) return alter > 0 ? 'sharp' : 'flat';
+  // yalnız sayı varsa: tam yarım ton → düz ♯/♭; yarım yarım ton (±0,5) → koma (Stein çeyrek ton işareti)
+  if (Math.abs(Math.abs(alter) - 1) < 0.01) return alter > 0 ? 'sharp' : 'flat';
+  if (Math.abs(Math.abs(alter) - 0.5) < 0.01) return alter > 0 ? 'd1' : 'b1';
   let best = null, bd = Infinity;
   for (const [k, v] of Object.entries(ACCS)) { const d = Math.abs(v.cents / 100 - alter); if (d < bd) { bd = d; best = k; } }
   return best;
 }
+// MusicXML'in standart arıza adları (MuseScore, Finale, Sibelius bunları yazar).
+// "slash-…" adları MusicXML belirtiminde Türk mûsikîsi (AEU) içindir; "quarter-…" Stein çeyrek ton işaretleri
+// Türk notalarında koma arızası olarak kullanılır. Numaralı adlar (flat-1 …) THM koma sayılarıdır.
+const MXL_ACC = {
+  natural: 'natural', sharp: 'sharp', flat: 'flat',
+  'double-sharp': 'sharp', 'sharp-sharp': 'sharp', 'flat-flat': 'flat', 'double-flat': 'flat',
+  'natural-sharp': 'sharp', 'natural-flat': 'flat',
+  'quarter-flat': 'b1', 'quarter-sharp': 'd1',
+  'slash-flat': 'b4', 'double-slash-flat': 'b8',
+  'slash-quarter-sharp': 'd5', 'slash-sharp': 'd8',
+  'three-quarters-flat': 'flat', 'three-quarters-sharp': 'sharp',
+  'flat-1': 'b1', 'flat-2': 'b1', 'flat-3': 'b4', 'flat-4': 'b4', 'flat-5': 'flat',
+  'sharp-1': 'd1', 'sharp-2': 'd1', 'sharp-3': 'sharp', 'sharp-4': 'sharp', 'sharp-5': 'd5',
+  'flat-down': 'b1', 'sharp-up': 'd1', koron: 'b1', sori: 'd1',
+};
 function accFromElement(el, alter, system) {
   if (!el) return null;
+  // öncelik: SMuFL adı > standart MusicXML adı > sayısal değer
   const sm = el.attrs.smufl;
   if (sm && SMUFL[sm]) return SMUFL[sm];
   const t = el.text.trim();
-  if (t === 'natural') return 'natural';
-  if (t === 'sharp') return 'sharp'; // görünen işaret: AEU'da düz ♯ = bakiye diyezi
-  if (t === 'flat') return 'flat';   // AEU'da düz ♭ = küçük mücenneb bemolü
+  if (MXL_ACC[t]) return MXL_ACC[t];
   return accFromAlter(alter || 0, system);
 }
 
@@ -196,7 +212,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   doc.title = txt(kid(score, 'work'), 'work-title') || txt(score, 'movement-title') || 'İçe aktarılan eser';
 
   // yazım sistemi: mikrotonal alter ya da AEU SMuFL arızası varsa AEU
-  const aeu = /<alter>\s*-?\d*\.\d*[1-9]|smufl="accidental(Koma|Bakiye|KucukMucenneb|BuyukMucenneb)/.test(xmlText);
+  const aeu = /<(key-)?alter>\s*-?\d*\.\d*[1-9]|smufl="accidental(Koma|Bakiye|KucukMucenneb|BuyukMucenneb)|>(double-)?slash-|>quarter-(flat|sharp)</.test(xmlText);
   const system = aeu ? 'aeu' : 'west';
   doc.system = system;
 
@@ -245,7 +261,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
     const est = measureWidth(meas, voice) + 1.0;
     const lineStart = line >= 0 ? zonesFor(doc, line).musicStart + 1.0 : 0;
     if (!needLine && line >= 0 && cursor > lineStart + 0.1 && cursor + est > lineWidth) needLine = true;
-    if (needLine) startLine(true);
+    if (needLine) startLine(line < 0 || keyChanged); // donanım yalnız ilk satırda ve değiştiği yerde; diğer satırlar üstten alır
     if (newTime) {
       if (line === 0 && !doc.symbols.some(s => s.type === 'timesig')) place({ id: nid(), type: 'timesig', staff: 0, x: 1, num: newTime[0], den: newTime[1] });
       else if (!time || newTime[0] !== time[0] || newTime[1] !== time[1]) { place({ id: nid(), type: 'timesig', staff: line, x: cursor + 0.2, num: newTime[0], den: newTime[1] }); cursor += 2.6; }

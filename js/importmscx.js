@@ -57,6 +57,20 @@ function fracToType(frac) {
   return { type: 'whole', dots: 0 };
 }
 
+// Usûl düzümüne göre kiriş grupları (sekizlik sayısı) — Türk mûsikîsi ezgi yazım alışkanlığı
+const GROUPS_8 = { 2: [2], 3: [3], 4: [2, 2], 5: [2, 3], 6: [3, 3], 7: [3, 2, 2], 8: [3, 2, 3], 9: [2, 2, 2, 3], 10: [3, 2, 2, 3], 12: [3, 3, 3, 3] };
+/** Ölçüdeki kiriş grubu sınırları (dörtlük cinsinden, birikimli) */
+function beamGrid([num, den]) {
+  let sizes; // dörtlük cinsinden grup uzunlukları
+  if (den === 8) sizes = (GROUPS_8[num] || Array.from({ length: Math.ceil(num / 2) }, (_, i) => Math.min(2, num - 2 * i))).map(n => n / 2);
+  else if (den === 16) sizes = Array.from({ length: Math.ceil(num / 4) }, (_, i) => Math.min(4, num - 4 * i) / 4);
+  else sizes = Array.from({ length: Math.max(1, Math.round(num * 4 / den)) }, () => 1); // x/4, x/2: her dörtlük
+  const out = [];
+  let acc = 0;
+  for (const s of sizes) { acc += s; out.push(acc); }
+  return out;
+}
+
 /** .mscx metnini MusicXML'e çevir */
 export function mscxToMusicXML(mscxText) {
   const warnings = new Set();
@@ -153,7 +167,8 @@ export function mscxToMusicXML(mscxText) {
     let tuplet = null;        // {count}
     let beamGroup = null;     // otomatik kiriş grubu {start, notes:[index]}
     const noteRecs = [];
-    const group = time[1] === 8 && time[0] % 3 === 0 ? 1.5 : 1; // kiriş grubu uzunluğu
+    const grid = beamGrid(time); // kiriş grupları (dörtlük cinsinden sınırlar)
+    const groupOf = p => { let i = 0; while (i < grid.length - 1 && p >= grid[i] - 1e-6) i++; return i; };
     for (const el of voice.children) {
       if (el.name === 'Tuplet') { tuplet = { first: true }; continue; }
       if (el.name === 'endTuplet') { if (noteRecs.length) noteRecs[noteRecs.length - 1].tupletStop = true; tuplet = null; continue; }
@@ -164,13 +179,15 @@ export function mscxToMusicXML(mscxText) {
       const beats = BEATS[type] * (dots === 1 ? 1.5 : dots === 2 ? 1.75 : 1) * (tuplet ? 2 / 3 : 1);
       const rec = { el, type, dots, grace, rest: el.name === 'Rest', tuplet: !!tuplet, tupletStart: tuplet && tuplet.first, pos, beats };
       if (tuplet) tuplet.first = false;
-      // otomatik kiriş: aynı vuruş grubundaki ardışık sekizlik ve daha kısa notalar
+      // kiriş: usûl düzümüne göre grup; MuseScore ayarı önceliklidir
+      //   mid / begin16 / begin32 → kirişi sürdür, begin → yeni kiriş, no → kirişsiz
       const beamMode = txt(el, 'BeamMode');
       const beamable = !rec.rest && !grace && BEATS[type] <= 0.5;
-      const g = Math.floor(pos / group + 1e-6);
-      if (beamable && beamMode !== 'no' && beamGroup && beamGroup.g === g && beamMode !== 'begin') beamGroup.idx.push(noteRecs.length);
+      const g = groupOf(pos);
+      const cont = beamGroup && (/^(mid|begin16|begin32|begin64)$/.test(beamMode || '') || (!beamMode || beamMode === 'auto') && beamGroup.g === g);
+      if (beamable && beamMode !== 'no' && cont && beamMode !== 'begin') beamGroup.idx.push(noteRecs.length);
       else if (beamable && beamMode !== 'no') beamGroup = { g, idx: [noteRecs.length] };
-      else beamGroup = null;
+      else if (!grace) beamGroup = null;
       rec.beamGroup = beamable && beamMode !== 'no' ? beamGroup : null;
       noteRecs.push(rec);
       if (!grace) pos += beats;
