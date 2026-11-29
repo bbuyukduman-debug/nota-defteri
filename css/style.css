@@ -168,6 +168,7 @@ dialog::backdrop { background: rgba(10,14,24,.45); }
 dialog#library { max-width: min(760px, calc(100% - 24px)); width: 100%; }
 .libmenu { width: 100%; box-sizing: border-box; }
 .libhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.libheadbtns { display: flex; gap: 8px; }
 .libhead button { height: 42px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--chrome); color: #fff; }
 .liblist { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow: auto; }
 .librow { display: grid; grid-template-columns: 160px 1fr; grid-template-rows: auto auto; gap: 6px 12px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; align-items: center; }

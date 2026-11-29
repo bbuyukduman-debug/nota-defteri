@@ -11,6 +11,7 @@ import { toMusicXML } from './musicxml.js';
 import * as Lib from './library.js';
 import { printDoc } from './print.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from './lyrics.js';
+import { importMusicXML, unzipMxl } from './importxml.js';
 
 const $ = id => document.getElementById(id);
 const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
@@ -165,6 +166,7 @@ function renderLibrary() {
 }
 $('libBtn').onclick = () => { finalizeGroup(); renderLibrary(); $('library').showModal(); };
 $('libNew').onclick = () => { newPiece(); $('library').close(); };
+$('libImport').onclick = () => $('fileInput').click();
 
 // ---------- PDF (yazdırma) ----------
 function printPiece(d) {
@@ -1108,11 +1110,21 @@ $('openDoc').onclick = () => $('fileInput').click();
 $('fileInput').onchange = async () => {
   const file = $('fileInput').files[0];
   if (!file) return;
+  const name = file.name.toLowerCase();
   try {
-    const d = JSON.parse(await file.text());
-    if (!Array.isArray(d.symbols) || !Array.isArray(d.staves)) throw new Error('biçim');
-    $('menu').close(); addPiece(Object.assign(newDoc(), migrate(d))); toast('Deftere eklendi: ' + doc.title);
-  } catch { toast('Dosya okunamadı', true); }
+    if (/\.(musicxml|xml|mxl)$/.test(name)) {
+      // MusicXML (MuseScore vb.): satırlar ekran genişliğine göre dizilir
+      const text = name.endsWith('.mxl') ? await unzipMxl(await file.arrayBuffer()) : await file.text();
+      const { doc: d, warnings } = importMusicXML(text, Math.max(40, Math.floor(sheet.clientWidth / S()) - 1));
+      $('menu').close(); $('library').close?.();
+      addPiece(d);
+      toast(warnings.length ? `Deftere eklendi — ${warnings.join(' ')}` : 'Deftere eklendi: ' + doc.title, warnings.length > 0);
+    } else {
+      const d = JSON.parse(await file.text());
+      if (!Array.isArray(d.symbols) || !Array.isArray(d.staves)) throw new Error('biçim');
+      $('menu').close(); addPiece(Object.assign(newDoc(), migrate(d))); toast('Deftere eklendi: ' + doc.title);
+    }
+  } catch (err) { toast('Dosya okunamadı' + (err && err.message ? ': ' + err.message : ''), true); }
   $('fileInput').value = '';
 };
 

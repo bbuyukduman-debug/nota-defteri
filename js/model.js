@@ -206,25 +206,30 @@ export function expandRepeats(doc, events = buildEvents(doc)) {
   });
   const voltaOf = ev => {
     const { staff, x } = posOf(ev);
-    const v = voltas.find(v => v.staff === staff && x > v.x0 && x <= v.x1);
+    // parantezin başındaki ölçü çizgisi (ör. 1. sonu bitiren tekrar çizgisi) paranteze dahil değil
+    const v = voltas.find(v => v.staff === staff && x > (ev.kind === 'bar' ? v.x0 + 0.5 + 0.05 : v.x0) && x <= v.x1);
     return v ? v.n : null;
   };
   const out = [];
   const jumped = new Set();
   let start = 0, pass = 1, time = 0, guard = 0;
+  let tail = false; // tekrar ikinci kez geçildi: ardından gelen 2. son çalınsın, son bitince geçiş sıfırlansın
+  let prevInVolta = false;
   for (let i = 0; i < events.length && guard < 100000; i++, guard++) {
     const ev = events[i];
     const vn = voltaOf(ev);
+    if (tail && !vn && prevInVolta) { pass = 1; tail = false; } // 2. son bitti
+    prevInVolta = !!vn;
     if (vn && vn !== pass) continue; // bu geçişte çalınmayan son
     out.push({ ...ev, time });
     time += ev.beats;
     if (ev.kind === 'bar') {
       const k = ev.barKind;
       if ((k === 'repEnd' || k === 'repBoth') && !jumped.has(i)) {
-        jumped.add(i); pass = 2; i = start - 1; continue;
+        jumped.add(i); pass = 2; tail = false; i = start - 1; continue;
       }
-      if (k === 'repEnd' || k === 'repBoth') pass = 1;
-      if (k === 'repStart' || k === 'repBoth') { start = i + 1; }
+      if (k === 'repEnd' || k === 'repBoth') tail = true;
+      if (k === 'repStart' || k === 'repBoth') { start = i + 1; pass = 1; tail = false; } // yeni tekrar bölümü
     }
   }
   return out;
