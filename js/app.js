@@ -3,7 +3,7 @@
 import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS } from './model.js';
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
-import { recognizeGroup, createPDollar, applyPending, describeNote, DURS } from './recognizer.js';
+import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf } from './recognizer.js';
 import { SYMBOL_LABELS } from './templates.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
@@ -17,7 +17,7 @@ const NS = 'http://www.w3.org/2000/svg';
 // ---------- kalıcı depolama ----------
 const store = {
   get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch { /* depolama kapalı */ } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
 };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
@@ -173,6 +173,17 @@ function printPiece(d) {
   setTimeout(() => window.print(), 50);
 }
 function newId() { return 's' + (doc.nextId++); }
+
+// Tanıma kaydı: son 150 tanıma ve düzeltme (cihazda). Tanımayı el yazınıza göre ayarlamak için dışa aktarılabilir.
+const REC_MAX = 150;
+function logRec(entry) {
+  try {
+    const log = store.get('nd.reclog', []);
+    log.push({ t: Date.now(), system: doc.system, zoom: settings.zoom, ...entry });
+    while (log.length > REC_MAX) log.shift();
+    if (!store.set('nd.reclog', log)) store.set('nd.reclog', log.slice(-40));
+  } catch { /* kayıt tutulamadı */ }
+}
 
 // Nota alanı satır başı alanlarının (donanım genişledikçe) sağında kalsın: gerekirse satırın notalarını sağa kaydır.
 function normalizeLayout() {
@@ -480,6 +491,7 @@ function finalizeGroup() {
   pendingAcc = pendingAcc.filter(p => Date.now() - p.t < 20000);
   const ctx = contextFor(g.staff);
   const res = recognizeGroup(strokes, ctx);
+  logRec({ kind: 'rec', staff: g.staff, ink: inkOf(strokes), label: res.label, ops: res.ops.map(o => o.op + (o.acc ? ':' + o.acc : '') + (o.notes ? ':' + o.notes.map(n => n.dur + n.heads.map(h => h.p + (h.acc || '')).join('+')).join(' ') : '') + (o.symbol ? ':' + o.symbol.type : '')) });
   if (ctx.aeuHint && !res.ops.length) {
     g.strokes.forEach(s => s.el.remove());
     toast(`${accLabel(ctx.aeuHint, 'aeu')} algılandı, ama bu notanın yazım sistemi Batı. Üstteki "Batı" düğmesine dokunup AEU'ya geçin.`, true);
@@ -540,11 +552,11 @@ function applyOp(op, staff, strokes) {
     }
     case 'setAcc': {
       const s = find(op.id);
-      if (s) { const h = s.heads.find(h => h.p === op.p) || s.heads[0]; h.acc = op.acc; }
+      if (s) { const h = s.heads.find(h => h.p === op.p) || s.heads[0]; h.acc = op.acc; h.accInk = inkOf(strokes); }
       return s ? [s.id] : [];
     }
     case 'pendingAcc':
-      pendingAcc.push({ staff, x: op.x, y: op.y, acc: op.acc, t: Date.now() });
+      pendingAcc.push({ staff, x: op.x, y: op.y, acc: op.acc, t: Date.now(), ink: inkOf(strokes) });
       return [];
     case 'upgradeAcc': {
       const t = op.target;
@@ -756,7 +768,17 @@ $('editor').addEventListener('click', e => {
   if (b.dataset.dur) editSel(s => { s.dur = b.dataset.dur; if (['w', 'h', 'q'].includes(s.dur)) delete s.beam; });
   else if (b.dataset.acc !== undefined) editSel(s => {
     const h = s.heads.find(h => h.p === selectedHeadP) || s.heads[0];
-    h.acc = b.dataset.acc || null;
+    const next = b.dataset.acc || null;
+    // el yazısından tanınmış arıza başka bir arızaya düzeltildi → bu yazımı doğru adıyla öğren
+    if (h.accInk && h.acc && next && next !== h.acc) {
+      templates.push({ name: next, strokes: h.accInk.map(st => st.map(([x, y]) => ({ x, y }))) });
+      store.set('nd.templates', templates);
+      pd = createPDollar(templates);
+      logRec({ kind: 'fix', from: h.acc, to: next, ink: h.accInk });
+      delete h.accInk;
+      setTimeout(() => toast(`Düzeltildi — bu yazımı "${accLabel(next, doc.system)}" olarak öğrendim`), 50);
+    }
+    h.acc = next;
     if (settings.sound) setTimeout(() => preview(pitchesForNote(doc, s.id).map(p => p.midi), 0.4));
   });
 });
@@ -874,6 +896,11 @@ function download(name, text, type) {
 const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
 $('newDoc').onclick = () => { $('menu').close(); newPiece(); };
 $('pdfDoc').onclick = () => { $('menu').close(); printPiece(doc); };
+$('exportLog').onclick = () => {
+  const log = store.get('nd.reclog', []);
+  if (!log.length) { toast('Tanıma kaydı boş'); return; }
+  download('tanima-kaydi.json', JSON.stringify({ app: 'Nota Defteri', templates: templates.length, log }, null, 0), 'application/json');
+};
 $('saveDoc').onclick = () => download(safeName() + '.json', JSON.stringify(doc, null, 1), 'application/json');
 $('exportXml').onclick = () => download(safeName() + '.musicxml', toMusicXML(doc), 'application/vnd.recordare.musicxml+xml');
 $('openDoc').onclick = () => $('fileInput').click();

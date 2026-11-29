@@ -227,12 +227,31 @@ export function recognizeGroup(strokes, ctx) {
 // AEU koma bemolü (ters bemol): küçük BOŞ halkanın SAĞ kenarından yukarı çıkan KISA çizgi.
 // İkilik notadan farkı: halka küçük (≤ ~1 aralık) ve çizgi kısa (≤ ~3 aralık).
 function markFlatBowls(prims, aeu) {
+  // 1) bemol halkası (boyuttan bağımsız): sapın ALT bölümünde, SAĞINDA, sapa değen parça(lar).
+  //    Nota olamaz: yukarı saplı notada baş sapın solunda, aşağı saplı notada sapın üst ucundadır.
+  //    Bir nota başının sapı olabilecek dikey çizgi atlanır (aşağı saplı sekizliğin bayrağı halka sanılmasın).
+  const heads = prims.filter(p => p.kind === 'head');
+  for (const v of prims) {
+    if (v.kind !== 'vline' || v.box.h < 1.0 || v.stem) continue;
+    if (heads.some(h => stemFits(v, h))) continue;
+    const H = v.box.h, cx = v.box.cx;
+    const parts = prims.filter(p => p !== v && !p.bowl && !(p.kind === 'vline' && p.box.h > 0.6 * H) &&
+      p.box.minX >= cx - 0.3 && p.box.minX - cx < 0.35 && p.box.maxX <= cx + Math.max(1.4, 0.65 * H) &&
+      p.box.minY > v.box.minY + 0.3 * H && p.box.cy > v.box.minY + 0.5 * H && p.box.maxY < v.box.maxY + 0.6 &&
+      !(p.f.straight > 0.88 && p.box.minX < cx - 0.08)); // sapı kesen düz çizgi halka değil
+    if (!parts.length) continue;
+    // natürel/diyez değil: sağda ikinci bir sap yok ve halka kıvrımlı (düz kol değil)
+    if (prims.some(q => q !== v && q.kind === 'vline' && q.box.h >= 0.6 * H && q.box.cx > cx + 0.2 && q.box.cx < cx + 1.8)) continue;
+    if (parts.every(p => p.f.straight > 0.85)) continue;
+    const box = unionBox(parts.map(p => p.box));
+    if (box.h > 0.75 * H || box.w < 0.25) continue;
+    parts.forEach(p => { p.kind = 'accpart'; });
+    parts[0].bowl = 'right'; parts[0].box = box;
+    v.kind = 'accpart'; v.stem = true;
+  }
+  // 2) AEU koma bemolü (ters bemol): küçük boş halkanın sağ kenarından yukarı çıkan kısa çizgi
   for (const h of prims) {
     if (h.kind !== 'head' || h.f.maxDim > 1.2) continue;
-    const v = prims.find(v => v.kind === 'vline' &&
-      v.box.cx >= h.box.minX - 0.35 && v.box.cx <= h.box.minX + 0.35 &&
-      Math.abs(v.box.maxY - h.box.maxY) < 0.55 && v.box.minY < h.box.minY - 1.2);
-    if (v) { h.kind = 'accpart'; h.bowl = 'right'; v.kind = 'accpart'; v.stem = true; continue; }
     if (!aeu || h.filled || h.f.maxDim > 1.05) continue;
     const r = prims.find(v => v.kind === 'vline' &&
       v.box.cx >= h.box.maxX - 0.35 && v.box.cx <= h.box.maxX + 0.35 &&
@@ -249,8 +268,14 @@ function markFlatBowls(prims, aeu) {
 function structuralAccidental(prims) {
   const bowl = prims.find(p => p.bowl);
   const stems = prims.filter(p => p.stem || p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 0.9));
-  const bars = prims.filter(p => !p.stem && !p.bowl && ['hline', 'diag', 'short', 'curve', 'restbar'].includes(p.kind) &&
-    p.box.w >= 0.35 && p.box.h < Math.max(0.9, p.box.w * 1.2) && !stems.includes(p));
+  // diyez/bemol çizgisi: sapı (sapların birini) kesmek ZORUNDA; kesmeyen kıvrım çizgi sayılmaz
+  const crosses = b => stems.some(st => b.box.minX < st.box.cx - 0.08 && b.box.maxX > st.box.cx + 0.08 &&
+    b.box.cy > st.box.minY - 0.3 && b.box.cy < st.box.maxY + 0.3);
+  const barLike = p => !p.stem && !p.bowl && p.kind !== 'accpart' && ['hline', 'diag', 'short', 'curve', 'restbar'].includes(p.kind) &&
+    p.box.w >= 0.35 && p.box.h < Math.max(0.9, p.box.w * 1.2) && !stems.includes(p);
+  const bars = prims.filter(p => barLike(p) && crosses(p));
+  const stray = prims.filter(p => barLike(p) && !crosses(p) && p.f.maxDim > 0.45);
+  if (!bowl && stray.length) return null; // yapı belirsiz → şablonlara bırak
   if (bowl) {
     if (bowl.bowl === 'left') return 'b1';
     const stem = stems[0];
@@ -608,7 +633,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
           const d = Math.abs(h.box.cy - ry) + 0.2 * (h.box.cx - c.box.maxX);
           if (d < bd) { bd = d; bestH = h; }
         }
-        if (bestH && bd < 2) accs.push({ head: bestH, acc: res.name });
+        if (bestH && bd < 2) accs.push({ head: bestH, acc: res.name, ink: c.idx.map(i => strokes[i]) });
       }
     }
   }
@@ -622,7 +647,10 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     return {
       type: 'note',
       x,
-      heads: g.heads.map(h => ({ p: posFromY(h.box.cy), acc: (accs.find(a => a.head === h) || {}).acc || null })),
+      heads: g.heads.map(h => {
+        const a = accs.find(a => a.head === h);
+        return a ? { p: posFromY(h.box.cy), acc: a.acc, accInk: inkOf(a.ink) } : { p: posFromY(h.box.cy), acc: null };
+      }),
       dur: durFromFlags(filled, hasStem, flags),
       dots: dots.get(g) || 0,
       hasStem,
@@ -801,6 +829,11 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
   return { ops: [], label: null };
 }
 
+/** Arıza çizgilerini kısaltılmış biçimde sakla (düzeltilince öğrenmek için) */
+export function inkOf(strokes) {
+  return strokes.map(s => resample(s, 0.08).map(p => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100]));
+}
+
 /** Bekleyen arızaları yeni notalara uygula. Uygulananları listeden çıkarır. */
 export function applyPending(notes, pending) {
   for (let i = pending.length - 1; i >= 0; i--) {
@@ -810,7 +843,7 @@ export function applyPending(notes, pending) {
         const hy = yFromPos(h.p);
         return n.x > pa.x - 0.3 && n.x - pa.x < 3.5 && Math.abs(hy - pa.y) < 1.2;
       });
-      if (h) { h.acc = pa.acc; pending.splice(i, 1); break; }
+      if (h) { h.acc = pa.acc; if (pa.ink) h.accInk = pa.ink; pending.splice(i, 1); break; }
     }
   }
 }
