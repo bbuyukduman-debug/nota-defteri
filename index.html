@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#2b3a55">
+  <meta name="color-scheme" content="light dark">
   <title>Nota Defteri</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
@@ -27,7 +28,9 @@
       <button id="play" class="primary" title="Çal / Durdur">▶ Çal</button>
     </div>
     <div class="group">
-      <button id="menuBtn" title="Menü">☰</button>
+      <button id="themeBtn" class="icon" title="Gece / gündüz">☾</button>
+      <button id="fullBtn" class="icon" title="Tam ekran">⛶</button>
+      <button id="menuBtn" class="icon" title="Menü">☰</button>
     </div>
   </header>
 
@@ -87,6 +90,9 @@
         <label>Tanıma bekleme (ms)
           <input id="delay" type="range" min="250" max="1500" step="50" value="600">
           <span id="delayVal"></span>
+        </label>
+        <label>Görünüm
+          <select id="theme"><option value="auto">Sistemle aynı</option><option value="light">Gündüz</option><option value="dark">Gece</option></select>
         </label>
         <label class="check"><input id="showInk" type="checkbox"> El yazısını soluk göster</label>
         <label class="check"><input id="sound" type="checkbox" checked> Yazarken sesli geri bildirim</label>

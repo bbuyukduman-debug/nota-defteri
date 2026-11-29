@@ -1,5 +1,5 @@
 // Çevrimdışı önbellek: uygulama bir kez açıldıktan sonra internetsiz çalışır.
-const VERSION = 'nd-v4';
+const VERSION = 'nd-v5';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/audio.js', './js/model.js', './js/musicxml.js', './js/pdollar.js',
@@ -16,8 +16,10 @@ self.addEventListener('activate', e => {
 // Önce ağ (güncelleme için), ağ yoksa önbellek
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
+  // Tarayıcının HTTP önbelleğini atla (GitHub Pages 10 dk önbellekler): sunucuya sorup doğrula
+  const req = e.request.mode === 'navigate' ? e.request : new Request(e.request, { cache: 'no-cache' });
   e.respondWith(
-    fetch(e.request).then(res => {
+    fetch(req).then(res => {
       const copy = res.clone();
       caches.open(VERSION).then(c => c.put(e.request, copy));
       return res;

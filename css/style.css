@@ -1,7 +1,13 @@
 :root {
+  color-scheme: light;
   --paper: #fffdf7;
   --ink: #1b1b1b;
   --staff: #6b6b6b;
+  --guide: #e3dccb;
+  --ghost: #b9c6dd;
+  --muted: #7a705a;
+  --muted-line: #b5ad98;
+  --body: #e9e6dd;
   --chrome: #2b3a55;
   --chrome-2: #3a4b6b;
   --chrome-text: #f3f5fa;
@@ -14,18 +20,29 @@
   --panel-text: #1d2433;
   --line: #d9dde6;
 }
+/* Gece teması: koyu kâğıt, açık mürekkep */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --chrome: #161c29; --chrome-2: #242d40; --panel: #1f2533; --panel-text: #e8ebf2; --line: #343d52;
+    color-scheme: dark;
+    --paper: #17191f; --ink: #ece8dc; --staff: #80858f; --guide: #353a45; --ghost: #43506a;
+    --muted: #a59d8a; --muted-line: #4a4f5a; --body: #101216;
+    --chrome: #0f131c; --chrome-2: #222a3a; --panel: #1f2533; --panel-text: #e8ebf2; --line: #343d52;
+    --select: #5aa2ff; --play: #ff6b5e; --pending: #6ea2ff; --bad: #ff6b5e;
   }
 }
-:root[data-theme="dark"] { --chrome: #161c29; --chrome-2: #242d40; --panel: #1f2533; --panel-text: #e8ebf2; --line: #343d52; }
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --paper: #17191f; --ink: #ece8dc; --staff: #80858f; --guide: #353a45; --ghost: #43506a;
+  --muted: #a59d8a; --muted-line: #4a4f5a; --body: #101216;
+  --chrome: #0f131c; --chrome-2: #222a3a; --panel: #1f2533; --panel-text: #e8ebf2; --line: #343d52;
+  --select: #5aa2ff; --play: #ff6b5e; --pending: #6ea2ff; --bad: #ff6b5e;
+}
 
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
 body {
   font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  background: #e9e6dd;
+  background: var(--body);
   color: var(--panel-text);
   overflow: hidden;
   -webkit-user-select: none; user-select: none;
@@ -55,6 +72,7 @@ button { font: inherit; cursor: pointer; }
 .toolbar button.primary { background: #3d8b5a; }
 .toolbar button.primary.playing { background: var(--play); }
 .toolbar button:disabled { opacity: .4; }
+.toolbar button.icon { min-width: 44px; padding: 0 10px; font-size: 18px; }
 
 .sheet {
   position: absolute; inset: 56px 0 0 0; overflow: auto;
@@ -64,11 +82,11 @@ button { font: inherit; cursor: pointer; }
 #svg { display: block; touch-action: none; color: var(--ink); }
 #svg .staffline { stroke: var(--staff); stroke-width: 0.07; }
 #svg .ledger { stroke: var(--ink); stroke-width: 0.09; }
-#svg .headerline { stroke: #e3dccb; stroke-width: 0.05; stroke-dasharray: 0.3 0.3; }
+#svg .headerline { stroke: var(--guide); stroke-width: 0.05; stroke-dasharray: 0.3 0.3; }
 #svg .timesig { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.6px; fill: currentColor; }
 #svg .sym.selected, #svg .clef.selected { color: var(--select); }
 #svg .sym.playing { color: var(--play); }
-#svg .ghostink { fill: none; stroke: #b9c6dd; stroke-width: 0.1; stroke-linecap: round; stroke-linejoin: round; }
+#svg .ghostink { fill: none; stroke: var(--ghost); stroke-width: 0.1; stroke-linecap: round; stroke-linejoin: round; }
 #svg .inkline { fill: none; stroke: var(--pending); stroke-width: 0.13; stroke-linecap: round; stroke-linejoin: round; }
 #svg .inkline.bad { stroke: var(--bad); transition: opacity .6s; }
 #svg .inkline.erase { stroke: #e7a1a1; stroke-width: 0.6; opacity: .6; }
@@ -77,7 +95,7 @@ button { font: inherit; cursor: pointer; }
 @keyframes flash { from { color: var(--select); } to { color: var(--ink); } }
 
 .addrow { padding: 8px 16px 160px; text-align: left; position: sticky; left: 0; width: min(100%, 100vw); }
-.addrow button { border: 1px dashed #b5ad98; background: transparent; color: #7a705a; border-radius: 8px; padding: 10px 18px; }
+.addrow button { border: 1px dashed var(--muted-line); background: transparent; color: var(--muted); border-radius: 8px; padding: 10px 18px; }
 
 .toast {
   position: fixed; left: 50%; top: 68px; transform: translateX(-50%) translateY(-12px);

@@ -18,7 +18,7 @@ const store = {
 };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto' }, store.get('nd.settings', {}));
 let doc = store.get('nd.doc', null) || newDoc();
 let templates = store.get('nd.templates', []);
 let pd = createPDollar(templates);
@@ -682,6 +682,47 @@ window.addEventListener('popstate', () => {
   toast('Geri alınacak bir şey yok — çıkmak için tekrar geri');
 });
 document.addEventListener('click', armBackTrap, true);
+
+
+// ---------- gece / gündüz ----------
+const darkMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
+function effectiveDark() { return settings.theme === 'dark' || (settings.theme === 'auto' && !!(darkMQ && darkMQ.matches)); }
+function applyTheme() {
+  if (settings.theme === 'auto') document.documentElement.removeAttribute('data-theme');
+  else document.documentElement.setAttribute('data-theme', settings.theme);
+  const dark = effectiveDark();
+  $('themeBtn').textContent = dark ? '☀' : '☾';
+  $('themeBtn').title = dark ? 'Gündüz moduna geç' : 'Gece moduna geç';
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0f131c' : '#2b3a55');
+  $('theme').value = settings.theme;
+}
+$('themeBtn').onclick = () => {
+  settings.theme = effectiveDark() ? 'light' : 'dark';
+  saveSettings(); applyTheme();
+  toast(settings.theme === 'dark' ? 'Gece modu' : 'Gündüz modu');
+};
+$('theme').onchange = () => { settings.theme = $('theme').value; saveSettings(); applyTheme(); };
+if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', applyTheme);
+applyTheme();
+
+// ---------- tam ekran ----------
+const fsEl = document.documentElement;
+const fsSupported = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
+function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
+function updateFullBtn() {
+  $('fullBtn').textContent = inFullscreen() ? '🗗' : '⛶';
+  $('fullBtn').title = inFullscreen() ? 'Tam ekrandan çık' : 'Tam ekran';
+}
+if (!fsSupported) $('fullBtn').hidden = true;
+$('fullBtn').onclick = async () => {
+  try {
+    if (inFullscreen()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
+    else await (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' });
+  } catch { toast('Tam ekran açılamadı', true); }
+};
+document.addEventListener('fullscreenchange', () => { updateFullBtn(); render(); });
+document.addEventListener('webkitfullscreenchange', () => { updateFullBtn(); render(); });
+updateFullBtn();
 
 // ---------- başlat ----------
 window.addEventListener('resize', () => render());
