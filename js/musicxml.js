@@ -182,6 +182,14 @@ export function toMusicXML(doc) {
       }
       const first = ev.syms[0];
       const tup = first.tuplet ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '';
+      // çarpmalar asıl notadan önce (süresiz)
+      for (const g of ev.graces || []) {
+        const gh = (first.graces || []).find(x => diatonic(clef, x.p) === g.d);
+        const galt = alterOf(g.acc, system);
+        xml += `      <note><grace slash="yes"/><pitch><step>${STEP[letterOf(g.d)]}</step>${galt ? `<alter>${galt}</alter>` : ''}<octave>${octaveOf(g.d)}</octave></pitch>` +
+          `<voice>1</voice><type>eighth</type>${gh && gh.acc ? accidentalXml(gh.acc, system) : ''}</note>\n`;
+      }
+      const ORN_XML = { trill: '<trill-mark/>', mordent: '<inverted-mordent/>', mordentLower: '<mordent/>', turn: '<turn/>' };
       ev.pitches.forEach((p, k) => {
         const sym = ev.syms.find(s => s.id === p.symId) || first;
         const tieEl = (p.tieCont ? '<tie type="stop"/>' : '') + (p.tieStart ? '<tie type="start"/>' : '');
@@ -190,6 +198,7 @@ export function toMusicXML(doc) {
           for (const n of slurStop.get(first.id) || []) nota += `<slur type="stop" number="${n}"/>`;
           for (const n of slurStart.get(first.id) || []) nota += `<slur type="start" number="${n}" placement="above"/>`;
           if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
+          if (first.orn && ORN_XML[first.orn]) nota += `<ornaments>${ORN_XML[first.orn]}</ornaments>`;
         }
         const notations = nota ? `<notations>${nota}</notations>` : '';
         const lyric = k === 0 ? lyricXml(first) : '';

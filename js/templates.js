@@ -15,6 +15,8 @@ function poly(points, step = 0.08) {
 }
 
 export const DIGIT_CLASSES = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9'];
+export const ORN_CLASSES = ['trill', 'mordent', 'mordentLower', 'turn'];
+export const ORN_LABELS = { trill: 'Tril', mordent: 'Mordan', mordentLower: 'Ters mordan', turn: 'Grupetto' };
 
 // Öğret listesindeki adlar (AEU'da düz ♭ = küçük mücenneb, düz ♯ = bakiye)
 export const SYMBOL_LABELS = {
@@ -30,6 +32,7 @@ export const SYMBOL_LABELS = {
   qrest: 'Dörtlük sus',
   erest: 'Sekizlik sus',
   srest: 'Onaltılık sus',
+  trill: 'Tril (tr)', mordent: 'Mordan', mordentLower: 'Ters mordan (çizgili)', turn: 'Grupetto (∽)',
   n1: 'Rakam 1', n2: 'Rakam 2', n3: 'Rakam 3', n4: 'Rakam 4', n5: 'Rakam 5',
   n6: 'Rakam 6', n7: 'Rakam 7', n8: 'Rakam 8', n9: 'Rakam 9',
 };
@@ -130,6 +133,17 @@ export const DEFAULT_TEMPLATES = [
   ['d5', [poly([[0, -1.5], [0, 1.4]]), poly([[-0.4, -0.7], [0.4, -0.8]]), poly([[-0.4, 0.0], [0.4, -0.1]]), poly([[-0.4, 0.7], [0.4, 0.6]])]],
   ['d8', [poly([[0.3, -1.6], [0.3, 1.6]]), poly([[0.9, -1.7], [0.9, 1.5]]),
     poly([[-0.15, -0.65], [1.35, -0.95]]), poly([[-0.15, 0.1], [1.35, -0.2]]), poly([[-0.15, 0.85], [1.35, 0.55]])]],
+
+  // ---- süslemeler (notanın üstüne yazılır) ----
+  ['trill', [poly([[0.25, -0.2], [0.25, 0.75], [0.45, 0.85]]), poly([[0, 0.15], [0.55, 0.1]]), poly([[0.75, 0.3], [0.75, 0.85]]), poly([[0.75, 0.55], [0.95, 0.3], [1.2, 0.32]])]],
+  ['trill', [poly([[0.25, -0.2], [0.22, 0.8], [0.5, 0.8]]), poly([[0.0, 0.2], [0.5, 0.15]]), poly([[0.7, 0.85], [0.72, 0.35], [0.95, 0.28], [1.15, 0.4]])]],
+  ['trill', [poly([[0.25, -0.2], [0.22, 0.8], [0.5, 0.8], [0.72, 0.35], [0.75, 0.85], [0.75, 0.5], [0.95, 0.3], [1.2, 0.35]]), poly([[0.0, 0.2], [0.5, 0.15]])]],
+  ['mordent', [poly([[0, 0.5], [0.3, 0.1], [0.55, 0.55], [0.85, 0.1], [1.1, 0.55], [1.4, 0.15]])]],
+  ['mordent', [poly([[0, 0.45], [0.35, 0.05], [0.7, 0.5], [1.05, 0.05], [1.4, 0.45]])]],
+  ['mordentLower', [poly([[0, 0.5], [0.3, 0.1], [0.55, 0.55], [0.85, 0.1], [1.1, 0.55], [1.4, 0.15]]), poly([[0.7, -0.35], [0.7, 0.95]])]],
+  ['mordentLower', [poly([[0, 0.45], [0.35, 0.05], [0.7, 0.5], [1.05, 0.05], [1.4, 0.45]]), poly([[0.7, -0.35], [0.7, 0.9]])]],
+  ['turn', [poly([[0.15, 0.55], [0.0, 0.35], [0.15, 0.1], [0.4, 0.15], [0.6, 0.35], [0.8, 0.55], [1.05, 0.5], [1.15, 0.25], [1.0, 0.05]])]],
+  ['turn', [poly([[0.0, 0.5], [0.1, 0.15], [0.35, 0.05], [0.6, 0.3], [0.85, 0.55], [1.1, 0.45], [1.2, 0.1]])]],
 
   // ---- rakamlar (ölçü için); yükseklik ≈ 2 aralık ----
   ['n1', [poly([[0.2, 0.3], [0.55, 0], [0.55, 2]])]],

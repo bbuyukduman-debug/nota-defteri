@@ -4,7 +4,8 @@ import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName,
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf } from './recognizer.js';
-import { SYMBOL_LABELS } from './templates.js';
+import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
+import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
 import * as Lib from './library.js';
@@ -199,7 +200,7 @@ function normalizeLayout() {
     }
     const music = syms.filter(s => s.type !== 'keysig' && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart));
     if (!music.length) return;
-    const left = s => s.type === 'note' ? s.x - 0.62 - (s.heads.some(h => h.acc) ? 1.5 : 0.2) : s.type === 'slur' ? Infinity : s.x - 0.6;
+    const left = s => s.type === 'note' ? s.x - 0.62 - (s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0) : s.type === 'slur' ? Infinity : s.x - 0.6;
     const need = z.musicStart + 0.4 - Math.min(...music.map(left));
     if (need > 0.01) {
       for (const s of music) {
@@ -609,6 +610,13 @@ function applyOp(op, staff, strokes) {
       if (s) { const { hasStem, ...rest } = op.changes; Object.assign(s, rest); s.ink = (s.ink || []).concat(roundInk(strokes)); }
       return s ? [s.id] : [];
     }
+    case 'addGrace': {
+      const s = find(op.id);
+      if (!s || s.type !== 'note') return [];
+      s.graces = (s.graces || []).concat(op.graces.map(g => ({ ...g })));
+      s.ink = (s.ink || []).concat(roundInk(strokes));
+      return [s.id];
+    }
     case 'addHeads': {
       // akora ses ekle (aynı perde zaten varsa atla); bekleyen arızayı yeni seslere uygula
       const s = find(op.id);
@@ -768,6 +776,10 @@ function openEditor() {
   const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta'].includes(s.type);
   $('edTie').style.display = isNote ? '' : 'none';
   $('edLyric').style.display = isNote ? '' : 'none';
+  $('edOrn').style.display = isNote ? '' : 'none';
+  if (isNote) buildOrnButtons(s);
+  $('edToGrace').style.display = isNote && !s.graces ? '' : 'none';
+  $('edDelGrace').style.display = isNote && s.graces && s.graces.length ? '' : 'none';
   $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
   $('edTie').classList.toggle('on', !!s.tie);
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
@@ -866,6 +878,35 @@ $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
 });
+// ---------- süsleme ve çarpma (düzenleyici) ----------
+function buildOrnButtons(s) {
+  const row = $('edOrn');
+  row.innerHTML = '';
+  for (const o of ORN_CLASSES) {
+    const b = document.createElement('button');
+    b.title = ORN_LABELS[o];
+    const w = ORN_W[o];
+    b.innerHTML = `<svg viewBox="-0.2 -1.8 ${w + 0.4} 2.2" width="${Math.round((w + 0.4) * 11)}" height="26"><path transform="scale(0.004 -0.004)" d="${ORN_GLYPHS[o]}" fill="currentColor"/></svg>`;
+    b.classList.toggle('on', s.orn === o);
+    b.onclick = () => editSel(x => { if (x.orn === o) delete x.orn; else x.orn = o; });
+    row.appendChild(b);
+  }
+}
+// seçili notayı sağındaki notanın çarpması yap
+$('edToGrace').onclick = () => {
+  const s = selSym();
+  if (!s || s.type !== 'note') return;
+  const next = doc.symbols.filter(x => x.type === 'note' && x.staff === s.staff && x.x > s.x + 0.3).sort((a, b) => a.x - b.x)[0];
+  if (!next) { toast('Sağında nota yok', true); return; }
+  pushUndo();
+  next.graces = (next.graces || []).concat(s.heads.map(h => ({ p: h.p, acc: h.acc || null })));
+  doc.symbols = doc.symbols.filter(x => x !== s);
+  selected = next.id; selectedHeadP = next.heads[0].p;
+  changed(); openEditor();
+  toast('Çarpma yapıldı');
+};
+$('edDelGrace').onclick = () => editSel(s => { delete s.graces; });
+
 // ---------- güfte ----------
 let lyricStart = null;
 $('edLyric').onclick = () => { const s = selSym(); if (s && s.type === 'note') openLyrics(s.id); };

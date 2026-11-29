@@ -3,7 +3,7 @@
 // y = 0 üst çizgi, y = 4 alt çizgi. Porte konumu p = 8 - 2y (0 = alt çizgi, 8 = üst çizgi).
 
 import { PDollar } from './pdollar.js';
-import { DEFAULT_TEMPLATES, DIGIT_CLASSES } from './templates.js';
+import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS } from './templates.js';
 import { accsFor, accLabel } from './accidentals.js';
 
 export const HEAD_RX = 0.62;
@@ -349,6 +349,8 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
   const bracket = strokes.filter(isBracket);
   const digitStrokes = strokes.filter(s => !isBracket(s));
   const bb = bracket.length ? bbox(bracket.flat()) : null;
+  const orn = recognizeOrnament(strokes, gbox, ctx);
+  if (orn) return orn;
   let n = null;
   if (digitStrokes.length) {
     n = recognizeDigitParts(digitStrokes, ctx);
@@ -376,6 +378,22 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
     if (v) return { ops: [{ op: 'modify', id: v.id, changes: { endX: bb.maxX } }], label: `${v.n}. son` };
   }
   return null;
+}
+
+// ---------- süsleme işaretleri (tril, mordan, ters mordan, grupetto) ----------
+// Bir notanın üstüne (sap yukarıysa sap ucunun üstüne) yazılır.
+function recognizeOrnament(strokes, gbox, ctx) {
+  if (gbox.w > 3.4 || gbox.h > 2.2 || gbox.w < 0.6) return null;
+  let best = null, bd = Infinity;
+  for (const n of ctx.notes || []) {
+    const top = Math.min(...n.heads.map(h => h.y), n.stemDir === 'up' && n.tip ? n.tip.y : Infinity);
+    const dx = Math.abs(n.x - gbox.cx);
+    if (dx < 1.6 && gbox.maxY < top - 0.15 && gbox.minY > top - 6.5 && dx < bd) { bd = dx; best = n; }
+  }
+  if (!best) return null;
+  const res = ctx.pd.recognize(strokes, [...ORN_CLASSES, ...DIGIT_CLASSES.slice(0, 3), 'qrest', 'erest', ...accClasses(ctx)]);
+  if (!res || !ORN_CLASSES.includes(res.name) || res.score > PD_THRESHOLD * 0.95) return null;
+  return { ops: [{ op: 'modify', id: best.id, changes: { orn: res.name } }], label: ORN_LABELS[res.name] };
 }
 
 // ---------- bağ ve legato yayı ----------
@@ -647,6 +665,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     return {
       type: 'note',
       x,
+      // çarpma adayı: küçük baş(lar) ve kısa sap
+      _small: !!g.stem && g.stem.prim.box.h < 2.7 && g.heads.every(h => Math.max(h.box.w, h.box.h) < 0.85),
       heads: g.heads.map(h => {
         const a = accs.find(a => a.head === h);
         return a ? { p: posFromY(h.box.cy), acc: a.acc, accInk: inkOf(a.ink) } : { p: posFromY(h.box.cy), acc: null };
@@ -661,8 +681,21 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   const beamOps = beams.map(hit => notes.filter(n => hit.includes(n._stem)));
   notes.forEach(n => delete n._stem);
 
-  // akor: mevcut bir notanın hizasına (üstüne/altına) sonradan yazılan baş o notaya eklenir
+  // çarpma: küçük notayı sağındaki (aynı gruptaki ya da mevcut) asıl notaya bağla
   const ops = [];
+  for (const n of notes.filter(n => n._small)) {
+    const cand = [...notes.filter(m => !m._small && m !== n), ...(ctx.notes || [])]
+      .filter(m => m.x > n.x + 0.3 && m.x - n.x < 3.8).sort((a, b) => a.x - b.x)[0];
+    if (!cand) continue;
+    const gr = n.heads.map(h => ({ p: h.p, acc: h.acc || null }));
+    if (cand.type === 'note') cand.graces = (cand.graces || []).concat(gr); // aynı grupta yeni nota
+    else ops.push({ op: 'addGrace', id: cand.id, graces: gr });
+    n._grace = true;
+  }
+  for (let i = notes.length - 1; i >= 0; i--) if (notes[i]._grace) notes.splice(i, 1);
+  notes.forEach(n => delete n._small);
+
+  // akor: mevcut bir notanın hizasına (üstüne/altına) sonradan yazılan baş o notaya eklenir
   const merged = [];
   for (const n of notes) {
     // aynı hizada; ya da ikili aralıkta (komşu perde) yana kaydırılarak yazılmış
@@ -676,7 +709,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   const rest = notes.filter(n => !merged.includes(n));
   if (rest.length) ops.unshift({ op: 'addNotes', notes: rest, beams: beamOps.map(b => b.filter(n => rest.includes(n))).filter(b => b.length >= 2) });
   if (!ops.length) return { ops: [], label: 'Bu ses akorda zaten var' };
-  const label = !rest.length ? 'Akora eklendi' : rest.length === 1 && !merged.length ? describeNote(rest[0]) : `${rest.length} nota`;
+  const label = ops.some(o => o.op === 'addGrace') && !rest.length && !merged.length ? 'Çarpma' :
+    !rest.length ? 'Akora eklendi' : rest.length === 1 && !merged.length ? describeNote(rest[0]) + (rest[0].graces ? ' + çarpma' : '') : `${rest.length} nota`;
   return { ops, label };
 }
 
@@ -725,6 +759,12 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
       const labels = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı' };
       return { ops: [{ op: 'addSymbol', symbol: { type: 'bar', x, kind } }], label: labels[kind] };
     }
+  }
+
+  // süsleme işareti (notanın üstünde)
+  {
+    const orn = recognizeOrnament(strokes, gbox, ctx);
+    if (orn) return orn;
   }
 
   // bağ / legato yayı

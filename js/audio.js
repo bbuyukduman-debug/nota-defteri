@@ -76,10 +76,29 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
       if (ev.time < fromTime - 1e-6) continue;
       const start = t0 + (offset + ev.time - fromTime) * spb;
       if (ev.kind === 'note') {
-        for (const p of ev.pitches) {
-          if (p.tieCont) continue; // bağlı devam: yeniden basılmaz
-          voice(p.midi, start, Math.max(0.08, (p.soundBeats ?? p.beats) * spb * 0.95));
+        // çarpma: vuruşun üstünde, asıl notadan kısa bir süre çalar
+        let lead = 0;
+        if (ev.graces) {
+          const gd = Math.min(0.09, ev.beats * spb / (ev.graces.length + 2));
+          ev.graces.forEach((g, i) => voice(g.midi, start + i * gd, gd * 1.1, 0.6));
+          lead = ev.graces.length * gd;
         }
+        ev.pitches.forEach((p, pi) => {
+          if (p.tieCont) return; // bağlı devam: yeniden basılmaz
+          const dur = Math.max(0.08, (p.soundBeats ?? p.beats) * spb * 0.95 - lead);
+          const st = start + lead;
+          // süsleme yalnız akorun en üst sesinde
+          const top = pi === ev.pitches.length - 1;
+          if (!p.orn || !top) { voice(p.midi, st, dur); return; }
+          const q = Math.min(0.075, dur / 4);
+          const seq = [];
+          if (p.orn === 'trill') { for (let t = 0, k = 0; t < dur - q * 0.5; t += q, k++) seq.push([k % 2 ? p.up : p.midi, q]); }
+          else if (p.orn === 'mordent') seq.push([p.midi, q], [p.up, q], [p.midi, dur - 2 * q]);
+          else if (p.orn === 'mordentLower') seq.push([p.midi, q], [p.down, q], [p.midi, dur - 2 * q]);
+          else if (p.orn === 'turn') { const t4 = Math.min(dur, spb) / 4; seq.push([p.up, t4], [p.midi, t4], [p.down, t4], [p.midi, dur - 3 * t4]); }
+          let t = st;
+          for (const [m, d] of seq) { if (d > 0.02) voice(m, t, d * 1.02, 0.75); t += d; }
+        });
       }
       if (ev.kind !== 'bar') timeline.push({ start, end: start + ev.beats * spb, ids: ev.syms.map(s => s.id) });
     }

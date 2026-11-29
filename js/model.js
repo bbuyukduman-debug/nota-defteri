@@ -121,15 +121,30 @@ export function buildEvents(doc) {
       chord.push(syms[j]); j++;
     }
     const ev = { kind: s.type, time, beats: beatsOf(s), syms: chord, staff: s.staff, pitches: [] };
+    // perde: yazılı arıza > ölçü içi arıza > donanım
+    const accFor = (d, written) => {
+      if (written) { measureAcc[d] = written; return written; }
+      if (measureAcc[d] !== undefined) return measureAcc[d];
+      return keyMap[letterOf(d)] || null;
+    };
+    const midiFor = (d, acc) => pitchMidi(letterOf(d), octaveOf(d), acc, system);
     if (s.type === 'note') {
+      // çarpmalar (süs notaları) asıl notadan önce
+      if (s.graces && s.graces.length) {
+        ev.graces = s.graces.map(g => { const d = diatonic(clef, g.p); const acc = accFor(d, g.acc); return { d, acc, midi: midiFor(d, acc) }; });
+      }
       for (const n of chord) {
         for (const h of n.heads) {
           const d = diatonic(clef, h.p);
-          let acc;
-          if (h.acc) { acc = h.acc; measureAcc[d] = acc; }
-          else if (measureAcc[d] !== undefined) acc = measureAcc[d];
-          else acc = keyMap[letterOf(d)] || null;
-          ev.pitches.push({ d, acc, midi: pitchMidi(letterOf(d), octaveOf(d), acc, system), symId: n.id, beats: beatsOf(n) });
+          const acc = accFor(d, h.acc);
+          const pe = { d, acc, midi: midiFor(d, acc), symId: n.id, beats: beatsOf(n) };
+          if (n.orn) {
+            // süsleme komşu sesleri: dizideki (donanım/ölçü arızalı) üst ve alt perde
+            pe.orn = n.orn;
+            pe.up = midiFor(d + 1, accFor(d + 1, null));
+            pe.down = midiFor(d - 1, accFor(d - 1, null));
+          }
+          ev.pitches.push(pe);
         }
       }
     }

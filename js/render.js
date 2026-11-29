@@ -2,6 +2,10 @@
 
 import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
+import { ORN_GLYPHS, ORN_W } from './glyphs.js';
+
+const GRACE_K = 0.62;   // çarpma notası boyu
+const GRACE_STEP = 1.35; // çarpmalar arası
 
 export const SYS_H = 13;      // bir porte satırının yüksekliği
 export const STAFF_TOP = 4.5; // satır içinde üst çizginin konumu
@@ -144,8 +148,9 @@ export function layoutStaff(doc, staffIndex) {
     if (s.type === 'note') {
       const g = geoms.get(s.id);
       const xs = g.heads.map(h => h.x);
-      let minX = Math.min(...xs) - HEAD_RX - (g.heads.some(h => h.acc) ? 1.6 : 0), maxX = Math.max(...xs) + HEAD_RX + (s.dots ? 1 : 0);
+      let minX = Math.min(...xs) - HEAD_RX - (g.heads.some(h => h.acc) ? 1.6 : 0) - (s.graces ? s.graces.length * GRACE_STEP + 0.4 : 0), maxX = Math.max(...xs) + HEAD_RX + (s.dots ? 1 : 0);
       let minY = g.top - 0.5, maxY = g.bot + 0.5;
+      if (s.orn) minY = Math.min(minY, ornY(g) - 1.6);
       if (g.hasStem) { minY = Math.min(minY, g.tip); maxY = Math.max(maxY, g.tip); if (!g.beamed && BEAM_COUNT[s.dur]) maxX = Math.max(maxX, g.stemX + 1.2); }
       box = { minX, maxX, minY, maxY };
     } else if (s.type === 'rest') {
@@ -184,6 +189,12 @@ export function layoutStaff(doc, staffIndex) {
     if (geoms.get(s.id)) geoms.get(s.id).box = box;
   }
   return { geoms, beams };
+}
+
+/** Süsleme işaretinin taban çizgisi (portenin ve notanın üstünde) */
+function ornY(g) {
+  const top = g.hasStem && g.dir === 'up' ? g.tip : g.top;
+  return Math.min(-0.8, top - 0.9);
 }
 
 /** Legato yayı: sapların ters yanından, iki notanın başları arasında */
@@ -349,6 +360,27 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         if (geo.hasStem) {
           body += `<line x1="${f(geo.stemX)}" y1="${f(geo.stemBase)}" x2="${f(geo.stemX)}" y2="${f(geo.tip)}" stroke="currentColor" stroke-width="0.12"/>`;
           if (!geo.beamed && BEAM_COUNT[s.dur]) body += flagSvg(geo.stemX, geo.tip, geo.dir, BEAM_COUNT[s.dur]);
+        }
+        // çarpmalar: asıl notanın (ve arızasının) solunda, küçük, sapı eğik çizgili
+        if (s.graces && s.graces.length) {
+          let base = geo.accPos.length ? Math.min(...geo.accPos.map(a => a.x)) - 0.25 : s.x - HEAD_RX - 0.35;
+          const n = s.graces.length;
+          s.graces.forEach((gr, i) => {
+            const gx = base - 0.55 - (n - 1 - i) * GRACE_STEP;
+            const gy = yFromPos(gr.p);
+            if (gr.p <= -2) for (let q = -2; q >= gr.p; q -= 2) body += `<line class="ledger" x1="${f(gx - 0.6)}" y1="${f(yFromPos(q))}" x2="${f(gx + 0.6)}" y2="${f(yFromPos(q))}"/>`;
+            if (gr.p >= 10) for (let q = 10; q <= gr.p; q += 2) body += `<line class="ledger" x1="${f(gx - 0.6)}" y1="${f(yFromPos(q))}" x2="${f(gx + 0.6)}" y2="${f(yFromPos(q))}"/>`;
+            const k = GRACE_K, sx = HEAD_RX - 0.06;
+            body += `<g transform="translate(${f(gx)} ${f(gy)}) scale(${k})">${noteheadSvg(0, 0, '8')}` +
+              `<line x1="${f(sx)}" y1="0" x2="${f(sx)}" y2="-3.3" stroke="currentColor" stroke-width="0.16"/>${flagSvg(sx, -3.3, 'up', 1)}` +
+              `<line x1="${f(sx - 0.75)}" y1="-1.3" x2="${f(sx + 0.85)}" y2="-2.5" stroke="currentColor" stroke-width="0.15"/></g>`;
+            if (gr.acc) { const aw = (ACCS[gr.acc] || { w: 1 }).w * k; body += `<g transform="translate(${f(gx - 0.5 - aw)} ${f(gy)}) scale(${k})">${glyphSvg(gr.acc, 0, 0)}</g>`; }
+          });
+        }
+        // süsleme işareti: notanın (sap yukarıysa sap ucunun) üstünde
+        if (s.orn && ORN_GLYPHS[s.orn]) {
+          const w = ORN_W[s.orn];
+          body += `<path transform="translate(${f(s.x - w / 2)} ${f(ornY(geo))}) scale(0.004 -0.004)" d="${ORN_GLYPHS[s.orn]}" fill="currentColor"/>`;
         }
         if (s.dots) {
           const dx = Math.max(...geo.heads.map(h => h.x)) + HEAD_RX + 0.45;
