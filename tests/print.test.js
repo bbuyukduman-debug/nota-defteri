@@ -38,7 +38,8 @@ check('el yazısı izi yazdırılmaz', p.symbols.some(s => s.ink), false);
 // iki yana yaslı: son satır dışındaki satırların son ölçü çizgisi sağ kenarda
 {
   const lastBars = p.staves.slice(0, -1).map((_, i) => Math.max(...p.symbols.filter(s => s.staff === i && s.type === 'bar').map(s => s.x)));
-  check('satırlar sağ kenara yaslı', lastBars.every(x => x > 100 && x < 102), true);
+  check('satırlar sağ kenara yaslı', lastBars.every(x => Math.abs(x - 101.4) < 0.05), true);
+  check('porte son ölçü çizgisinde biter', p.staves.every((_, i) => !p.staffEnds[i] || Math.abs(p.staffEnds[i] - Math.max(...p.symbols.filter(s => s.staff === i && s.type === 'bar').map(s => s.x))) < 0.1), true);
 }
 console.log(`\nYazdırma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

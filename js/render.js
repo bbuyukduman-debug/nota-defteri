@@ -156,6 +156,12 @@ export function layoutStaff(doc, staffIndex) {
       let minX = Math.min(...xs) - HEAD_RX - (g.heads.some(h => h.acc) ? 1.6 : 0) - (s.graces ? s.graces.length * GRACE_STEP + 0.4 : 0), maxX = Math.max(...xs) + HEAD_RX + (s.dots ? 1 : 0);
       let minY = g.top - 0.5, maxY = g.bot + 0.5;
       if (s.orn) minY = Math.min(minY, ornY(g) - 1.6);
+      // arıza glifleri baştan yukarı taşar (bemol ailesi ~1,9 aralık, diğerleri ~1,4)
+      for (const a of g.accPos || []) {
+        const flatFam = ['flat', 'b1', 'b4', 'b8'].includes(a.acc);
+        minY = Math.min(minY, a.y - (flatFam ? 1.95 : 1.45));
+        maxY = Math.max(maxY, a.y + (flatFam ? 0.8 : 1.4));
+      }
       if (g.hasStem) { minY = Math.min(minY, g.tip); maxY = Math.max(maxY, g.tip); if (!g.beamed && BEAM_COUNT[s.dur]) maxX = Math.max(maxX, g.stemX + 1.2); }
       box = { minX, maxX, minY, maxY };
     } else if (s.type === 'rest') {
@@ -316,7 +322,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
     if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(z.musicStart + 0.1)}" height="${SYS_H}"/>`;
     for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(z.musicStart + 0.1)}" y2="${l}"/>`;
-    h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
+    if (!doc.print) h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
     h += `<g class="clef" data-staff="${si}">${clefSvg(staff.clef, 0.9)}</g>`;
     if (!doc.print) for (const x of si === 0 ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {
       h += `<line class="headerline" x1="${f(x)}" y1="-1.5" x2="${f(x)}" y2="5.5"/>`;
@@ -419,7 +425,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         const a = geo.arc;
         body += arcPath(a.x1, a.y1, a.x2, a.y2, a.cx, a.cy, a.s);
       } else if (geo.type === 'volta') {
-        body += `<path d="M${f(s.x)} -1.2 L${f(s.x)} -2.5 L${f(geo.end)} -2.5" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
+        body += `<path d="M${f(s.x)} -1.2 L${f(s.x)} -2.5 L${f(geo.end)} -2.5 L${f(geo.end)} -1.2" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
           `<text class="voltanum" x="${f(s.x + 0.3)}" y="-1.45">${s.n}.</text>`;
       }
       g += `<g class="${cls}" data-id="${id}">${body}</g>`;

@@ -8,15 +8,15 @@ import { GLYPHS } from './glyphs.js';
 
 // w: glif genişliği (porte aralığı), cents: AEU sent sapması, west: Batı sent sapması
 export const ACCS = {
-  b8:      { glyph: 'b8',      w: 1.15, cents: -180.45, west: -180.45, smufl: 'accidentalBuyukMucennebFlat',  name: 'Büyük mücenneb bemolü', short: 'b.mücenneb♭', koma: -8 },
-  flat:    { glyph: 'flat',    w: 0.90, cents: -113.69, west: -100,    smufl: 'accidentalKucukMucennebFlat',  name: 'Küçük mücenneb bemolü', short: 'k.mücenneb♭', koma: -5, westName: 'Bemol' },
-  b4:      { glyph: 'b4',      w: 1.15, cents: -90.22,  west: -90.22,  smufl: 'accidentalBakiyeFlat',         name: 'Bakiye bemolü',         short: 'bakiye♭',     koma: -4 },
-  b1:      { glyph: 'b1',      w: 0.92, cents: -23.46,  west: -23.46,  smufl: 'accidentalKomaFlat',           name: 'Koma bemolü',           short: 'koma♭',       koma: -1 },
-  natural: { glyph: 'natural', w: 0.67, cents: 0,       west: 0,       smufl: 'accidentalNatural',            name: 'Natürel',               short: '♮',           koma: 0, westName: 'Natürel' },
-  d1:      { glyph: 'd1',      w: 0.92, cents: 23.46,   west: 23.46,   smufl: 'accidentalKomaSharp',          name: 'Koma diyezi',           short: 'koma♯',       koma: 1 },
-  sharp:   { glyph: 'sharp',   w: 1.00, cents: 90.22,   west: 100,     smufl: 'accidentalBakiyeSharp',        name: 'Bakiye diyezi',         short: 'bakiye♯',     koma: 4, westName: 'Diyez' },
-  d5:      { glyph: 'd5',      w: 1.36, cents: 113.69,  west: 113.69,  smufl: 'accidentalKucukMucennebSharp', name: 'Küçük mücenneb diyezi', short: 'k.mücenneb♯', koma: 5 },
-  d8:      { glyph: 'd8',      w: 1.37, cents: 180.45,  west: 180.45,  smufl: 'accidentalBuyukMucennebSharp', name: 'Büyük mücenneb diyezi', short: 'b.mücenneb♯', koma: 8 },
+  b8:      { glyph: 'b8',      w: 1.11, cents: -180.45, west: -180.45, smufl: 'accidentalBuyukMucennebFlat',  name: 'Büyük mücenneb bemolü', short: 'b.mücenneb♭', koma: -8 },
+  flat:    { glyph: 'flat',    w: 0.81, cents: -113.69, west: -100,    smufl: 'accidentalKucukMucennebFlat',  name: 'Küçük mücenneb bemolü', short: 'k.mücenneb♭', koma: -5, westName: 'Bemol' },
+  b4:      { glyph: 'b4',      w: 1.11, cents: -90.22,  west: -90.22,  smufl: 'accidentalBakiyeFlat',         name: 'Bakiye bemolü',         short: 'bakiye♭',     koma: -4 },
+  b1:      { glyph: 'b1',      w: 0.77, cents: -23.46,  west: -23.46,  smufl: 'accidentalKomaFlat',           name: 'Koma bemolü',           short: 'koma♭',       koma: -1 },
+  natural: { glyph: 'natural', w: 0.68, cents: 0,       west: 0,       smufl: 'accidentalNatural',            name: 'Natürel',               short: '♮',           koma: 0, westName: 'Natürel' },
+  d1:      { glyph: 'd1',      w: 0.72, cents: 23.46,   west: 23.46,   smufl: 'accidentalKomaSharp',          name: 'Koma diyezi',           short: 'koma♯',       koma: 1 },
+  sharp:   { glyph: 'sharp',   w: 0.98, cents: 90.22,   west: 100,     smufl: 'accidentalBakiyeSharp',        name: 'Bakiye diyezi',         short: 'bakiye♯',     koma: 4, westName: 'Diyez' },
+  d5:      { glyph: 'd5',      w: 1.39, cents: 113.69,  west: 113.69,  smufl: 'accidentalKucukMucennebSharp', name: 'Küçük mücenneb diyezi', short: 'k.mücenneb♯', koma: 5 },
+  d8:      { glyph: 'd8',      w: 1.39, cents: 180.45,  west: 180.45,  smufl: 'accidentalBuyukMucennebSharp', name: 'Büyük mücenneb diyezi', short: 'b.mücenneb♯', koma: 8 },
 };
 
 export const WEST_ACCS = ['flat', 'natural', 'sharp'];

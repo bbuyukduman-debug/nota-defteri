@@ -150,10 +150,14 @@ export function buildPrintDoc(doc) {
       if (k === 0 && sg.ownKey && sg.key.length) out.symbols.push({ id: id(), type: 'keysig', staff: li, x: CLEF_END + 0.4, accs: sg.key.map(a => ({ ...a })) });
       if (li === 0 && headerTs) out.symbols.push({ ...headerTs, id: id(), staff: 0, x: 1 });
       out.measureNos[li] = lm.length ? lm[0].no : null;
-      const start = zonesFor(out, li).musicStart + 0.4;
+      const start = zonesFor(out, li).musicStart + 1.4; // anahtar/donanım/ölçüden sonra nefes payı
       const natural = lm.reduce((a, m) => a + m.width, 0);
       const docLast = gi === segments.length - 1 && k === lines.length - 1;
-      let r = (W - 0.6 - start) / Math.max(1, natural);
+      // satırın son öğesi ölçü çizgisiyse, çizgi tam sağ kenara gelsin (sonrasındaki boşluk sayılmaz)
+      const lastM = lm[lm.length - 1];
+      const lastBarIt = lastM ? [...lastM.items].reverse().find(it => it.sym.type === 'bar') : null;
+      const tail = lastBarIt ? lastM.width - lastBarIt.x : 0;
+      let r = (W - 0.6 - start) / Math.max(1, natural - tail);
       if (docLast) r = Math.min(1, r);
       r = Math.max(0.6, Math.min(r, 2.2));
       let cursor = start;
@@ -171,11 +175,9 @@ export function buildPrintDoc(doc) {
         }
         cursor += m.width * r;
       }
-      // eserin son satırı doğal genişlikteyse porte son ölçü çizgisinde biter
-      if (docLast && r < 1.0001) {
-        const lastBar = out.symbols.filter(s => s.staff === li && s.type === 'bar').sort((a, b) => b.x - a.x)[0];
-        if (lastBar && lastBar.x < W - 1.5) out.staffEnds[li] = lastBar.x;
-      }
+      // porte her satırda son ölçü çizgisinde biter (taşma olmaz)
+      const lastBar = out.symbols.filter(s => s.staff === li && s.type === 'bar').sort((a, b) => b.x - a.x)[0];
+      if (lastBar && lastBarIt) out.staffEnds[li] = lastBar.x + (lastBar.kind === 'final' || lastBar.kind === 'repEnd' ? 0.05 : 0);
     });
   });
   for (const s of out.symbols) if (s.type === 'slur') { s.from = idMap.get(s.from); s.to = idMap.get(s.to); }
