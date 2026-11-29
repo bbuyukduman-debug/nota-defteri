@@ -661,8 +661,23 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   const beamOps = beams.map(hit => notes.filter(n => hit.includes(n._stem)));
   notes.forEach(n => delete n._stem);
 
-  const label = notes.length === 1 ? describeNote(notes[0]) : `${notes.length} nota`;
-  return { ops: [{ op: 'addNotes', notes, beams: beamOps }], label };
+  // akor: mevcut bir notanın hizasına (üstüne/altına) sonradan yazılan baş o notaya eklenir
+  const ops = [];
+  const merged = [];
+  for (const n of notes) {
+    // aynı hizada; ya da ikili aralıkta (komşu perde) yana kaydırılarak yazılmış
+    const host = (ctx.notes || []).find(e => Math.abs(e.x - n.x) < 0.9 ||
+      (Math.abs(e.x - n.x) < 1.6 && n.heads.some(h => e.heads.some(k => Math.abs(k.p - h.p) === 1))));
+    if (!host) continue;
+    const fresh = n.heads.filter(h => !host.heads.some(k => k.p === h.p));
+    if (fresh.length) ops.push({ op: 'addHeads', id: host.id, heads: fresh });
+    merged.push(n);
+  }
+  const rest = notes.filter(n => !merged.includes(n));
+  if (rest.length) ops.unshift({ op: 'addNotes', notes: rest, beams: beamOps.map(b => b.filter(n => rest.includes(n))).filter(b => b.length >= 2) });
+  if (!ops.length) return { ops: [], label: 'Bu ses akorda zaten var' };
+  const label = !rest.length ? 'Akora eklendi' : rest.length === 1 && !merged.length ? describeNote(rest[0]) : `${rest.length} nota`;
+  return { ops, label };
 }
 
 const DUR_NAMES = { w: 'Birlik', h: 'İkilik', q: 'Dörtlük', '8': 'Sekizlik', '16': 'Onaltılık', '32': 'Otuzikilik' };

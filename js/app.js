@@ -608,6 +608,17 @@ function applyOp(op, staff, strokes) {
       if (s) { const { hasStem, ...rest } = op.changes; Object.assign(s, rest); s.ink = (s.ink || []).concat(roundInk(strokes)); }
       return s ? [s.id] : [];
     }
+    case 'addHeads': {
+      // akora ses ekle (aynı perde zaten varsa atla); bekleyen arızayı yeni seslere uygula
+      const s = find(op.id);
+      if (!s || s.type !== 'note') return [];
+      const fresh = op.heads.filter(h => !s.heads.some(k => k.p === h.p)).map(h => ({ ...h }));
+      applyPending([{ x: s.x, heads: fresh }], pendingAcc.filter(p => p.staff === staff));
+      pendingAcc = pendingAcc.filter(p => !fresh.some(h => h.acc === p.acc && Math.abs((8 - h.p) / 2 - p.y) < 1.2 && s.x > p.x - 0.3 && s.x - p.x < 3.5));
+      s.heads.push(...fresh);
+      s.ink = (s.ink || []).concat(roundInk(strokes));
+      return [s.id];
+    }
     case 'setAcc': {
       const s = find(op.id);
       if (s) { const h = s.heads.find(h => h.p === op.p) || s.heads[0]; h.acc = op.acc; h.accInk = inkOf(strokes); }
@@ -755,6 +766,7 @@ function openEditor() {
   const isNote = s.type === 'note', isRest = s.type === 'rest';
   const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta'].includes(s.type);
   $('edTie').style.display = isNote ? '' : 'none';
+  $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
   $('edTie').classList.toggle('on', !!s.tie);
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
   $('edBarKind').style.display = s.type === 'bar' ? '' : 'none';
@@ -851,6 +863,11 @@ $('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selected
 $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
+});
+$('edDelHead').onclick = () => editSel(s => {
+  if (!s.heads || s.heads.length < 2) return;
+  s.heads = s.heads.filter(h => h.p !== selectedHeadP);
+  selectedHeadP = s.heads[0].p;
 });
 $('edTie').onclick = () => editSel(s => { if (s.tie) delete s.tie; else s.tie = true; });
 $('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.forEach(x => { if (x.tuplet === t) delete x.tuplet; }); });

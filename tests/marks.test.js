@@ -62,6 +62,21 @@ for (let trial = 0; trial < 8; trial++) {
   check('2. son + parantez', sum(recognizeGroup([...T(small(DIG[2]()), 16.6, -2.6), poly([[16.3, -1.2], [16.3, -2.9], [21, -2.9]])], ctx)), 'volta:2');
 }
 
+// ---- akor: sonradan eklenen baş mevcut notaya eklenir ----
+{
+  const scr = (cx, cy) => Array.from({ length: 61 }, (_, i) => ({ x: cx - 0.55 + 1.1 * ((i % 10) < 5 ? (i % 5) / 5 : 1 - (i % 5) / 5) + j(0.04), y: cy - 0.4 + 0.8 * i / 60 + j(0.04) }));
+  const host = note('h', 10, 2);
+  const cctx = { notes: [host], symbols: [], pd, system: 'aeu', headerEnd: -10 };
+  const res = r => r.ops.map(o => o.op + (o.heads ? ':' + o.heads.map(h => h.p).join('+') : '') + (o.notes ? ':' + o.notes.map(n => n.heads.map(h => h.p).join('+')).join(' ') : '')).join(',');
+  for (let t = 0; t < 6; t++) {
+    check('akora üçlü ekle', res(recognizeGroup([scr(10, yFromPos(4))], cctx)), 'addHeads:4');
+    check('akora sapıyla ekle', res(recognizeGroup([scr(10.1, yFromPos(6)), poly([[10.7, yFromPos(6)], [10.7, yFromPos(6) - 3.4]])], cctx)), 'addHeads:6');
+    check('ikili aralık yana kaydırılmış', res(recognizeGroup([scr(11.2, yFromPos(3))], cctx)), 'addHeads:3');
+    check('uzaktaki nota ayrı kalır', res(recognizeGroup([scr(13, yFromPos(4))], cctx)), 'addNotes:4');
+    check('aynı ses tekrar eklenmez', res(recognizeGroup([scr(10, yFromPos(2))], cctx)), '');
+  }
+}
+
 // ---- model: bağ ve üçleme süreleri ----
 const d = newDoc();
 const n = (id, x, p, extra = {}) => ({ id, type: 'note', staff: 0, x, heads: [{ p, acc: null }], dur: 'q', dots: 0, ...extra });
