@@ -28,7 +28,7 @@ export function newDoc() {
 export function migrate(d) {
   if (!d || d.version >= 2) return d;
   d.version = 2;
-  d.system = d.system || 'west'; // eski belgeler Batı sistemiyle yazılmıştı
+  d.system = d.system || 'aeu'; // uygulama Türk mûsikîsi (AEU) odaklı; gerekirse araç çubuğundan Batı'ya geçilir
   const clef = (d.staves[0] || {}).clef || 'treble';
   const shift = clef === 'bass' ? -2 : 0;
   const n = d.symbols.length;

@@ -103,6 +103,7 @@ function render() {
   musicG.innerHTML = res.svg + extra;
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
+  if ($('systemBtn')) updateSystemBtn();
 }
 
 function staffOfY(y) { return Math.max(0, Math.min(doc.staves.length - 1, Math.floor(y / SYS_H))); }
@@ -306,7 +307,13 @@ function finalizeGroup() {
   if (mode === 'teach') { openTeach(strokes, g); return; }
 
   pendingAcc = pendingAcc.filter(p => Date.now() - p.t < 20000);
-  const res = recognizeGroup(strokes, contextFor(g.staff));
+  const ctx = contextFor(g.staff);
+  const res = recognizeGroup(strokes, ctx);
+  if (ctx.aeuHint && !res.ops.length) {
+    g.strokes.forEach(s => s.el.remove());
+    toast(`${accLabel(ctx.aeuHint, 'aeu')} algılandı, ama bu notanın yazım sistemi Batı. Üstteki "Batı" düğmesine dokunup AEU'ya geçin.`, true);
+    return;
+  }
   if (!res.ops.length) {
     if (res.label === null) {
       g.strokes.forEach(s => { s.el.classList.add('bad'); setTimeout(() => { s.el.style.opacity = 0; }, 300); setTimeout(() => s.el.remove(), 900); });
@@ -727,6 +734,19 @@ document.addEventListener('click', armBackTrap, true);
 // ---------- gece / gündüz ----------
 const darkMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 function effectiveDark() { return settings.theme === 'dark' || (settings.theme === 'auto' && !!(darkMQ && darkMQ.matches)); }
+// yazım sistemi düğmesi: AEU ↔ Batı
+function updateSystemBtn() {
+  const aeu = (doc.system || 'aeu') === 'aeu';
+  $('systemBtn').textContent = aeu ? 'AEU' : 'Batı';
+  $('systemBtn').title = aeu ? 'Yazım sistemi: Türk mûsikîsi (AEU). Batı müziğine geçmek için dokunun.' : 'Yazım sistemi: Batı müziği. AEU\'ya geçmek için dokunun.';
+}
+$('systemBtn').onclick = () => {
+  pushUndo();
+  doc.system = (doc.system || 'aeu') === 'aeu' ? 'west' : 'aeu';
+  accButtonsFor = null; changed();
+  toast(doc.system === 'aeu' ? 'Türk mûsikîsi (AEU): ♭ = küçük mücenneb, ♯ = bakiye' : 'Batı müziği: ♭ ♯ yarım ses');
+};
+
 function applyTheme() {
   if (settings.theme === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', settings.theme);

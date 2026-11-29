@@ -261,6 +261,8 @@ function classifyAccidental(strokeList, prims, ctx) {
   if (custom) return { name: res.name, score: res.score };
   const st = structuralAccidental(prims);
   if (st && allowed.includes(st)) return { name: st, score: Math.min(res ? res.score : PD_THRESHOLD, PD_THRESHOLD * 0.9), structural: true };
+  // Batı sisteminde AEU'ya özgü bir arıza çizildi: düz ♭/♯ sanmak yerine kullanıcıyı uyar
+  if (st && !allowed.includes(st)) { ctx.aeuHint = st; return null; }
   if (res && res.score < PD_THRESHOLD) return { name: res.name, score: res.score };
   return null;
 }
@@ -542,6 +544,7 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
   let pres = null;
   if (gbox.h >= 1.0) {
     const acc = classifyAccidental(strokes, prims, ctx);
+    if (!acc && ctx.aeuHint) return { ops: [], label: null }; // AEU arızası, sistem Batı → uygulama uyarır
     const rest = pd.recognize(strokes, REST_CLASSES);
     if (acc && (acc.structural || !rest || acc.score <= rest.score)) pres = { ...acc, kind: 'acc' };
     else if (rest && rest.score < PD_THRESHOLD) pres = { ...rest, kind: 'rest' };
