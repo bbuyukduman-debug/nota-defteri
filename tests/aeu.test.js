@@ -29,7 +29,7 @@ const HAND = {
   b4: () => [flatBody(1), line(-0.4, -1.0, 0.45, -1.15)],
   b8: () => [flatBody(1), line(-0.4, -1.45, 0.45, -1.55), line(-0.4, -0.85, 0.45, -0.95)],
   d1: () => [line(0.4, -1.4, 0.4, 1.4), line(0.05, -0.3, 0.75, -0.5), line(0.05, 0.5, 0.75, 0.3)],
-  d5: () => [line(0.7, -1.4, 0.7, 1.4), line(0, -0.25, 1.4, -0.6), line(0, 0.6, 1.4, 0.25)],
+  d5: () => [line(0.45, -1.5, 0.45, 1.5), line(0.05, -0.6, 0.85, -0.85), line(0.05, 0.1, 0.85, -0.15), line(0.05, 0.8, 0.85, 0.55)],
   sharp: () => [line(0.35, -1.4, 0.32, 1.5), line(0.95, -1.6, 0.92, 1.35), line(0, -0.3, 1.3, -0.62), line(0, 0.6, 1.3, 0.28)],
   d8: () => [line(0.35, -1.6, 0.33, 1.6), line(0.95, -1.7, 0.93, 1.5), line(-0.1, -0.7, 1.4, -1.0), line(-0.1, 0.1, 1.4, -0.2), line(-0.1, 0.85, 1.4, 0.55)],
   natural: () => [poly([[0, -1.6], [0, 0.6], [0.8, 0.35]]), poly([[0.8, 1.6], [0.8, -0.6], [0, -0.35]])],
@@ -92,6 +92,7 @@ for (let trial = 0; trial < 8; trial++) {
   const up = r => r.ops.map(o => o.op === 'upgradeAcc' ? `${o.target.kind}:${o.acc}` : o.op).join(',');
   check('♭ + çizgi = bakiye', up(recognizeGroup([line(7.65, y - 1.1, 8.5, y - 1.25)], ctx)), 'note:b4');
   check('bakiye + çizgi = büyük mücenneb', up(recognizeGroup([line(13.6, y - 1.6, 14.5, y - 1.7)], ctx)), 'pending:b8');
+  check('koma diyezi + üçüncü çizgi = küçük mücenneb', up(recognizeGroup([line(8.05, y + 0.9, 8.85, y + 0.7)], { ...ctx, accMarks: [{ target: { kind: 'note', id: 'n', p: 3 }, acc: 'd1', left: 8.0, y }] })), 'note:d5');
   check('♯ + üçüncü çizgi = büyük mücenneb', up(recognizeGroup([line(3.85, yFromPos(8) + 0.9, 5.15, yFromPos(8) + 0.6)], ctx)), 'keysig:d8');
   check('Batı sisteminde yükseltme yok', up(recognizeGroup([line(7.65, y - 1.1, 8.5, y - 1.25)], { ...ctx, system: 'west' })) !== 'note:b4', true);
 }

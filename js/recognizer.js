@@ -230,12 +230,12 @@ function markFlatBowls(prims, aeu) {
 // ---------- arıza sınıflandırma: yapı + şekil ----------
 // Yapısal kurallar (Bravura/SMuFL AEU gliflerine göre):
 //  halkalı: halka sapın solunda → koma bemolü (b1); sağında → sapı kesen yatay sayısı 0/1/2 → ♭ / bakiye (b4) / büyük mücenneb (b8)
-//  halkasız: 1 dikey + 2 kısa yatay → koma diyezi (d1); 1 dikey + 2 uzun yatay → küçük mücenneb diyezi (d5)
+//  halkasız: 1 dikey + 2 yatay → koma diyezi (d1); 1 dikey + 3 yatay → küçük mücenneb diyezi (d5)
 //            2 dikey + 2 yatay → ♯ (ya da natürel); 2 dikey + 3 yatay → büyük mücenneb diyezi (d8)
 function structuralAccidental(prims) {
   const bowl = prims.find(p => p.bowl);
   const stems = prims.filter(p => p.stem || p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 0.9));
-  const bars = prims.filter(p => !p.stem && !p.bowl && ['hline', 'diag', 'short', 'curve'].includes(p.kind) &&
+  const bars = prims.filter(p => !p.stem && !p.bowl && ['hline', 'diag', 'short', 'curve', 'restbar'].includes(p.kind) &&
     p.box.w >= 0.35 && p.box.h < Math.max(0.9, p.box.w * 1.2) && !stems.includes(p));
   if (bowl) {
     if (bowl.bowl === 'left') return 'b1';
@@ -243,11 +243,8 @@ function structuralAccidental(prims) {
     const crossing = stem ? bars.filter(b => b.box.minX < stem.box.cx + 0.15 && b.box.maxX > stem.box.cx - 0.15 && b.box.cy < bowl.box.minY + 0.2).length : 0;
     return crossing === 0 ? 'flat' : crossing === 1 ? 'b4' : 'b8';
   }
-  if (stems.length === 1 && bars.length === 2) {
-    const sh = stems[0].box.h || 1;
-    const bw = (bars[0].box.w + bars[1].box.w) / 2;
-    return bw / sh < 0.38 ? 'd1' : 'd5';
-  }
+  if (stems.length === 1 && bars.length === 2) return 'd1';
+  if (stems.length === 1 && bars.length === 3) return 'd5';
   if (stems.length === 2 && bars.length === 3) return 'd8';
   if (stems.length === 2 && bars.length === 2) {
     const [l, r] = stems.slice().sort((a, b) => a.box.cx - b.box.cx);
@@ -274,7 +271,7 @@ function classifyAccidental(strokeList, prims, ctx) {
 // ---------- arıza yükseltme ----------
 // Elle yazımda bakiye bemolü önce düz bemol yazılıp sonra sapına çizgi çekilerek yazılır.
 // ctx.accMarks: sayfadaki arızalar [{target, acc, left, y}] (left = glifin sol kenarı, y = perde çizgisi)
-const UPGRADE = { flat: 'b4', b4: 'b8', sharp: 'd8' };
+const UPGRADE = { flat: 'b4', b4: 'b8', sharp: 'd8', d1: 'd5' };
 export function recognizeAccUpgrade(strokes, gbox, ctx) {
   if (ctx.system !== 'aeu' || !ctx.accMarks || !ctx.accMarks.length || strokes.length !== 1) return null;
   if (gbox.h > 0.9 || gbox.w < 0.3 || gbox.w > 1.9 || gbox.h > gbox.w * 1.1) return null;
@@ -283,7 +280,12 @@ export function recognizeAccUpgrade(strokes, gbox, ctx) {
     const next = UPGRADE[m.acc];
     if (!next) continue;
     let ok, d;
-    if (m.acc === 'sharp') {
+    if (m.acc === 'd1') {
+      // koma diyezine üçüncü çizgi: tek sap glifin ortasında
+      const cx = m.left + 0.46;
+      ok = gbox.minX < cx + 0.1 && gbox.maxX > cx - 0.1 && gbox.cy > m.y - 1.6 && gbox.cy < m.y + 1.6;
+      d = Math.abs(gbox.cx - cx) + 0.3 * Math.abs(gbox.cy - m.y);
+    } else if (m.acc === 'sharp') {
       // üçüncü çizgi iki sapı da kesmeli
       ok = gbox.minX < m.left + 0.4 && gbox.maxX > m.left + 0.6 && gbox.cy > m.y - 1.6 && gbox.cy < m.y + 1.6;
       d = Math.abs(gbox.cx - (m.left + 0.5)) + 0.3 * Math.abs(gbox.cy - m.y);
