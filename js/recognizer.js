@@ -561,6 +561,23 @@ export function inTimeZone(g, ctx) {
   return (ctx.bars || []).some(bx => g.minX > bx && g.minX - bx < 3.5 && !notesX.some(nx => nx > bx && nx < g.minX));
 }
 
+/** Çizgilerin kendileriyle ve birbirleriyle kesişme sayısı (komşu parçalar sayılmaz) */
+function crossings(strokes) {
+  const segs = [];
+  strokes.forEach((st, si) => { const pts = resample(st, 0.12); for (let i = 1; i < pts.length; i++) segs.push({ a: pts[i - 1], b: pts[i], si, i }); });
+  const cross = (p, q, r, t) => {
+    const d = (u, v, w) => (v.x - u.x) * (w.y - u.y) - (v.y - u.y) * (w.x - u.x);
+    return d(p, q, r) * d(p, q, t) < 0 && d(r, t, p) * d(r, t, q) < 0;
+  };
+  let n = 0;
+  for (let i = 0; i < segs.length; i++) for (let j = i + 1; j < segs.length; j++) {
+    const A = segs[i], B = segs[j];
+    if (A.si === B.si && Math.abs(A.i - B.i) < 3) continue;
+    if (cross(A.a, A.b, B.a, B.b)) n++;
+  }
+  return n;
+}
+
 function recognizeDigitParts(strokeList, ctx, denominator = false) {
   // x'e göre sırala; aralarında boşluk olan çizgiler ayrı rakamdır (ör. 12)
   const items = strokeList.map(s => ({ s, b: bbox(s) })).sort((a, b) => a.b.minX - b.b.minX);
@@ -570,13 +587,38 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
     if (last && it.b.minX < last.box.maxX + 0.25) { last.strokes.push(it.s); last.box = unionBox([last.box, it.b]); }
     else parts.push({ strokes: [it.s], box: it.b });
   }
+  // bitişik yazılmış "1x" (ör. 12): en soldaki ince dikey çizgi ayrı rakam
+  for (let i = 0; i < parts.length; i++) {
+    const pt = parts[i];
+    if (pt.strokes.length < 2) continue;
+    const sorted = pt.strokes.map(st => ({ st, b: bbox(st) })).sort((a, b) => a.b.minX - b.b.minX);
+    const one = sorted[0].b, rest = sorted.slice(1);
+    const restBox = unionBox(rest.map(r => r.b));
+    if (one.h >= 0.7 * pt.box.h && one.w <= 0.5 * one.h && restBox.minX > one.minX + 0.3 * one.w && restBox.w >= 0.5) {
+      parts.splice(i, 1, { strokes: [sorted[0].st], box: one }, { strokes: rest.map(r => r.st), box: restBox });
+      i++;
+    }
+  }
   let num = '';
   for (const part of parts) {
     if (part.box.h < 0.8) return null;
     // satır başının ölçü alanında yalnız rakam yazılır; ölçü içinde arıza/sus ile karışabilir
     // payda tek rakamsa yalnız 1, 2, 4, 8 olabilir (16 ve 32 iki parçadır)
     const digits = denominator && parts.length === 1 ? ['n1', 'n2', 'n4', 'n8'] : DIGIT_CLASSES;
-    const res = ctx.pd.recognize(part.strokes, ctx.zones ? digits : [...digits, ...accClasses(ctx), ...REST_CLASSES]);
+    let res = ctx.pd.recognize(part.strokes, ctx.zones ? digits : [...digits, ...accClasses(ctx), ...REST_CLASSES]);
+    // "8" kendini keser (ya da iki halka birbirine değer); kesişmesiz çizim 8 olamaz
+    if (res && res.name === 'n8' && crossings(part.strokes) === 0) {
+      const alt = ctx.pd.recognize(part.strokes, digits.filter(d => d !== 'n8'));
+      if (alt) res = alt;
+    }
+    // "2" alttan yatay çizgiyle biter; "4"ün altında yalnız dikey kolun ucu vardır
+    if (res && (res.name === 'n4' || res.name === 'n2')) {
+      const pts = part.strokes.flatMap(st => resample(st, 0.08)), b = bbox(pts);
+      const low = pts.filter(q => q.y > b.maxY - 0.18 * b.h), lb = low.length ? bbox(low) : null;
+      const span = lb ? lb.w / Math.max(0.01, b.w) : 0;
+      const want = res.name === 'n4' && span >= 0.55 ? 'n2' : res.name === 'n2' && span < 0.25 ? 'n4' : null;
+      if (want && digits.includes(want)) { const alt = ctx.pd.recognize(part.strokes, [want]); if (alt && alt.score < PD_THRESHOLD) res = alt; }
+    }
     if (!res || !DIGIT_CLASSES.includes(res.name) || res.score > PD_THRESHOLD * 1.1) return null;
     num += res.name.slice(1); // 'n4' → '4'
   }

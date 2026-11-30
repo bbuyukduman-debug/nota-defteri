@@ -110,6 +110,14 @@ function scribbleBar(x, cy) {
   const zctx = { ...ctxEmpty, zones: { keyStart: 2, keyEnd: 3, timeEnd: 10 } };
   const r = recognizeGroup([four(0.05), four(2.05)], zctx);
   check('açık 4/4 ölçü', r.ops[0] && r.ops[0].symbol ? `${r.ops[0].symbol.num}/${r.ops[0].symbol.den}` : 'yok', '4/4');
+  // bitişik "12" / "8" ve geniş yazılmış "2"
+  const one = poly([[5.6, 0.1], [5.6, 1.9]]);
+  const two = (x, y, w = 1) => poly([[x, y + 0.45], [x + 0.45 * w, y], [x + 0.9 * w, y + 0.4], [x + 0.05, y + 1.9], [x + 1.0 * w, y + 1.9]]);
+  const eight = (x, y) => poly([[x + 0.85, y + 0.3], [x + 0.5, y], [x + 0.15, y + 0.35], [x + 0.5, y + 0.9], [x + 0.9, y + 1.4], [x + 0.5, y + 2], [x + 0.1, y + 1.45], [x + 0.5, y + 0.9], [x + 0.85, y + 0.3]]);
+  const r12 = recognizeGroup([one, two(5.75, 0.05), eight(5.8, 2.1)], zctx);
+  check('bitişik 12/8', r12.ops[0] && r12.ops[0].symbol ? `${r12.ops[0].symbol.num}/${r12.ops[0].symbol.den}` : 'yok', '12/8');
+  const r22 = recognizeGroup([two(5.5, 0.05, 1.8), two(5.5, 2.05, 1.8)], zctx);
+  check('geniş 2/2', r22.ops[0] && r22.ops[0].symbol ? `${r22.ops[0].symbol.num}/${r22.ops[0].symbol.den}` : 'yok', '2/2');
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');

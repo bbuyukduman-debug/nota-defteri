@@ -45,7 +45,7 @@ function flatShape(side = 1) {
 }
 const bar = (y, x0 = -0.35, x1 = 0.4) => poly([[x0, y + 0.08], [x1, y - 0.08]]);
 
-export const DEFAULT_TEMPLATES = [
+const BASE_TEMPLATES = [
   // Diyez: iki dikey, iki eğik yatay
   ['sharp', [
     poly([[0.35, -1.4], [0.3, 1.6]]),
@@ -197,4 +197,14 @@ export const DEFAULT_TEMPLATES = [
   ['n8', [poly([[0.85, 0.3], [0.5, 0], [0.15, 0.35], [0.5, 0.9], [0.9, 1.4], [0.5, 2], [0.1, 1.45], [0.5, 0.9], [0.85, 0.3]])]],
   ['n9', [poly([[0.85, 0.5], [0.5, 0.05], [0.1, 0.45], [0.45, 0.9], [0.85, 0.55], [0.85, 1.2], [0.6, 2.0]])]],
   ['n9', [poly([[0.85, 0.4], [0.45, 0.0], [0.1, 0.45], [0.5, 0.85], [0.85, 0.4], [0.85, 2.0]])]],
+];
+
+// Rakamlar el yazısında sağa/sola yatık yazılır: her rakam şablonunun eğik kopyaları
+const stretch = (strokes, k) => strokes.map(st => st.map(p => ({ x: p.x * k, y: p.y })));
+const shear = (strokes, k) => strokes.map(st => st.map(p => ({ x: p.x - k * (p.y - 1), y: p.y })));
+export const DEFAULT_TEMPLATES = [
+  ...BASE_TEMPLATES,
+  ...BASE_TEMPLATES.filter(([n]) => DIGIT_CLASSES.includes(n)).flatMap(([n, st]) => [[n, shear(st, 0.25)], [n, shear(st, -0.2)]]),
+  // geniş yazılmış rakamlar (en ≈ boy); "1" hariç
+  ...BASE_TEMPLATES.filter(([n]) => DIGIT_CLASSES.includes(n) && n !== 'n1').map(([n, st]) => [n, stretch(st, 1.7)]),
 ];
