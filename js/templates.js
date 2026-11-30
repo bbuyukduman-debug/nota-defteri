@@ -14,7 +14,7 @@ function poly(points, step = 0.08) {
   return out;
 }
 
-export const DIGIT_CLASSES = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9'];
+export const DIGIT_CLASSES = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9', 'n0'];
 export const ORN_CLASSES = ['trill', 'mordent', 'mordentLower', 'turn'];
 export const ORN_LABELS = { trill: 'Tril', mordent: 'Mordan', mordentLower: 'Ters mordan', turn: 'Grupetto' };
 
@@ -35,7 +35,7 @@ export const SYMBOL_LABELS = {
   trest: 'Otuzikilik sus',
   trill: 'Tril (tr)', mordent: 'Mordan', mordentLower: 'Ters mordan (çizgili)', turn: 'Grupetto (∽)',
   n1: 'Rakam 1', n2: 'Rakam 2', n3: 'Rakam 3', n4: 'Rakam 4', n5: 'Rakam 5',
-  n6: 'Rakam 6', n7: 'Rakam 7', n8: 'Rakam 8', n9: 'Rakam 9',
+  n6: 'Rakam 6', n7: 'Rakam 7', n8: 'Rakam 8', n9: 'Rakam 9', n0: 'Rakam 0',
 };
 
 // Bemol ailesi: dikey çizgi + halka. side: halka sağda (normal) ya da solda (koma bemolü)
@@ -167,6 +167,8 @@ const BASE_TEMPLATES = [
   ['turn', [poly([[0.0, 0.5], [0.1, 0.15], [0.35, 0.05], [0.6, 0.3], [0.85, 0.55], [1.1, 0.45], [1.2, 0.1]])]],
 
   // ---- rakamlar (ölçü için); yükseklik ≈ 2 aralık ----
+  ['n0', [poly([[0.5, 0], [0.1, 0.4], [0.05, 1.0], [0.15, 1.65], [0.5, 2.0], [0.85, 1.65], [0.95, 1.0], [0.9, 0.4], [0.5, 0], [0.4, 0.1]])]],
+  ['n0', [poly([[0.5, 0], [0.9, 0.4], [0.95, 1.0], [0.85, 1.65], [0.5, 2.0], [0.15, 1.65], [0.05, 1.0], [0.1, 0.4], [0.5, 0], [0.6, 0.1]])]],
   ['n1', [poly([[0.2, 0.3], [0.55, 0], [0.55, 2]])]],
   ['n1', [poly([[0.5, 0], [0.45, 2]])]],
   ['n2', [poly([[0.05, 0.5], [0.4, 0.05], [0.85, 0.15], [0.9, 0.65], [0.1, 1.95], [1.0, 1.95]])]],

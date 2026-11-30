@@ -118,6 +118,16 @@ function scribbleBar(x, cy) {
   check('bitişik 12/8', r12.ops[0] && r12.ops[0].symbol ? `${r12.ops[0].symbol.num}/${r12.ops[0].symbol.den}` : 'yok', '12/8');
   const r22 = recognizeGroup([two(5.5, 0.05, 1.8), two(5.5, 2.05, 1.8)], zctx);
   check('geniş 2/2', r22.ops[0] && r22.ops[0].symbol ? `${r22.ops[0].symbol.num}/${r22.ops[0].symbol.den}` : 'yok', '2/2');
+  // aksak ölçüler (HOMUS'ta 5 ve 7 yok; HOMUS ayarları bunları bozmamalı)
+  const D = (pts, x, y) => poly(pts.map(([a, b]) => [x + a, y + b]));
+  const five = (x, y) => D([[0.9, 0], [0.2, 0], [0.1, 0.9], [0.6, 0.75], [0.95, 1.25], [0.8, 1.85], [0.1, 1.9]], x, y);
+  const seven = (x, y) => D([[0, 0.05], [1, 0.05], [0.35, 2]], x, y);
+  for (const [nm, f, want] of [['5/8', five, '5/8'], ['7/8', seven, '7/8']]) {
+    const rr = recognizeGroup([f(5.5, 0.05), eight(5.5, 2.05)], zctx);
+    check('aksak ' + nm, rr.ops[0] && rr.ops[0].symbol ? `${rr.ops[0].symbol.num}/${rr.ops[0].symbol.den}` : 'yok', want);
+  }
+  const r108 = recognizeGroup([one, D([[0.5, 0], [0.1, 0.5], [0.1, 1.5], [0.5, 2], [0.9, 1.5], [0.9, 0.5], [0.5, 0]], 6.0, 0.05), eight(5.8, 2.1)], zctx);
+  check('aksak 10/8', r108.ops[0] && r108.ops[0].symbol ? `${r108.ops[0].symbol.num}/${r108.ops[0].symbol.den}` : 'yok', '10/8');
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');

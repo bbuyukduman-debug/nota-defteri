@@ -65,6 +65,17 @@ function boxDist(b, p) {
   const dy = Math.max(b.minY - p.y, 0, p.y - b.maxY);
   return Math.hypot(dx, dy);
 }
+/** x yönündeki dönüş noktaları: { n: sayı, span: dönüşlerin kapladığı yükseklik } */
+function zigzagTurns(pts, hyst = 0.15) {
+  let dir = 0, ext = pts[0], ys = [];
+  for (const p of pts) {
+    if (dir >= 0 && p.x < ext.x - hyst) { if (dir > 0) ys.push(ext.y); dir = -1; ext = p; }
+    else if (dir <= 0 && p.x > ext.x + hyst) { if (dir < 0) ys.push(ext.y); dir = 1; ext = p; }
+    else if ((dir > 0 && p.x > ext.x) || (dir < 0 && p.x < ext.x)) ext = p;
+  }
+  return { n: ys.length, span: ys.length ? Math.max(...ys) - Math.min(...ys) : 0 };
+}
+
 function reversals(pts, axis, hyst = 0.3) {
   let count = 0, dir = 0, ext = pts[0][axis];
   for (const p of pts) {
@@ -239,12 +250,14 @@ function markFlatBowls(prims, aeu) {
   const heads = prims.filter(p => p.kind === 'head');
   for (const v of prims) {
     if (v.kind !== 'vline' || v.box.h < 1.0 || v.stem) continue;
-    if (heads.some(h => stemFits(v, h))) continue;
+    // sapa oturan baş varsa nota; ama merkezi sapın sağında kalan "baş" bemol halkasıdır (yukarı saplı notada baş soldadır)
+    const rightish = b => b.maxX - v.box.cx > 1.5 * Math.max(0, v.box.cx - b.minX); // sapın daha çok sağına uzanan
+    if (heads.some(h => stemFits(v, h) && !(rightish(h.box) && h.box.cy > v.box.maxY - 1.2))) continue;
     const H = v.box.h, cx = v.box.cx;
     const parts = prims.filter(p => p !== v && !p.bowl && !(p.kind === 'vline' && p.box.h > 0.6 * H) &&
       // halka sapın sağında; el yazısında kuyruğu sapın biraz soluna/altına taşabilir
-      p.box.minX >= cx - (p.box.cx > cx + 0.25 ? 0.6 : 0.3) && p.box.minX - cx < 0.35 && p.box.maxX <= cx + Math.max(1.4, 0.65 * H) &&
-      p.box.minY > v.box.minY + 0.3 * H && p.box.cy > v.box.minY + 0.5 * H && p.box.maxY < v.box.maxY + (p.box.cx > cx + 0.25 ? 1.0 : 0.6) &&
+      p.box.minX >= cx - (rightish(p.box) ? 0.7 : 0.3) && p.box.minX - cx < 0.35 && p.box.maxX <= cx + Math.max(2.2, H) &&
+      p.box.minY > v.box.minY + 0.3 * H && p.box.cy > v.box.minY + 0.5 * H && p.box.maxY < v.box.maxY + (rightish(p.box) ? 1.0 : 0.6) &&
       !(p.f.straight > 0.88 && p.box.minX < cx - 0.08)); // sapı kesen düz çizgi halka değil
     if (!parts.length) continue;
     // natürel/diyez değil: sağda ikinci bir sap yok ve halka kıvrımlı (düz kol değil)
@@ -611,6 +624,14 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
       const alt = ctx.pd.recognize(part.strokes, digits.filter(d => d !== 'n8'));
       if (alt) res = alt;
     }
+    // "9"un tepesi kapalı halkadır; "4"ün tepesi iki açık koldur
+    if (res && (res.name === 'n4' || res.name === 'n9') && digits.includes('n9')) {
+      const pts = part.strokes.flatMap(st => resample(st, 0.06)), b = bbox(pts);
+      const top = pts.filter(q => q.y < b.minY + 0.5 * b.h);
+      const cov = top.length > 6 ? ellipseCoverage(top) : { bins: 0, ring: 0 };
+      const want = cov.bins === 8 && cov.ring >= 0.7 ? 'n9' : cov.bins <= 6 ? 'n4' : null;
+      if (want && want !== res.name) { const alt = ctx.pd.recognize(part.strokes, [want]); if (alt && alt.score < PD_THRESHOLD) res = alt; }
+    }
     // "2" alttan yatay çizgiyle biter; "4"ün altında yalnız dikey kolun ucu vardır
     if (res && (res.name === 'n4' || res.name === 'n2')) {
       const pts = part.strokes.flatMap(st => resample(st, 0.08)), b = bbox(pts);
@@ -968,9 +989,11 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     }
     // sapı olmayan (dikey çizgisiz) şekil arıza olamaz: bütün AEU/Batı arızalarında sap var
     const stemless = !prims.some(p => p.kind === 'vline' || p.stem || (p.kind === 'short' && p.box.h >= 0.9));
-    const zigzag = strokes.length === 1 && gbox.h >= 1.4 * gbox.w && reversals(resample(strokes[0], 0.1), 'x', 0.15) >= 3;
-    // tek hamle, uzun zikzak (en az 3 yön değişimi) → dörtlük sus; sekizlik/onaltılık susun kancası bu kadar dönmez
-    if (zigzag && gbox.h >= 1.8 * gbox.w && rest && rest.name !== 'qrest') { const q = pd.recognize(strokes, ['qrest']); if (q && q.score < PD_THRESHOLD * 1.3) rest = q; }
+    const zz = strokes.length === 1 ? zigzagTurns(resample(strokes[0], 0.1), 0.15) : { n: 0, span: 0 };
+    const zigzag = strokes.length === 1 && gbox.h >= 1.4 * gbox.w && zz.n >= 3;
+    // tek hamle, boydan boya zikzak → dörtlük sus. Sekizlik susun dönüşleri yalnız tepedeki kancada toplanır.
+    const tallZig = zz.n >= 3 && zz.span >= 0.5 * gbox.h && gbox.h >= 0.8 * gbox.w;
+    if (((zigzag && gbox.h >= 1.8 * gbox.w) || tallZig) && rest && rest.name !== 'qrest') { const q = pd.recognize(strokes, ['qrest']); if (q && q.score < PD_THRESHOLD * 1.5) rest = q; }
     // birden çok ayrı kanca + tek uzun çizgi: kollu sus (arızanın çizgileri sapı keser, yapısal tanınır)
     const hooked = hooks >= 2 && rest && rest.name !== 'qrest';
     if (acc && !acc.structural && rest && rest.score < PD_THRESHOLD * 1.3 && ((stemless && rest.score <= acc.score * 1.15) || zigzag || hooked)) pres = { ...rest, kind: 'rest' };
