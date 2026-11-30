@@ -32,6 +32,7 @@ export const SYMBOL_LABELS = {
   qrest: 'Dörtlük sus',
   erest: 'Sekizlik sus',
   srest: 'Onaltılık sus',
+  trest: 'Otuzikilik sus',
   trill: 'Tril (tr)', mordent: 'Mordan', mordentLower: 'Ters mordan (çizgili)', turn: 'Grupetto (∽)',
   n1: 'Rakam 1', n2: 'Rakam 2', n3: 'Rakam 3', n4: 'Rakam 4', n5: 'Rakam 5',
   n6: 'Rakam 6', n7: 'Rakam 7', n8: 'Rakam 8', n9: 'Rakam 9',
@@ -84,6 +85,14 @@ export const DEFAULT_TEMPLATES = [
     poly([[0, -0.35], [0.8, -0.6]]),
     poly([[0, 0.6], [0.8, 0.35]]),
   ]],
+  ['natural', [ // "L" + "7" (el yazısında en yaygın)
+    poly([[0.05, -1.6], [0, 0.45], [0.8, 0.25]]),
+    poly([[0, -0.35], [0.8, -0.55], [0.8, 1.6]]),
+  ]],
+  ['natural', [ // eğik "L" + "7"
+    poly([[0.3, -1.6], [0, 0.45], [0.8, 0.25]]),
+    poly([[0.1, -0.35], [0.95, -0.55], [0.6, 1.6]]),
+  ]],
   ['natural', [
     poly([[0, -1.6], [0, 0.5], [0.8, 0.3], [0.8, 1.6]]),
     poly([[0, -0.3], [0.8, -0.5], [0.8, 0.3]]),
@@ -118,6 +127,18 @@ export const DEFAULT_TEMPLATES = [
   ['srest', [
     poly([[0.1, -1.1], [0.55, -0.95], [1.0, -1.2], [0.6, 0.0], [0.25, 1.4]]),
     poly([[-0.1, -0.15], [0.3, -0.05], [0.7, -0.3]]),
+  ]],
+
+  // Otuzikilik sus: üç kollu "7"
+  ['trest', [
+    poly([[0.2, -1.6], [0.65, -1.45], [1.1, -1.7], [0.15, 1.9]]),
+    poly([[-0.05, -0.75], [0.4, -0.6], [0.85, -0.85]]),
+    poly([[-0.3, 0.1], [0.15, 0.25], [0.6, 0.0]]),
+  ]],
+  ['trest', [
+    poly([[0.1, -1.6], [0.25, -1.45], [0.65, -1.5], [1.1, -1.7], [0.15, 1.9]]),
+    poly([[-0.1, -0.75], [0.05, -0.6], [0.45, -0.65], [0.85, -0.85]]),
+    poly([[-0.35, 0.1], [-0.2, 0.25], [0.2, 0.2], [0.6, 0.0]]),
   ]],
 
   // ---- AEU arızaları ----

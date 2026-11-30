@@ -110,6 +110,15 @@ function scribbleBar(x, cy) {
   const zctx = { ...ctxEmpty, zones: { keyStart: 2, keyEnd: 3, timeEnd: 10 } };
   const r = recognizeGroup([four(0.05), four(2.05)], zctx);
   check('açık 4/4 ölçü', r.ops[0] && r.ops[0].symbol ? `${r.ops[0].symbol.num}/${r.ops[0].symbol.den}` : 'yok', '4/4');
+  // tek hamle zikzak = dörtlük sus (arıza değil)
+  const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
+  check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');
+  // iki yarım yaydan birlik nota
+  const arcA = ellipse(14, y3, 0.6, 0.45, 0.55, Math.PI * 0.95), arcB = ellipse(14, y3, 0.6, 0.45, 0.55, Math.PI * 1.95);
+  check('iki yaydan birlik nota', sum(recognizeGroup([arcA, arcB], ctxEmpty)), 'w:3');
+  // yassı içi boş halka + sap (aynı hamlede) = ikilik
+  const halfOne = ellipse(5, y3, 0.6, 0.42, 1.0, 0).concat(line(5.6, y3, 5.6, y3 - 3.4).slice(1));
+  check('aynı hamlede boş baş + sap = ikilik', sum(recognizeGroup([halfOne], ctxEmpty)), 'h:3');
 }
 
 console.log(`\n${pass} geçti, ${fail} kaldı`);
