@@ -86,7 +86,7 @@ for (const w of writers) {
     try { got = summarize(recognizeGroup(strokes, ctx)); } catch (e) { got = 'HATA:' + e.message; }
     const ok = Array.isArray(want) ? want.includes(got) : got === want;
     const st = stats[s.label] ||= { n: 0, ok: 0, conf: {}, bad: [] };
-    st.n++; if (ok) st.ok++; else { st.conf[got] = (st.conf[got] || 0) + 1; if (st.bad.length < 5) st.bad.push(s.file); if (DUMP && dumped.length < 120) dumped.push({ file: s.file, label: s.label, got, strokes }); }
+    st.n++; if (ok) st.ok++; else { st.conf[got] = (st.conf[got] || 0) + 1; if (st.bad.length < 5) st.bad.push(s.file); if (DUMP && dumped.length < 400) dumped.push({ file: s.file, label: s.label, got, strokes }); }
   }
 }
 

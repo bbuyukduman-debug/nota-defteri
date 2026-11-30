@@ -103,7 +103,7 @@ function classifyPart(pts, strokeIndex) {
   const aspect = f.w / Math.max(f.h, 0.01);
   const closed = f.chord < 0.6 * f.maxDim;
   if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= 1.45) && r >= 0.7) {
-    return { ...base, kind: 'head', filled: r >= 1.55 };
+    return { ...base, kind: 'head', filled: r >= 1.5 }; // HOMUS: boş baş r ≤ ~1.3, dolu baş r ≥ ~1.6
   }
   return { ...base, kind: 'curve' };
 }
@@ -285,7 +285,7 @@ function promoteStemBlobs(prims) {
   const blob = p => {
     if (p === v || p.bowl || p.kind === 'accpart' || !['restbar', 'dot', 'curve', 'short', 'diag', 'hline'].includes(p.kind)) return false;
     const isLoop = loop(p);
-    if (p.f.maxDim > (isLoop ? 1.9 : 1.7) || p.box.h > (isLoop ? 1.6 : 1.1)) return false;
+    if (p.f.maxDim > (isLoop ? 1.9 : p.kind === 'restbar' ? 2.2 : 1.7) || p.box.h > (isLoop ? 1.6 : 1.1)) return false;
     if (p.f.straight > 0.85 && p.f.L > 0.9) return false;
     // açık tek kavis değil; halka ise sap halkanın dibine kadar inmemeli (koma bemolünde sap halkanın dibinde biter)
     const bowlLike = isLoop && p.box.cx < sx && v.box.maxY > p.box.maxY - 0.2 * p.box.h;
@@ -296,7 +296,7 @@ function promoteStemBlobs(prims) {
     return true;
   };
   const low = prims.find(p => blob(p) && p.box.cy - v.box.maxY <= 1.0 && v.box.maxY - p.box.cy <= 0.6 &&
-    p.box.cx < sx && p.box.minX < sx - 0.15 && p.box.maxX > sx - 0.9 && p.box.maxX < sx + 0.35);
+    p.box.cx < sx && p.box.minX < sx - 0.15 && p.box.maxX > sx - 0.9 && p.box.maxX < sx + (p.box.cx < sx - 0.1 ? 0.8 : 0.35));
   const high = !low && prims.find(p => blob(p) && Math.abs(p.box.cy - v.box.minY) <= 0.7 &&
     p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sx + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + 0.9);
   const b = low || high;
@@ -638,6 +638,16 @@ function stemFits(stem, head, tol = 0.6) {
   return null;
 }
 
+/** stemFits'in gevşek hâli: baş ile sap arasında ~1 aralığa kadar boşluk */
+function stemFitsLoose(stem, head) {
+  const sx = (stem.box.minX + stem.box.maxX) / 2, hb = head.box;
+  if (stem.box.maxY >= hb.minY - 1.0 && stem.box.maxY <= hb.maxY + 0.6 && stem.box.minY < hb.minY - 1.0 &&
+    sx >= hb.cx - 0.15 && sx <= hb.maxX + 1.0) return 'up';
+  if (stem.box.minY >= hb.minY - 0.6 && stem.box.minY <= hb.maxY + 1.0 && stem.box.maxY > hb.maxY + 1.0 &&
+    sx >= hb.minX - 1.0 && sx <= hb.cx + 0.15) return 'down';
+  return null;
+}
+
 function interpretWithHeads(prims, heads, strokes, ctx) {
   const pd = ctx.pd;
   const used = new Set(heads.flatMap(h => [h, ...(h.merged || [])]));
@@ -670,6 +680,18 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     used.add(v);
   }
 
+  // ikinci geçiş: başla sapı arasında küçük boşluk bırakılmış (ayrı hamlelerde) — boşta kalan baş ve sap eşleşir
+  for (const v of vlines) {
+    if (used.has(v) || v.box.h > 3.9 || (v.box.minY < 0.2 && v.box.maxY > 3.8)) continue; // porteyi boydan geçen: ölçü çizgisi
+    const free = heads.filter(h => !headStem.has(h));
+    let pick = null, dir = null;
+    for (const h of free) { const d = stemFitsLoose(v, h); if (d) { pick = h; dir = d; break; } }
+    if (!pick) continue;
+    const sx = (v.box.minX + v.box.maxX) / 2;
+    const stem = { prim: v, dir, heads: [pick], sx, tip: { x: sx, y: dir === 'up' ? v.box.minY : v.box.maxY }, flags: 0, dots: 0 };
+    headStem.set(pick, stem); stems.push(stem); used.add(v);
+  }
+
   // sapsız başlar: aynı x'tekiler akor
   const groups = stems.map(s => ({ heads: s.heads, stem: s }));
   for (const h of heads) {
@@ -698,21 +720,30 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
 
   // bayraklar
   for (const p of prims) {
-    if (used.has(p) || !['curve', 'diag', 'short', 'hline', 'vline', 'restbar'].includes(p.kind) || p.f.maxDim > 3.5) continue;
+    if (used.has(p) || !['curve', 'diag', 'short', 'hline', 'vline', 'restbar'].includes(p.kind) || p.f.maxDim > 4.2) continue;
     if (p.kind === 'vline' && p.box.h > 2.6) continue;
+    // sap ucundaki küçük kuyruk (sapla aynı hamle) bayrak değil; ayrı hamledeki kısa bayrak sayılır
+    if (p.f.maxDim < (stems.some(t => t.prim.strokeIndex === p.strokeIndex) ? 0.8 : 0.5)) continue;
     const s = stems.find(s => {
+      // sapın üstünden geri gelen kalem (sap iki kez çizilmiş) bayrak değil
+      if (p.box.maxX < s.sx + 0.35 && p.box.minX > s.sx - 0.45 && p.box.h > 2 * p.box.w) return false;
       // bayrak sapın sağına gider; aşağı saplıda bazı yazarlar sap dibinden sola kıvırır
       const leftOk = s.dir === 'down' && boxDist(p.box, s.tip) < 0.6 && p.box.minY > s.tip.y - 1.2;
       if (!(p.box.cx > s.sx - 0.2) && !leftOk) return false;
       if (p.fromStemEnd && p.strokeIndex === s.prim.strokeIndex) return true;
       // ikinci/üçüncü bayrak sapın daha aşağısından (yukarı saplıda) başlar: sapa değen, sağdaki parça
-      const onStem = p.box.cx > s.sx + 0.1 && p.box.minX <= s.sx + 0.45 && p.box.minX >= s.sx - 0.4 &&
+      const onStem = p.box.cx > s.sx + 0.1 && p.box.minX <= s.sx + 0.45 && p.box.minX >= s.sx - (p.box.maxX > s.sx + 0.6 ? 0.8 : 0.4) &&
         (s.dir === 'up' ? p.box.minY >= s.tip.y - 0.5 && p.box.minY <= s.tip.y + 2.2 : p.box.maxY <= s.tip.y + 0.5 && p.box.maxY >= s.tip.y - 2.2);
-      const near = boxDist(p.box, s.tip) < 0.9 || onStem;
+      if (onStem) return true;
+      // sağda aşağı inen bayrak kolu (dikey parça), üst ucu sap ucunun hizasında
+      if (s.dir === 'up' && p.kind === 'vline' && p.box.cx > s.sx + 0.3 && p.box.cx < s.sx + 1.7 &&
+        Math.abs(p.box.minY - s.tip.y) < 0.8 && p.box.h < 0.8 * s.prim.box.h) return true;
+      const near = boxDist(p.box, s.tip) < 0.9;
       const along = s.dir === 'up' ? p.box.minY < s.tip.y + 1.5 : p.box.maxY > s.tip.y - 1.5;
       return near && along;
     });
-    if (s) { s.flags++; used.add(p); }
+    // aynı hamlenin parçaları (ör. kıvrılan bayrağın yatay ve dikey kolu) tek bayrak sayılır
+    if (s) { s.flagStrokes ||= new Set(); if (!s.flagStrokes.has(p.strokeIndex)) { s.flags++; s.flagStrokes.add(p.strokeIndex); } used.add(p); }
   }
 
   // noktalar
@@ -882,7 +913,13 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     // otuzikilik sus (üç kol) ancak açıkça daha iyi eşleşirse: diğer suslarla kolay karışır
     { const t = pd.recognize(strokes, ['trest']); if (t && (!rest || t.score < rest.score * 0.9)) rest = t; }
     // ayrı çizilmiş kanca sayısı: sekizlik/onaltılık/otuzikilik sus en az bu kadar kollu olmalı
-    const hooks = strokes.length >= 2 ? strokes.filter(st => { const b = bbox(st); return b.h < 0.45 * gbox.h && b.cx < gbox.cx + 0.1 * gbox.w && b.maxX < gbox.maxX - 0.12 * gbox.w; }).length : 0;
+    let hooks = strokes.length >= 2 ? strokes.filter(st => { const b = bbox(st); return b.h < 0.45 * gbox.h && b.cx < gbox.cx + 0.1 * gbox.w && b.maxX < gbox.maxX - 0.12 * gbox.w; }).length : 0;
+    if (hooks >= 1) {
+      // ana çizginin tepesinde de kanca olabilir (kalem sola kıvrılıp sağa döner)
+      const main = strokes.slice().sort((a, b) => bbox(b).h - bbox(a).h)[0], mb = bbox(main);
+      const top = resample(main, 0.08).filter(q => q.y < mb.minY + 0.3 * mb.h);
+      if (mb.h > 0.6 * gbox.h && top.length > 3 && reversals(top, 'x', 0.15) >= 1) hooks++;
+    }
     if (rest && ['erest', 'srest', 'trest'].includes(rest.name) && hooks >= 2) {
       const want = hooks >= 3 ? 'trest' : hooks >= 2 ? (rest.name === 'trest' ? 'trest' : 'srest') : null;
       if (want && want !== rest.name) { const r2 = pd.recognize(strokes, [want]); if (r2 && r2.score < PD_THRESHOLD * 1.3) rest = r2; }
