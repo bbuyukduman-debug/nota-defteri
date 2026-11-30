@@ -214,6 +214,7 @@ export function recognizeGroup(strokes, ctx) {
 
   const prims = strokes.flatMap((s, i) => decompose(s, i));
   markFlatBowls(prims, ctx.system === 'aeu');
+  promoteStemBlobs(prims);
   let heads = prims.filter(p => p.kind === 'head');
 
   // üst üste binen başları birleştir (önce boş çizip sonra içini doldurma)
@@ -258,6 +259,35 @@ function markFlatBowls(prims, aeu) {
       Math.abs(v.box.maxY - h.box.maxY) < 0.55 && v.box.minY < h.box.minY - 1.2 && v.box.h <= 3.1);
     if (r) { h.kind = 'accpart'; h.bowl = 'left'; r.kind = 'accpart'; r.stem = true; }
   }
+}
+
+// İçi dolu baş çoğu zaman yassı bir çentik, nokta ya da kısa karalama olarak yazılır (HOMUS ölçümü).
+// Başı olmayan grupta sapın ucundaki küçük leke baş sayılır:
+//  sapın ALT ucunda ve SOLUNDA → yukarı saplı nota; ÜST ucunda ve SAĞINDA, aşağı inmeyen → aşağı saplı nota.
+function promoteStemBlobs(prims) {
+  if (prims.some(p => p.kind === 'head')) return;
+  const stems = prims.filter(p => p.kind === 'vline' && !p.stem && p.box.h >= 2.0);
+  if (stems.length !== 1) return;
+  const v = stems[0], sx = v.box.cx;
+  if (prims.some(q => q !== v && q.kind === 'vline' && q.box.h >= 0.6 * v.box.h)) return;
+  const blob = p => p !== v && !p.bowl && p.kind !== 'accpart' && ['restbar', 'dot', 'curve', 'short', 'diag', 'hline'].includes(p.kind) &&
+    p.f.maxDim <= 1.7 && p.box.h <= 1.1 && !(p.f.straight > 0.85 && p.f.L > 0.9) &&
+    // açık tek kavis (koma bemolü halkası) değil: yassı ya da karalanmış olmalı
+    (p.kind !== 'curve' || p.box.h <= 0.55 || p.f.L / (Math.PI * (p.f.w + p.f.h) / 2 || 1) >= 1.1) &&
+    // sapı kesen düz çizgi (diyez çizgisi) değil
+    !(p.f.straight > 0.8 && p.box.minX < sx - 0.08 && p.box.maxX > sx + 0.08) &&
+    // sapla aynı hamledeki küçük kuyruk (ölçü çizgisinin ucu) baş değil; aynı hamlede yalnız karalanmış leke kabul
+    (p.strokeIndex !== v.strokeIndex || p.kind === 'restbar' || p.f.L / (Math.PI * (p.f.w + p.f.h) / 2 || 1) >= 1.3);
+  const low = prims.find(p => blob(p) && Math.abs(p.box.cy - v.box.maxY) <= 0.6 &&
+    p.box.cx < sx && p.box.minX < sx - 0.15 && p.box.maxX > sx - 0.5 && p.box.maxX < sx + 0.35);
+  const high = !low && prims.find(p => blob(p) && Math.abs(p.box.cy - v.box.minY) <= 0.6 &&
+    p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sx + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + 0.8);
+  const b = low || high;
+  if (!b) return;
+  const cy = Math.max(v.box.minY - 0.3, Math.min(v.box.maxY + 0.3, b.box.cy));
+  const minX = low ? sx - 1.15 : sx - 0.05;
+  b.kind = 'head'; b.filled = true; b.promoted = true;
+  b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + 1.2, y: cy + 0.42 }]);
 }
 
 // ---------- arıza sınıflandırma: yapı + şekil ----------
@@ -469,7 +499,7 @@ export function inTimeZone(g, ctx) {
   return (ctx.bars || []).some(bx => g.minX > bx && g.minX - bx < 3.5 && !notesX.some(nx => nx > bx && nx < g.minX));
 }
 
-function recognizeDigitParts(strokeList, ctx) {
+function recognizeDigitParts(strokeList, ctx, denominator = false) {
   // x'e göre sırala; aralarında boşluk olan çizgiler ayrı rakamdır (ör. 12)
   const items = strokeList.map(s => ({ s, b: bbox(s) })).sort((a, b) => a.b.minX - b.b.minX);
   const parts = [];
@@ -481,7 +511,10 @@ function recognizeDigitParts(strokeList, ctx) {
   let num = '';
   for (const part of parts) {
     if (part.box.h < 0.8) return null;
-    const res = ctx.pd.recognize(part.strokes, [...DIGIT_CLASSES, ...accClasses(ctx), ...REST_CLASSES]);
+    // satır başının ölçü alanında yalnız rakam yazılır; ölçü içinde arıza/sus ile karışabilir
+    // payda tek rakamsa yalnız 1, 2, 4, 8 olabilir (16 ve 32 iki parçadır)
+    const digits = denominator && parts.length === 1 ? ['n1', 'n2', 'n4', 'n8'] : DIGIT_CLASSES;
+    const res = ctx.pd.recognize(part.strokes, ctx.zones ? digits : [...digits, ...accClasses(ctx), ...REST_CLASSES]);
     if (!res || !DIGIT_CLASSES.includes(res.name) || res.score > PD_THRESHOLD * 1.1) return null;
     num += res.name.slice(1); // 'n4' → '4'
   }
@@ -496,7 +529,7 @@ function recognizeTimeSig(strokes, gbox, ctx) {
   if (ub && (ub.maxY > 2.6 || ub.h > 2.8)) return null;
   if (lb && (lb.minY < 1.4 || lb.h > 2.8)) return null;
   const num = upper.length ? recognizeDigitParts(upper, ctx) : null;
-  const den = lower.length ? recognizeDigitParts(lower, ctx) : null;
+  const den = lower.length ? recognizeDigitParts(lower, ctx, true) : null;
   if ((upper.length && !num) || (lower.length && !den)) return null;
   if (num && (num < 1 || num > 32)) return null;
   if (den && ![1, 2, 4, 8, 16, 32].includes(den)) return null;

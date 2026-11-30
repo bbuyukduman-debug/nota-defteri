@@ -98,5 +98,19 @@ function scribbleBar(x, cy) {
   return pts;
 }
 
+// HOMUS ölçümünden: yassı/nokta gibi yazılmış dolu baş ve tek hamlede açık "4"
+{
+  const y3 = yFromPos(3);
+  const flatHead = poly([[4.5, y3 + 0.1], [5.5, y3 - 0.1], [4.6, y3 + 0.15], [5.5, y3 - 0.05]]);
+  check('yassı dolu baş + sap = dörtlük', sum(recognizeGroup([line(5.6, y3 - 3.4, 5.6, y3), flatHead], ctxEmpty)), 'q:3');
+  const dotHead = poly([[5.2, y3], [5.35, y3 + 0.1], [5.25, y3 + 0.2]]);
+  check('nokta gibi baş + sap = dörtlük', sum(recognizeGroup([line(5.6, y3 - 3.4, 5.6, y3), dotHead], ctxEmpty)), 'q:3');
+  check('kuyruklu ölçü çizgisi nota değil', sum(recognizeGroup([poly([[8, 0], [8, 4], [7.7, 4.15]])], ctxEmpty)).startsWith('q'), false);
+  const four = (dy) => poly([[6.1, dy], [6.05, dy + 1.0], [6.45, dy + 1.15], [6.9, dy + 1.0], [6.85, dy + 0.1], [6.8, dy + 1.9]]);
+  const zctx = { ...ctxEmpty, zones: { keyStart: 2, keyEnd: 3, timeEnd: 10 } };
+  const r = recognizeGroup([four(0.05), four(2.05)], zctx);
+  check('açık 4/4 ölçü', r.ops[0] && r.ops[0].symbol ? `${r.ops[0].symbol.num}/${r.ops[0].symbol.den}` : 'yok', '4/4');
+}
+
 console.log(`\n${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
