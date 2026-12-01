@@ -26,7 +26,7 @@ const store = {
 };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto' }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -404,6 +404,19 @@ let twoFinger = null;      // iki parmak: kaydırma + yakınlaştırma {cx, cy, 
 let touchHintShown = false;
 
 function touchDraws() { return settings.finger || !penDevice; }
+// Ekran kilidi: bilek/avuç ekrana değince kaydırma, yakınlaştırma olmasın.
+//  - kalem "kalem" olarak bildiriliyorsa: kilitliyken dokunmaların hepsi yok sayılır
+//  - kalem "dokunma" olarak bildiriliyorsa: yalnız tek temas yazar; ikinci temas yok sayılır,
+//    ama yazan temas daha geniş (avuç) ve yeni gelen daha küçükse (kalem ucu) yazan değiştirilir
+const LOCK_PALM = 30; // kilitliyken avuç sayılan temas genişliği (px)
+function contactSize(e) { return (e.width || 1) * (e.height || 1); }
+function setLock(on) {
+  settings.lock = on; saveSettings();
+  document.body.classList.toggle('locked', on);
+  const b = $('lockBtn');
+  b.textContent = on ? '🔒' : '🔓';
+  b.classList.toggle('on', on);
+}
 function isPalm(e) { return e.pointerType === 'touch' && (e.width > 45 || e.height > 45); }
 function avgY() { let y = 0; for (const t of touches.values()) y += t.y; return y / touches.size; }
 function avgX() { let x = 0; for (const t of touches.values()) x += t.x; return x / touches.size; }
@@ -451,7 +464,16 @@ svg.addEventListener('pointerdown', e => {
     penSeenAt = Date.now();
     if (!penDevice) { penDevice = true; store.set('nd.penDevice', true); toast('Kalem algılandı — kalemle yazın, parmakla kaydırın'); }
   }
-  if (e.pointerType === 'touch') {
+  if (e.pointerType === 'touch' && settings.lock) {
+    // kilitli: kaydırma ve yakınlaştırma yok
+    if (penDevice && !settings.finger) return;
+    if (isPalm(e) || e.width > LOCK_PALM || e.height > LOCK_PALM || Date.now() - penSeenAt < 800) return;
+    if (current) {
+      // ikinci temas: yazan temas avuçsa (daha geniş) onu iptal edip kalem ucuyla devam et; değilse yok say
+      if (current.touch && current.size > 2 * contactSize(e)) { current.el.remove(); current = null; }
+      else return;
+    }
+  } else if (e.pointerType === 'touch') {
     if (isPalm(e) || Date.now() - penSeenAt < 800) return;
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
@@ -482,12 +504,14 @@ svg.addEventListener('pointerdown', e => {
   const el = document.createElementNS(NS, 'polyline');
   el.setAttribute('class', 'inkline' + (erasing ? ' erase' : mode === 'teach' ? ' teach' : ''));
   inkG.appendChild(el);
-  current = { id: e.pointerId, pts: [pt], el, erasing, rect, touch: e.pointerType === 'touch' };
+  current = { id: e.pointerId, pts: [pt], el, erasing, rect, touch: e.pointerType === 'touch', size: contactSize(e) };
   el.setAttribute('points', `${pt.x},${pt.y}`);
   if (erasing) { eraseBatch = eraseBatch || { ids: new Set() }; eraseAt(pt); }
 });
 
 svg.addEventListener('pointermove', e => {
+  // kalem ekrana yaklaşınca (havada) da bildirilir: avuç koruması kalem değmeden başlasın
+  if (e.pointerType === 'pen') penSeenAt = Date.now();
   if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
     const t = touches.get(e.pointerId);
     t.x = e.clientX; t.y = e.clientY;
@@ -1284,6 +1308,8 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0f131c' : '#2b3a55');
   $('theme').value = settings.theme;
 }
+$('lockBtn').onclick = () => { setLock(!settings.lock); toast(settings.lock ? 'Ekran kilitli — dokunma kaydırmaz, yakınlaştırmaz. Kaydırmak için kilidi açın.' : 'Kilit açık — iki parmakla kaydırıp yakınlaştırabilirsiniz'); };
+setLock(!!settings.lock);
 $('themeBtn').onclick = () => {
   settings.theme = effectiveDark() ? 'light' : 'dark';
   saveSettings(); applyTheme();

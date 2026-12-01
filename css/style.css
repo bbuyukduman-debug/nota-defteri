@@ -80,6 +80,9 @@ button { font: inherit; cursor: pointer; }
   touch-action: pan-x pan-y;
 }
 #svg { display: block; touch-action: none; color: var(--ink); }
+/* ekran kilidi: dokunmayla kaydırma/yakınlaştırma kapalı (yalnız kalemle yazılır) */
+body.locked .sheet { touch-action: none; overscroll-behavior: none; }
+.toolbar button.icon.on { background: var(--accent); color: #fff; border-color: var(--accent); }
 :is(#svg, .printsvg) .staffline { stroke: var(--staff); stroke-width: 0.07; }
 :is(#svg, .printsvg) .ledger { stroke: var(--ink); stroke-width: 0.09; }
 :is(#svg, .printsvg) .headerline { stroke: var(--staff); stroke-width: 0.05; stroke-dasharray: 0.3 0.3; opacity: .55; }
