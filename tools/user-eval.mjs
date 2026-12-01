@@ -20,6 +20,7 @@ function expected(label) {
   if (label === 'beam_16') return 'beam:16/16';
   if ((m = label.match(/^rest_(\w+)$/))) return `rest:${m[1]}`;
   if ((m = label.match(/^acc_(\w+)$/))) return `acc:${m[1]}`;
+  if (label === 'dig_0') return 'time:10/null';
   if ((m = label.match(/^dig_(\d)$/))) return `time:${m[1]}/null`;
   if ((m = label.match(/^ts_(\d+)_(\d+)$/))) return `time:${m[1]}/${m[2]}`;
   if ((m = label.match(/^bar_(\w+)$/))) return `bar:${m[1]}`;
@@ -56,6 +57,11 @@ for (const s of samples) {
     const minX = Math.min(...strokes.flat().map(p => p.x));
     strokes = strokes.map(st => st.map(p => ({ x: p.x - minX + 5, y: p.y })));
     ctx.zones = { keyStart: 2, keyEnd: 3, timeEnd: 12 };
+    // tek başına "0" geçerli bir ölçü rakamı değil: önüne düz bir "1" konur, "10" olarak ölçülür
+    if (s.label === 'dig_0') {
+      const ys = strokes.flat().map(p => p.y), y0 = Math.min(...ys), y1 = Math.max(...ys);
+      strokes = [Array.from({ length: 12 }, (_, i) => ({ x: 4.2, y: y0 + (y1 - y0) * i / 11 })), ...strokes];
+    }
   }
   let got;
   try { got = summarize(recognizeGroup(strokes, ctx)); } catch (e) { got = 'HATA:' + e.message; }

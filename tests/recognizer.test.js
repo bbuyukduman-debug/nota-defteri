@@ -132,6 +132,23 @@ function scribbleBar(x, cy) {
   check('kuyruklu ölçü çizgisi', sum(recognizeGroup([poly([[20, 0], [20, 3.95], [20.25, 3.75]])], ctxEmpty)), 'bar:single');
   const zSharp = [poly([[8.35, 0.6], [8.32, 3.5]]), poly([[8.95, 0.4], [8.92, 3.35]]), poly([[8.0, 1.7], [9.3, 1.38], [8.0, 2.6], [9.3, 2.28]])];
   check('Z biçimli diyez', sum(recognizeGroup(zSharp, { ...ctxEmpty, system: 'aeu' })), 'pendingAcc:sharp');
+  // kullanıcı örneklerinden çıkan yazım biçimleri (sentetik kopyalar)
+  {
+    const aeu = { ...ctxEmpty, system: 'aeu' };
+    const smallFlat = (x, y) => poly([[x, y], [x, y + 1.2], [x + 0.02, y + 1.9], [x + 0.4, y + 1.45], [x + 0.55, y + 1.75], [x + 0.3, y + 2.1], [x + 0.03, y + 2.15]]);
+    check('küçük tek hamle ♭', sum(recognizeGroup([smallFlat(8, 0.6)], aeu)), 'pendingAcc:flat');
+    check('küçük ♭ + dik çizgi = bakiye', sum(recognizeGroup([smallFlat(8, 0.6), poly([[7.7, 1.75], [8.45, 1.0]])], aeu)), 'pendingAcc:b4');
+    const komaFlat = poly([[8.5, 0.6], [8.5, 1.9], [8.48, 2.7], [8.1, 2.4], [7.95, 2.0], [8.2, 1.75], [8.47, 1.9]]);
+    check('tek hamle koma bemolü', sum(recognizeGroup([komaFlat], aeu)), 'pendingAcc:b1');
+    const smallHead = poly([[5.95, 3.0], [6.3, 2.75], [6.55, 3.0], [6.25, 3.3], [5.95, 3.0]]);
+    check('küçük boş baş + ayrı sap = ikilik', sum(recognizeGroup([smallHead, line(6.6, 3.0, 6.6, 0.7)], aeu)), 'h:2');
+    const fh = (x, y) => scribble(x, y).map(p => ({ x: x + (p.x - x) * 0.55, y: y + (p.y - y) * 0.6 }));
+    const pair = recognizeGroup([fh(4.6, 3.0), fh(6.8, 2.6), line(4.95, 3.0, 4.95, 0.9), line(7.15, 2.6, 7.15, 0.8), line(4.95, 0.9, 7.15, 0.8)], aeu);
+    check('küçük başlı kirişli iki sekizlik', pair.ops[0] && pair.ops[0].op === 'addNotes' ? pair.ops[0].notes.map(n => n.dur).join('/') + ' kiriş' + pair.ops[0].beams.length : 'yok', '8/8 kiriş1');
+    const five = [poly([[5.6, 0.3], [5.55, 0.9], [5.95, 0.8], [6.25, 1.2], [6.15, 1.7], [5.6, 1.8]]), poly([[5.6, 0.3], [6.3, 0.2]])];
+    const r5 = recognizeGroup([...five, eight(5.5, 2.1)], zctx);
+    check('üst çizgisi ayrı "5" → 5/8', r5.ops[0] && r5.ops[0].symbol ? `${r5.ops[0].symbol.num}/${r5.ops[0].symbol.den}` : 'yok', '5/8');
+  }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');
