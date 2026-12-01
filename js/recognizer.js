@@ -236,7 +236,11 @@ export function recognizeGroup(strokes, ctx) {
   // üst üste binen başları birleştir (önce boş çizip sonra içini doldurma)
   heads = mergeHeads(heads);
 
-  if (heads.length) return interpretWithHeads(prims, heads, strokes, ctx);
+  if (heads.length) {
+    const hr = hookedRest(prims, heads, gbox);
+    if (hr) return hr;
+    return interpretWithHeads(prims, heads, strokes, ctx);
+  }
   return interpretWithoutHeads(prims, strokes, gbox, ctx);
 }
 
@@ -266,7 +270,7 @@ function markFlatBowls(prims, aeu) {
     // natürelin sağ sapı ("7"nin inen kolu) sol sapın dibinden belirgin aşağı iner; bemolde sapın altına bir şey inmez
     if (prims.some(q => q !== v && !parts.includes(q) && q.box.cx > cx + 0.2 && q.box.maxY > v.box.maxY + 0.6 && q.box.h > 0.4 * H)) continue;
     const box = unionBox(parts.map(p => p.box));
-    if (box.h > 0.75 * H || box.w < 0.25) continue;
+    if (box.h > 0.75 * H || box.w < 0.4 || box.h < 0.15 * H) continue; // sap ucundaki küçük kuyruk halka değil
     parts.forEach(p => { p.kind = 'accpart'; });
     parts[0].bowl = 'right'; parts[0].box = box;
     v.kind = 'accpart'; v.stem = true;
@@ -310,14 +314,16 @@ function promoteStemBlobs(prims) {
   };
   const low = prims.find(p => blob(p) && p.box.cy - v.box.maxY <= 1.0 && v.box.maxY - p.box.cy <= 0.6 &&
     p.box.cx < sx && p.box.minX < sx - 0.15 && p.box.maxX > sx - 0.9 && p.box.maxX < sx + (p.box.cx < sx - 0.1 ? 0.8 : 0.35));
-  const high = !low && prims.find(p => blob(p) && Math.abs(p.box.cy - v.box.minY) <= 0.7 &&
+  // sapın sağ üstünde (aşağı saplı nota) bemol halkasıyla karışma yok: açık halka da baş sayılır
+  const highBlob = p => blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5);
+  const high = !low && prims.find(p => highBlob(p) && Math.abs(p.box.cy - v.box.minY) <= 0.7 &&
     p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sx + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + 0.9);
   const b = low || high;
   if (!b) return;
   const cy = Math.max(v.box.minY - 0.3, Math.min(v.box.maxY + 0.3, b.box.cy));
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
-  b.filled = b.kind === 'dot' || ratio(b) >= 1.4 || !loop(b);
+  b.filled = b.kind === 'dot' || ratio(b) >= 1.4 || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < 1.4));
   b.kind = 'head'; b.promoted = true;
   b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + 1.2, y: cy + 0.42 }]);
 }
@@ -364,14 +370,24 @@ function xAtY(st, y) {
 
 function structuralAccidental(prims) {
   const bowl = prims.find(p => p.bowl);
-  const stems = prims.filter(p => p.stem || p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 0.9));
+  // dalgalı çizilmiş sap da sap sayılır (uzun, dar kıvrım)
+  const tallest = Math.max(0, ...prims.filter(p => p.kind === 'vline').map(p => p.box.h));
+  const stems = prims.filter(p => p.stem || p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 0.9) ||
+    (p.kind === 'curve' && tallest > 0 && p.box.h >= Math.max(1.4, 0.6 * tallest) && p.box.w <= 0.4 * p.box.h));
   // diyez/bemol çizgisi: sapı (sapların birini) kesmek ZORUNDA; kesmeyen kıvrım çizgi sayılmaz
   // eğik sapta kesişme, sapın o yükseklikteki x'ine göre (sus kancaları eğik sapa soldan değer, kesmez)
   const crosses = b => stems.some(st => { const sx = xAtY(st, b.box.cy); return b.box.minX < sx - 0.08 && b.box.maxX > sx + 0.08 &&
     b.box.cy > st.box.minY - 0.3 && b.box.cy < st.box.maxY + 0.3; });
   const barLike = p => !p.stem && !p.bowl && p.kind !== 'accpart' && ['hline', 'diag', 'short', 'curve', 'restbar'].includes(p.kind) &&
     p.box.w >= 0.35 && p.box.h < Math.max(0.9, p.box.w * 1.2) && !stems.includes(p);
-  const bars = prims.filter(p => barLike(p) && crosses(p));
+  let bars = prims.filter(p => barLike(p) && crosses(p));
+  // tek hamlede "Z" gibi çizilen iki çizgi: aradaki dik dönüş kolu çizgi sayılmaz
+  if (bars.length === 3) {
+    const sorted = bars.slice().sort((a, b) => a.box.cy - b.box.cy), mid = sorted[1];
+    const slope = b => b.box.h / Math.max(0.05, b.box.w);
+    if (mid.strokeIndex === sorted[0].strokeIndex && mid.strokeIndex === sorted[2].strokeIndex &&
+      slope(mid) > 1.6 * Math.max(slope(sorted[0]), slope(sorted[2])) && slope(mid) > 0.45) bars = [sorted[0], sorted[2]];
+  }
   const stray = prims.filter(p => barLike(p) && !crosses(p) && p.f.maxDim > 0.45);
   if (!bowl && stray.length) return null; // yapı belirsiz → şablonlara bırak
   if (bowl) {
@@ -392,7 +408,9 @@ function structuralAccidental(prims) {
   if (stems.length === 2 && bars.length === 3) return 'd8';
   if (stems.length === 2 && bars.length === 2) {
     const [l, r] = stems.slice().sort((a, b) => a.box.cx - b.box.cx);
-    const natural = r.box.minY - l.box.minY > 0.5 && r.box.maxY - l.box.maxY > 0.5;
+    // natürelde sağ sap aşağı kaymıştır (sol sap yukarıda başlar, sağ sap aşağıda biter)
+    const off = Math.max(0.35, 0.18 * (l.box.h + r.box.h) / 2);
+    const natural = r.box.minY - l.box.minY > off && r.box.maxY - l.box.maxY > off;
     return natural ? 'natural' : 'sharp';
   }
   return null;
@@ -408,8 +426,22 @@ function classifyAccidental(strokeList, prims, ctx) {
   if (st && allowed.includes(st)) return { name: st, score: Math.min(res ? res.score : PD_THRESHOLD, PD_THRESHOLD * 0.9), structural: true };
   // Batı sisteminde AEU'ya özgü bir arıza çizildi: düz ♭/♯ sanmak yerine kullanıcıyı uyar
   if (st && !allowed.includes(st)) { ctx.aeuHint = st; return null; }
+  // natürel: sol sap yukarıda, sağ sap aşağıda → mürekkep sol-üst ve sağ-alt köşede var, sağ-üst ve sol-alt köşede yok
+  if (res && res.name !== 'natural' && allowed.includes('natural') && strokeList.length <= 3) {
+    const c = cornerInk(strokeList);
+    if (c.TL && c.BR && !c.TR && !c.BL) { const n = ctx.pd.recognize(strokeList, ['natural']); if (n && n.score < PD_THRESHOLD * 1.3) return { name: 'natural', score: n.score }; }
+  }
   if (res && res.score < PD_THRESHOLD) return { name: res.name, score: res.score };
   return null;
+}
+
+/** Sınır kutusunun dört köşesindeki (üst/alt %22, sol/sağ %30) mürekkep */
+function cornerInk(strokeList) {
+  const pts = strokeList.flatMap(st => resample(st, 0.06)), b = bbox(pts);
+  const has = (fx, fy) => pts.filter(q => fx(q.x) && fy(q.y)).length >= 2;
+  const L = x => x < b.minX + 0.3 * b.w, R = x => x > b.maxX - 0.3 * b.w;
+  const T = y => y < b.minY + 0.22 * b.h, B = y => y > b.maxY - 0.22 * b.h;
+  return { TL: has(L, T), TR: has(R, T), BL: has(L, B), BR: has(R, B) };
 }
 
 // ---------- arıza yükseltme ----------
@@ -701,6 +733,29 @@ function stemFits(stem, head, tol = 0.6) {
   return null;
 }
 
+// Kollu sus (sekizlik/onaltılık/otuzikilik): uzun eğik çizginin ÜST bölümüne SOLDAN değen küçük kancalar.
+// Notada böyle bir düzen olmaz: yukarı saplı notanın başı sapın dibinde, aşağı saplınınki sapın sağında olur.
+function hookedRest(prims, heads, gbox) {
+  const lines = prims.filter(p => p.kind === 'vline' && p.box.h >= 2.2);
+  if (lines.length !== 1 || heads.length > 3) return null;
+  const v = lines[0];
+  // susun gövdesi sağa yatıktır (üst ucu sağda); nota sapı dik durur
+  const pts = v.pts || [], topPt = pts.reduce((a, q) => (q.y < a.y ? q : a), pts[0] || { x: 0, y: 0 }), botPt = pts.reduce((a, q) => (q.y > a.y ? q : a), pts[0] || { x: 0, y: 0 });
+  if (topPt.x - botPt.x < 0.25 * v.box.h * 0.25 + 0.2) return null;
+  const ok = heads.every(h => h.f.maxDim <= 0.95 && (h.filled || heads.length > 1) && h.box.cx < xAtY(v, h.box.cy) - 0.1 && h.box.maxX > xAtY(v, h.box.cy) - 0.5 &&
+    h.box.cy < v.box.minY + 0.7 * v.box.h);
+  if (!ok) return null;
+  const top = Math.min(...heads.map(h => h.box.minY));
+  if (top - v.box.minY > 1.0) return null; // çizgi en üst kancanın çok üstüne çıkıyorsa sap
+  // ayrı çizilmiş diğer küçük kancalar da kol sayılır
+  const extra = prims.filter(p => !heads.includes(p) && p !== v && ['curve', 'dot', 'diag', 'hline', 'short'].includes(p.kind) &&
+    p.f.maxDim <= 1.0 && p.box.cx < xAtY(v, p.box.cy) && p.box.cy < v.box.minY + 0.7 * v.box.h &&
+    !heads.some(h => Math.abs(h.box.cy - p.box.cy) < 0.45));
+  const n = Math.min(3, heads.length + extra.length);
+  const dur = ['8', '8', '16', '32'][n];
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur } }], label: { '8': 'Sekizlik', '16': 'Onaltılık', '32': 'Otuzikilik' }[dur] + ' sus' };
+}
+
 /** stemFits'in gevşek hâli: baş ile sap arasında ~1 aralığa kadar boşluk */
 function stemFitsLoose(stem, head) {
   const sx = (stem.box.minX + stem.box.maxX) / 2, hb = head.box;
@@ -943,8 +998,11 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
 
   // ölçü çizgisi
   const vls = prims.filter(p => p.kind === 'vline');
-  const dotsP = prims.filter(p => p.kind === 'dot');
-  if (vls.length && vls.length + dotsP.length === prims.length && vls.length <= 2) {
+  // çizginin ucundaki küçük kuyruk (kalem kalkarken) yok sayılır
+  const tail = p => p.kind !== 'vline' && p.f.maxDim < 0.7 && vls.some(v => (p.strokeIndex === v.strokeIndex || p.kind === 'dot') &&
+    Math.abs(p.box.cx - v.box.cx) < 0.6 && (Math.abs(p.box.cy - v.box.minY) < 0.6 || Math.abs(p.box.cy - v.box.maxY) < 0.6));
+  const dotsP = prims.filter(p => p.kind === 'dot' && !tail(p));
+  if (vls.length && vls.length + dotsP.length + prims.filter(tail).length === prims.length && vls.length <= 2) {
     const covers = vls.every(v => Math.min(v.box.maxY, 4) - Math.max(v.box.minY, 0) >= 2.5);
     if (covers) {
       const x = vls.reduce((a, v) => a + v.box.cx, 0) / vls.length;
@@ -993,7 +1051,7 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     const zigzag = strokes.length === 1 && gbox.h >= 1.4 * gbox.w && zz.n >= 3;
     // tek hamle, boydan boya zikzak → dörtlük sus. Sekizlik susun dönüşleri yalnız tepedeki kancada toplanır.
     const tallZig = zz.n >= 3 && zz.span >= 0.5 * gbox.h && gbox.h >= 0.8 * gbox.w;
-    if (((zigzag && gbox.h >= 1.8 * gbox.w) || tallZig) && rest && rest.name !== 'qrest') { const q = pd.recognize(strokes, ['qrest']); if (q && q.score < PD_THRESHOLD * 1.5) rest = q; }
+    if (((zigzag && gbox.h >= 1.8 * gbox.w) || tallZig) && rest && rest.name !== 'qrest') { const q = pd.recognize(strokes, ['qrest']); if (q && q.score < PD_THRESHOLD * 1.5 && q.score < rest.score * 1.6) rest = q; }
     // birden çok ayrı kanca + tek uzun çizgi: kollu sus (arızanın çizgileri sapı keser, yapısal tanınır)
     const hooked = hooks >= 2 && rest && rest.name !== 'qrest';
     if (acc && !acc.structural && rest && rest.score < PD_THRESHOLD * 1.3 && ((stemless && rest.score <= acc.score * 1.15) || zigzag || hooked)) pres = { ...rest, kind: 'rest' };

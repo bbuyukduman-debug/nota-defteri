@@ -128,6 +128,10 @@ function scribbleBar(x, cy) {
   }
   const r108 = recognizeGroup([one, D([[0.5, 0], [0.1, 0.5], [0.1, 1.5], [0.5, 2], [0.9, 1.5], [0.9, 0.5], [0.5, 0]], 6.0, 0.05), eight(5.8, 2.1)], zctx);
   check('aksak 10/8', r108.ops[0] && r108.ops[0].symbol ? `${r108.ops[0].symbol.num}/${r108.ops[0].symbol.den}` : 'yok', '10/8');
+  // ucunda kuyruk olan ölçü çizgisi; "Z" gibi tek hamlede çizilmiş diyez çizgileri
+  check('kuyruklu ölçü çizgisi', sum(recognizeGroup([poly([[20, 0], [20, 3.95], [20.25, 3.75]])], ctxEmpty)), 'bar:single');
+  const zSharp = [poly([[8.35, 0.6], [8.32, 3.5]]), poly([[8.95, 0.4], [8.92, 3.35]]), poly([[8.0, 1.7], [9.3, 1.38], [8.0, 2.6], [9.3, 2.28]])];
+  check('Z biçimli diyez', sum(recognizeGroup(zSharp, { ...ctxEmpty, system: 'aeu' })), 'pendingAcc:sharp');
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');
