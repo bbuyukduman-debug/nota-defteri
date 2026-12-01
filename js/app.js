@@ -13,6 +13,7 @@ import { printDoc } from './print.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { importMuseScore } from './importmscx.js';
+import { openCollect } from './collect.js';
 
 const $ = id => document.getElementById(id);
 const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
@@ -1104,6 +1105,13 @@ $('exportLog').onclick = () => {
   const log = store.get('nd.reclog', []);
   if (!log.length) { toast('Tanıma kaydı boş'); return; }
   download('tanima-kaydi.json', JSON.stringify({ app: 'Nota Defteri', templates: templates.length, log }, null, 0), 'application/json');
+};
+$('collectBtn').onclick = () => {
+  $('menu').close();
+  openCollect({
+    zoom: () => S(), touchDraws, download, toast, system: doc.system,
+    isPen: () => { penSeenAt = Date.now(); if (!penDevice) { penDevice = true; store.set('nd.penDevice', true); } },
+  });
 };
 $('saveDoc').onclick = () => download(safeName() + '.json', JSON.stringify(doc, null, 1), 'application/json');
 $('exportXml').onclick = () => download(safeName() + '.musicxml', toMusicXML(doc), 'application/vnd.recordare.musicxml+xml');

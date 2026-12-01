@@ -255,7 +255,7 @@ function flagSvg(x, y, dir, count) {
   return out;
 }
 
-function restSvg(dur, x) {
+export function restSvg(dur, x) {
   if (dur === 'w') return `<rect x="${f(x - 0.6)}" y="1" width="1.2" height="0.5" fill="currentColor"/>`;
   if (dur === 'h') return `<rect x="${f(x - 0.6)}" y="1.5" width="1.2" height="0.5" fill="currentColor"/>`;
   if (dur === 'q') {

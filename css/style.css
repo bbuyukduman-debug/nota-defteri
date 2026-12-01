@@ -202,3 +202,25 @@ dialog#library { max-width: min(760px, calc(100% - 24px)); width: 100%; }
   #print .printsvg .ledger { stroke-width: 0.08; }
   #print .printsvg .measno { font: italic 1.2px Georgia, "Times New Roman", serif; fill: #000; }
 }
+
+/* ---------- yazı toplama ---------- */
+dialog#collect { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border-radius: 0; }
+.collect { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; height: 100%; box-sizing: border-box; }
+.collect .chead { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 20px; }
+.collect .ctarget { display: flex; align-items: center; gap: 14px; }
+.collect .ref { width: 100px; height: 128px; color: var(--panel-text); background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+.collect .ref .st { stroke: var(--staff); stroke-width: 0.09; }
+.collect .cname { font-size: 22px; font-weight: 700; }
+.collect .chint { font-size: 14px; opacity: .75; margin-top: 2px; }
+.collect .cprog { font-size: 13px; min-width: 200px; }
+.collect .cbar { height: 6px; background: var(--line); border-radius: 3px; margin-top: 6px; overflow: hidden; }
+.collect .cbar > div { height: 100%; background: var(--accent); width: 0; }
+.collect .cpad { flex: 1; display: flex; align-items: center; justify-content: center; overflow: auto; background: var(--paper); border-radius: 12px; border: 1px solid var(--line); }
+.collect #cSvg { touch-action: none; display: block; }
+.collect #cSvg .st { stroke: var(--staff); stroke-width: 0.06; }
+.collect #cSvg .ink { fill: none; stroke: var(--ink); stroke-width: 0.13; stroke-linecap: round; stroke-linejoin: round; }
+.collect .cbtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+.collect .cbtns button { font: inherit; font-size: 16px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; }
+.collect .cbtns button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; min-width: 140px; }
+.collect .cbtns button.danger { color: var(--bad); }
+.collect .cfoot button { font-size: 14px; padding: 8px 12px; }

@@ -1,9 +1,9 @@
 // Çevrimdışı önbellek: uygulama bir kez açıldıktan sonra internetsiz çalışır.
-const VERSION = 'nd-v31';
+const VERSION = 'nd-v32';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/audio.js', './js/accidentals.js', './js/glyphs.js', './js/model.js', './js/musicxml.js', './js/pdollar.js',
-  './js/recognizer.js', './js/render.js', './js/templates.js', './js/library.js', './js/lyrics.js', './js/importxml.js', './js/importmscx.js', './js/print.js',
+  './js/recognizer.js', './js/render.js', './js/templates.js', './js/library.js', './js/lyrics.js', './js/importxml.js', './js/importmscx.js', './js/print.js', './js/collect.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
 ];
 
