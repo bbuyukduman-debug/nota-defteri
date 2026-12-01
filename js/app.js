@@ -725,10 +725,13 @@ function applyOp(op, staff, strokes) {
     case 'beam': {
       const syms = op.ids.map(find).filter(Boolean);
       const same = syms.every(s => s.beam && s.beam === syms[0].beam);
-      if (same) syms.forEach(s => { s.dur = DURS[Math.min(DURS.length - 1, DURS.indexOf(s.dur) + 1)]; });
+      // levels: her notaya düşen kiriş sayısı (birlikte çekilmiş ikinci kiriş, kısa kanca kiriş)
+      const lv = s => (op.levels && op.levels[s.id]) || 1;
+      const step = (d, n) => DURS[Math.min(DURS.length - 1, DURS.indexOf(d) + n)];
+      if (same) syms.forEach(s => { s.dur = step(s.dur, lv(s)); });
       else {
         const b = 'b' + (doc.nextId++);
-        syms.forEach(s => { s.beam = b; if (['w', 'h', 'q'].includes(s.dur)) s.dur = '8'; });
+        syms.forEach(s => { s.beam = b; s.dur = step('q', lv(s)); });
       }
       return [];
     }

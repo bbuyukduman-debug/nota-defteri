@@ -149,6 +149,20 @@ function scribbleBar(x, cy) {
     const r5 = recognizeGroup([...five, eight(5.5, 2.1)], zctx);
     check('üst çizgisi ayrı "5" → 5/8', r5.ops[0] && r5.ops[0].symbol ? `${r5.ops[0].symbol.num}/${r5.ops[0].symbol.den}` : 'yok', '5/8');
   }
+  // kullanıcı bildirimi: noktalı 8'lik/16'lık, birlikte çekilen iki kiriş, 8'lik + iki 16'lık
+  {
+    const big = (cx, cy, r) => Array.from({ length: 13 }, (_, i) => ({ x: cx + r * Math.cos(i / 12 * 6.28), y: cy + r * Math.sin(i / 12 * 6.28) }));
+    const n8 = [scribble(10, 3), line(10.6, 3, 10.6, -0.2), poly([[10.6, -0.2], [11.0, 0.5], [11.4, 1.1], [11.2, 1.7]])];
+    check('noktalı 8\'lik (iri nokta)', sum(recognizeGroup([...n8, big(11.3, 2.9, 0.28)], ctxEmpty)), '8.:2');
+    const mk = (i, dur = 'q') => ({ id: 'n' + i, x: 10 + i * 2, heads: [{ x: 10 + i * 2, y: 3 }], hasStem: true, stemDir: 'up', tip: { x: 10.6 + i * 2, y: 0 }, dur });
+    const four = [0, 1, 2, 3].map(i => mk(i));
+    const r4 = recognizeGroup([line(10.6, 0, 16.6, 0), line(10.6, 0.6, 16.6, 0.6)], { ...ctxEmpty, notes: four });
+    check('iki kiriş birlikte → 4×16', r4.ops[0] && r4.ops[0].op === 'beam' ? Object.values(r4.ops[0].levels).join(',') : 'yok', '2,2,2,2');
+    const r3 = recognizeGroup([line(10.6, 0, 14.6, 0), line(12.6, 0.6, 14.6, 0.6)], { ...ctxEmpty, notes: four.slice(0, 3) });
+    check('8\'lik + iki 16\'lık kirişi', r3.ops[0] && r3.ops[0].op === 'beam' ? r3.ops[0].ids.map(id => r3.ops[0].levels[id]).join(',') : 'yok', '1,2,2');
+    const one = sum(recognizeGroup([big(10.95, 2.9, 0.25)], { ...ctxEmpty, notes: [{ ...mk(0), x: 10, dur: '8' }] }));
+    check('sonradan iri nokta', one, 'mod:{"dots":1}');
+  }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');

@@ -235,6 +235,7 @@ export function recognizeGroup(strokes, ctx) {
     const side = singleStrokeFlat(strokes[0]);
     if (side) { prims.forEach(p => { if (p.kind === 'head') p.kind = 'accpart'; }); ctx._forceAcc = side; }
   }
+  markDotBlobs(prims, ctx);
   promoteStemBlobs(prims);
   compositeHead(prims, strokes);
   let heads = prims.filter(p => p.kind === 'head');
@@ -823,6 +824,69 @@ function stemFits(stem, head, tol = 0.6) {
   return null;
 }
 
+/**
+ * Mevcut notaların sap uçlarına çekilen kiriş çizgileri. Her çizgi kapsadığı notalara bir kiriş düzeyi ekler:
+ * uzun çizgi (≥ 2 sap) ana kiriş; kısa çizgi tek sapa da değebilir (noktalı ritimlerdeki kanca kiriş).
+ * Döndürür: { op: 'beam', ids, levels: {id: kiriş sayısı} } ya da null
+ */
+function recognizeBeamLines(prims, notes) {
+  if (!prims.length || prims.length > 3) return null;
+  const lineLike = p => (['hline', 'diag', 'restbar'].includes(p.kind) || (p.kind === 'curve' && p.f.straight > 0.75)) && p.box.w >= 0.6 && p.box.h < Math.max(1.0, 0.6 * p.box.w);
+  if (!prims.every(lineLike)) return null;
+  const stems = notes.filter(n => n.tip && n.dur !== 'w');
+  if (stems.length < 1) return null;
+  const lines = prims.map(p => {
+    const a = p.pts[0], b = p.pts[p.pts.length - 1];
+    const [l, r] = a.x < b.x ? [a, b] : [b, a];
+    const lineY = x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x);
+    // ana kiriş sap ucuna yakın; alt kirişler ucun ~0,5–1 aralık içeri yanında
+    const hit = stems.filter(n => n.tip.x >= l.x - 0.6 && n.tip.x <= r.x + 0.6 && Math.abs(lineY(n.tip.x) - n.tip.y) < 1.6);
+    return { p, l, r, hit };
+  });
+  const full = lines.filter(L => L.hit.length >= 2);
+  if (!full.length) {
+    // yalnız kısa çizgi(ler): zaten kirişli bir notaya ek kiriş (ör. noktalı sekizlik + onaltılık)
+    const stub = lines.filter(L => L.hit.length === 1 && L.hit[0].beam && L.p.box.w <= 1.6);
+    if (!stub.length || stub.length !== lines.length) return null;
+    const levels = {};
+    for (const L of stub) levels[L.hit[0].id] = (levels[L.hit[0].id] || 0) + 1;
+    return { ops: [{ op: 'beam', ids: Object.keys(levels), levels }], label: 'Kiriş' };
+  }
+  // ana kiriş: en uzun çizgi; uçları arasındaki bütün notalar gruba girer
+  const main = full.slice().sort((a, b) => (b.r.x - b.l.x) - (a.r.x - a.l.x))[0];
+  const x0 = Math.min(...main.hit.map(n => n.x)), x1 = Math.max(...main.hit.map(n => n.x));
+  const ids = notes.filter(n => n.dur !== 'w' && n.x >= x0 - 0.01 && n.x <= x1 + 0.01).map(n => n.id);
+  const levels = {};
+  for (const id of ids) levels[id] = 0;
+  for (const L of lines) {
+    const cover = L === main ? ids : L.hit.map(n => n.id).filter(id => id in levels);
+    for (const id of cover) levels[id]++;
+  }
+  for (const id of ids) if (!levels[id]) levels[id] = 1;
+  return { ops: [{ op: 'beam', ids, levels }], label: lines.length > 1 ? `Kiriş ×${lines.length}` : 'Kiriş' };
+}
+
+// Uzatma noktası el yazısında küçük bir leke olarak da yazılır (≈ 0,3–0,6 aralık): bir nota başının hemen sağındaki,
+// o baştan belirgin küçük leke noktadır, ikinci baş (akor) ya da birlik nota değil.
+function markDotBlobs(prims, ctx) {
+  const blobs = prims.filter(p => ['head', 'curve', 'short', 'diag', 'restbar'].includes(p.kind) && p.f.maxDim <= 0.65 && p.f.minDim >= 0.08);
+  if (!blobs.length) return;
+  const heads = prims.filter(p => p.kind === 'head' && !blobs.includes(p));
+  const stemLike = prims.filter(p => p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 1.0));
+  for (const b of blobs) {
+    // sapı olan küçük baş (küçük yazılmış nota) nokta değildir
+    if (stemLike.some(v => stemFits(v, b) || stemFitsLoose(v, b) || boxDist(b.box, { x: v.box.cx, y: Math.max(v.box.minY, Math.min(v.box.maxY, b.box.cy)) }) < 0.35)) continue;
+    const nearHead = heads.some(h => b.box.cx - h.box.maxX > -0.1 && b.box.cx - h.box.maxX < 2.0 && Math.abs(b.box.cy - h.box.cy) < 1.0 &&
+      b.f.maxDim <= 0.7 * h.f.maxDim);
+    // ayrı yazılmış nokta: mevcut bir notanın başının hemen sağında, tek başına
+    const nearNote = prims.length === 1 && (ctx.notes || []).some(n => n.heads.some(h => {
+      const dx = b.box.cx - (h.x + HEAD_RX);
+      return dx > -0.2 && dx < 2.0 && Math.abs(b.box.cy - h.y) < 1.0;
+    }));
+    if (nearHead || nearNote) b.kind = 'dot';
+  }
+}
+
 // Kollu sus (sekizlik/onaltılık/otuzikilik): uzun eğik çizginin ÜST bölümüne SOLDAN değen küçük kancalar.
 // Notada böyle bir düzen olmaz: yukarı saplı notanın başı sapın dibinde, aşağı saplınınki sapın sağında olur.
 function hookedRest(prims, heads, gbox) {
@@ -1030,11 +1094,14 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   }).sort((a, b) => a.x - b.x);
 
   // aynı notaları bağlayan birden çok kiriş tek kiriş grubudur
+  // kirişler ortak notası olan tek bir gruptur (ana kiriş + alt kirişler)
   const beamOps = [];
   for (const hit of beams) {
     const grp = notes.filter(n => hit.includes(n._stem));
-    if (!beamOps.some(b => b.length === grp.length && b.every(n => grp.includes(n)))) beamOps.push(grp);
+    const ov = beamOps.find(b => b.some(n => grp.includes(n)));
+    if (ov) grp.forEach(n => { if (!ov.includes(n)) ov.push(n); }); else beamOps.push(grp);
   }
+  beamOps.forEach(b => b.sort((a, c) => a.x - c.x));
   notes.forEach(n => delete n._stem);
 
   // çarpma: küçük notayı sağındaki (aynı gruptaki ya da mevcut) asıl notaya bağla
@@ -1181,21 +1248,10 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
   const confidentAcc = pres && pres.kind === 'acc' && (pres.structural || pres.score < PD_THRESHOLD * 0.65) &&
     (keyZone || notes.some(n => n.heads.some(h => h.x > gbox.maxX && h.x - gbox.maxX < 3.5 && Math.abs(h.y - accRefY(pres.name, gbox)) < 1.2)));
 
-  // kiriş (mevcut sap uçlarını birleştiren çizgi)
-  if (prims.length === 1 && ['hline', 'diag', 'curve'].includes(prims[0].kind) && gbox.w >= 1.3) {
-    const p = prims[0];
-    if (p.kind !== 'curve' || p.f.straight > 0.75) {
-      const a = p.pts[0], b = p.pts[p.pts.length - 1];
-      const [l, r] = a.x < b.x ? [a, b] : [b, a];
-      const lineY = x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x);
-      const hit = notes.filter(n => n.tip && n.tip.x >= l.x - 0.9 && n.tip.x <= r.x + 0.9 && Math.abs(lineY(n.tip.x) - n.tip.y) < 1.2);
-      if (hit.length >= 2) {
-        // uçlar arasında kalan notalar da (sapı ters yöne bakıyor olsa bile) kirişe girer
-        const x0 = Math.min(...hit.map(n => n.x)), x1 = Math.max(...hit.map(n => n.x));
-        const ids = notes.filter(n => n.dur !== 'w' && n.x >= x0 - 0.01 && n.x <= x1 + 0.01).map(n => n.id);
-        return { ops: [{ op: 'beam', ids }], label: 'Kiriş' };
-      }
-    }
+  // kiriş(ler): mevcut sap uçlarını birleştiren 1–3 çizgi (birlikte çekilmiş ikinci/üçüncü kiriş, kısa kanca kiriş)
+  {
+    const beamOp = recognizeBeamLines(prims, notes);
+    if (beamOp) return beamOp;
   }
 
   // bayrak (mevcut sap ucuna)
