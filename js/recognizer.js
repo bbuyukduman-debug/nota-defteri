@@ -114,7 +114,9 @@ function classifyPart(pts, strokeIndex) {
   const aspect = f.w / Math.max(f.h, 0.01);
   const closed = f.chord < 0.6 * f.maxDim;
   if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= 1.45) && r >= 0.7) {
-    return { ...base, kind: 'head', filled: r >= 1.5 }; // HOMUS: boş baş r ≤ ~1.3, dolu baş r ≥ ~1.6
+    // dolu baş: karalama ≥ ~1,2–1,4 tur. Küçük yazılmış başta kalem izi başı zaten doldurur, eşik düşük.
+    // (kullanıcı örnekleri: boş baş ≤ 1,1 tur; hızlı karalanmış küçük dolu baş 1,2–1,6 tur)
+    return { ...base, kind: 'head', filled: r >= (f.maxDim <= 0.8 ? 1.2 : 1.4) };
   }
   return { ...base, kind: 'curve' };
 }

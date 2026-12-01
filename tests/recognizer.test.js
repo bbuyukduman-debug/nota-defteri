@@ -163,6 +163,13 @@ function scribbleBar(x, cy) {
     const one = sum(recognizeGroup([big(10.95, 2.9, 0.25)], { ...ctxEmpty, notes: [{ ...mk(0), x: 10, dur: '8' }] }));
     check('sonradan iri nokta', one, 'mod:{"dots":1}');
   }
+  // tanıma kaydından: hızlı karalanmış küçük dolu baş (≈1,3 tur) dörtlüktür, ikilik değil
+  {
+    const quick = Array.from({ length: 34 }, (_, i) => { const a = i / 33 * Math.PI * 2 * 1.3; return { x: 8 + 0.3 * Math.cos(a), y: 3 + 0.22 * Math.sin(a) }; });
+    check('hızlı küçük dolu baş + sap = dörtlük', sum(recognizeGroup([quick, line(8.32, 3, 8.32, 0.9)], ctxEmpty)), 'q:2');
+    const hollowSmall = Array.from({ length: 30 }, (_, i) => { const a = i / 29 * Math.PI * 2 * 1.02; return { x: 8 + 0.32 * Math.cos(a), y: 3 + 0.24 * Math.sin(a) }; });
+    check('küçük boş baş + sap = ikilik', sum(recognizeGroup([hollowSmall, line(8.33, 3, 8.33, 0.9)], ctxEmpty)), 'h:2');
+  }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');
