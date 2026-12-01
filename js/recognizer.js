@@ -851,8 +851,14 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       if (p.fromStemEnd && p.strokeIndex === s.prim.strokeIndex) return true;
       // ikinci/üçüncü bayrak sapın daha aşağısından (yukarı saplıda) başlar: sapa değen, sağdaki parça
       const onStem = p.box.cx > s.sx + 0.1 && p.box.minX <= s.sx + 0.45 && p.box.minX >= s.sx - (p.box.maxX > s.sx + 0.6 ? 0.8 : 0.4) &&
-        (s.dir === 'up' ? p.box.minY >= s.tip.y - 0.5 && p.box.minY <= s.tip.y + 2.2 : p.box.maxY <= s.tip.y + 0.5 && p.box.maxY >= s.tip.y - 2.2);
+        (s.dir === 'up' ? p.box.minY >= s.tip.y - 0.5 && p.box.minY <= s.tip.y + 2.8 : p.box.maxY <= s.tip.y + 0.5 && p.box.maxY >= s.tip.y - 2.8);
       if (onStem) return true;
+      // sapı çapraz kesen kısa çizgi (bazı yazarlar bayrağı böyle atar); sap ucuna yakın bölümde
+      const sxy = xAtY(s.prim, p.box.cy);
+      const slash = ['diag', 'hline', 'short', 'curve'].includes(p.kind) && p.f.maxDim >= 0.6 && p.f.maxDim <= 1.7 && p.box.h < 1.2 &&
+        p.box.minX < sxy - 0.1 && p.box.maxX > sxy + 0.1 &&
+        (s.dir === 'up' ? p.box.cy > s.tip.y - 0.3 && p.box.cy < s.tip.y + 2.6 : p.box.cy < s.tip.y + 0.3 && p.box.cy > s.tip.y - 2.6);
+      if (slash) return true;
       // sağda aşağı inen bayrak kolu (dikey parça), üst ucu sap ucunun hizasında
       if (s.dir === 'up' && p.kind === 'vline' && p.box.cx > s.sx + 0.3 && p.box.cx < s.sx + 1.7 &&
         Math.abs(p.box.minY - s.tip.y) < 0.8 && p.box.h < 0.8 * s.prim.box.h) return true;
@@ -1042,7 +1048,7 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
       if (mb.h > 0.6 * gbox.h && top.length > 3 && reversals(top, 'x', 0.15) >= 1) hooks++;
     }
     if (rest && ['erest', 'srest', 'trest'].includes(rest.name) && hooks >= 2) {
-      const want = hooks >= 3 ? 'trest' : hooks >= 2 ? (rest.name === 'trest' ? 'trest' : 'srest') : null;
+      const want = hooks >= 3 ? 'trest' : hooks === 2 ? 'srest' : null;
       if (want && want !== rest.name) { const r2 = pd.recognize(strokes, [want]); if (r2 && r2.score < PD_THRESHOLD * 1.3) rest = r2; }
     }
     // sapı olmayan (dikey çizgisiz) şekil arıza olamaz: bütün AEU/Batı arızalarında sap var
