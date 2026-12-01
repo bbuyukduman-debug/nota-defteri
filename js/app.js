@@ -181,15 +181,42 @@ function printPiece(d) {
 }
 function newId() { return 's' + (doc.nextId++); }
 
-// Tanıma kaydı: son 150 tanıma ve düzeltme (cihazda). Tanımayı el yazınıza göre ayarlamak için dışa aktarılabilir.
-const REC_MAX = 150;
+// Tanıma kaydı (cihazda): her tanıma (mürekkebiyle) ve sonradan yapılan her düzeltme.
+// Tanınan her sembol, kendisini üreten tanımanın kimliğini (rid) taşır; düzeltmeler bu kimlikle kaydedilir.
+// Böylece "tanıyıcı X dedi, kullanıcı Y'ye çevirdi" çiftleri çıkar. Boyut sınırı: ~1,5 MB ≈ 600 tanıma (en eskiler silinir).
+const REC_MAX_CHARS = 1500000; // eserlere ve geri alma geçmişine yer bırakmak için (cihaz deposu ~5 MB)
 function logRec(entry) {
   try {
     const log = store.get('nd.reclog', []);
     log.push({ t: Date.now(), system: doc.system, zoom: settings.zoom, ...entry });
-    while (log.length > REC_MAX) log.shift();
-    if (!store.set('nd.reclog', log)) store.set('nd.reclog', log.slice(-40));
+    let json = JSON.stringify(log);
+    while (json.length > REC_MAX_CHARS && log.length > 50) { log.splice(0, Math.ceil(log.length / 10)); json = JSON.stringify(log); }
+    if (!store.set('nd.reclog', log)) store.set('nd.reclog', log.slice(-Math.ceil(log.length / 2)));
   } catch { /* kayıt tutulamadı */ }
+}
+let ridSeq = 0;
+const newRid = () => 'r' + Date.now().toString(36) + (ridSeq++).toString(36);
+/** Sembolün kısa tanımı (kayıt için): tür, süre, nokta, perdeler/arızalar, tür ayrıntıları */
+function symDesc(s) {
+  if (!s) return null;
+  const d = { type: s.type };
+  if (s.dur) d.dur = s.dur;
+  if (s.dots) d.dots = s.dots;
+  if (s.heads) d.heads = s.heads.map(h => h.p + (h.acc ? ':' + h.acc : ''));
+  if (s.graces && s.graces.length) d.graces = s.graces.length;
+  if (s.orn) d.orn = s.orn;
+  if (s.kind) d.kind = s.kind;
+  if (s.type === 'timesig') { d.num = s.num; d.den = s.den; }
+  if (s.type === 'keysig') d.accs = s.accs.map(a => a.p + ':' + a.acc);
+  if (s.beam) d.beam = true;
+  if (s.tie) d.tie = true;
+  return d;
+}
+/** Kullanıcının tanınmış bir sembolde yaptığı değişikliği kaydet */
+function logFix(s, action, before, after, extra = {}) {
+  if (!s || !s.rid) return;
+  if (after && JSON.stringify(before) === JSON.stringify(after)) return;
+  logRec({ kind: 'fix', rid: s.rid, id: s.id, action, from: before, to: after || null, ...extra });
 }
 
 // Nota alanı satır başı alanlarının (donanım genişledikçe) sağında kalsın: gerekirse satırın notalarını sağa kaydır.
@@ -555,7 +582,14 @@ function finalizeGroup() {
   pendingAcc = pendingAcc.filter(p => Date.now() - p.t < 20000);
   const ctx = contextFor(g.staff);
   const res = recognizeGroup(strokes, ctx);
-  logRec({ kind: 'rec', staff: g.staff, ink: inkOf(strokes), label: res.label, ops: res.ops.map(o => o.op + (o.acc ? ':' + o.acc : '') + (o.notes ? ':' + o.notes.map(n => n.dur + n.heads.map(h => h.p + (h.acc || '')).join('+')).join(' ') : '') + (o.symbol ? ':' + o.symbol.type : '')) });
+  const rid = newRid();
+  const gx = strokes.flat().reduce((a, q) => a + q.x, 0) / Math.max(1, strokes.flat().length);
+  const recEntry = {
+    kind: 'rec', rid, staff: g.staff, ink: inkOf(strokes), label: res.label,
+    header: !!(ctx.zones && gx < ctx.zones.musicStart), near: (ctx.notes || []).length,
+    ops: res.ops.map(o => o.op + (o.acc ? ':' + o.acc : '') + (o.notes ? ':' + o.notes.map(n => n.dur + n.heads.map(h => h.p + (h.acc || '')).join('+')).join(' ') : '') + (o.symbol ? ':' + o.symbol.type : '')),
+  };
+  if (!res.ops.length) logRec(recEntry);
   if (ctx.aeuHint && !res.ops.length) {
     g.strokes.forEach(s => s.el.remove());
     toast(`${accLabel(ctx.aeuHint, 'aeu')} algılandı, ama bu notanın yazım sistemi Batı. Üstteki "Batı" düğmesine dokunup AEU'ya geçin.`, true);
@@ -573,8 +607,19 @@ function finalizeGroup() {
   }
   g.strokes.forEach(s => s.el.remove());
   pushUndo();
+  const beforeMap = new Map(doc.symbols.map(x => [x.id, { s: x, d: JSON.stringify(symDesc(x)) }]));
   let soundIds = [];
   for (const op of res.ops) soundIds = soundIds.concat(applyOp(op, g.staff, strokes));
+  // bu tanımanın oluşturduğu/değiştirdiği semboller; silinen tanınmış sembol (karalama) düzeltme sayılır
+  const touched = [];
+  for (const x of doc.symbols) {
+    const b = beforeMap.get(x.id);
+    if (!b || b.d !== JSON.stringify(symDesc(x))) { touched.push({ id: x.id, was: b ? JSON.parse(b.d) : null, now: symDesc(x) }); x.rid = rid; }
+  }
+  const alive = new Set(doc.symbols.map(x => x.id));
+  for (const [id, b] of beforeMap) if (!alive.has(id)) logFix(b.s, 'erase', JSON.parse(b.d), null);
+  recEntry.targets = touched;
+  logRec(recEntry);
   if (g.staff === doc.staves.length - 1) doc.staves.push({ clef: doc.staves[g.staff].clef });
   changed();
   if (res.label) toast(res.label);
@@ -720,6 +765,7 @@ function commitErase() {
   eraseBatch = null;
   if (!ids.length && !keyItems.length) { render(); return; }
   pushUndo();
+  for (const x of doc.symbols) if (ids.includes(x.id)) logFix(x, 'erase', symDesc(x), null);
   doc.symbols = doc.symbols.filter(s => !ids.includes(s.id));
   for (const k of keyItems) {
     const [id, p] = k.split('|');
@@ -850,7 +896,11 @@ function editSel(fn) {
   const s = selSym();
   if (!s) return;
   pushUndo();
+  const before = symDesc(s);
+  // arıza ayrı yazılıp sonra notaya bağlandıysa mürekkebi notada durur: düzeltmeyle birlikte kaydet
+  const accInk = s.heads ? s.heads.filter(h => h.accInk).map(h => ({ p: h.p, ink: h.accInk })) : [];
   fn(s);
+  logFix(s, 'edit', before, symDesc(s), accInk.length && JSON.stringify(before.heads) !== JSON.stringify(symDesc(s).heads) ? { accInk } : {});
   changed();
   openEditor();
 }
@@ -867,7 +917,6 @@ $('editor').addEventListener('click', e => {
       templates.push({ name: next, strokes: h.accInk.map(st => st.map(([x, y]) => ({ x, y }))) });
       store.set('nd.templates', templates);
       pd = createPDollar(templates);
-      logRec({ kind: 'fix', from: h.acc, to: next, ink: h.accInk });
       delete h.accInk;
       setTimeout(() => toast(`Düzeltildi — bu yazımı "${accLabel(next, doc.system)}" olarak öğrendim`), 50);
     }
@@ -903,6 +952,7 @@ $('edToGrace').onclick = () => {
   const next = doc.symbols.filter(x => x.type === 'note' && x.staff === s.staff && x.x > s.x + 0.3).sort((a, b) => a.x - b.x)[0];
   if (!next) { toast('Sağında nota yok', true); return; }
   pushUndo();
+  logFix(s, 'toGrace', symDesc(s), null);
   next.graces = (next.graces || []).concat(s.heads.map(h => ({ p: h.p, acc: h.acc || null })));
   doc.symbols = doc.symbols.filter(x => x !== s);
   selected = next.id; selectedHeadP = next.heads[0].p;
@@ -957,7 +1007,7 @@ $('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.for
 const BAR_KINDS = ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final'];
 $('edBarKind').onclick = () => editSel(s => { s.kind = BAR_KINDS[(BAR_KINDS.indexOf(s.kind) + 1) % BAR_KINDS.length]; });
 $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
-$('edDelete').onclick = () => { const s = selSym(); if (!s) return; pushUndo(); doc.symbols = doc.symbols.filter(x => x !== s); closeEditor(); changed(); };
+$('edDelete').onclick = () => { const s = selSym(); if (!s) return; pushUndo(); logFix(s, 'delete', symDesc(s), null); doc.symbols = doc.symbols.filter(x => x !== s); closeEditor(); changed(); };
 $('edClose').onclick = closeEditor;
 $('edPlay').onclick = () => startPlayback(selected);
 $('edLoopStart').onclick = () => {
@@ -1050,7 +1100,11 @@ $('undo').onclick = () => {
   finalizeGroup();
   if (!undoStack.length) return;
   redoStack.push(snapshot());
+  const prev = doc.symbols;
   doc = restore(undoStack.pop());
+  // geri alınan tanıma (yeni oluşan sembol yok oldu): tanıyıcı yanlış anlamış olabilir
+  const now = new Set(doc.symbols.map(x => x.id)), seen = new Set();
+  for (const x of prev) if (x.rid && !now.has(x.id) && !seen.has(x.rid)) { seen.add(x.rid); logRec({ kind: 'undo', rid: x.rid, id: x.id, from: symDesc(x) }); }
   pendingAcc = [];
   updateUndoButtons(); changed();
 };
@@ -1104,7 +1158,9 @@ $('pdfDoc').onclick = () => { $('menu').close(); printPiece(doc); };
 $('exportLog').onclick = () => {
   const log = store.get('nd.reclog', []);
   if (!log.length) { toast('Tanıma kaydı boş'); return; }
-  download('tanima-kaydi.json', JSON.stringify({ app: 'Nota Defteri', templates: templates.length, log }, null, 0), 'application/json');
+  const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  download(`tanima-kaydi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'reclog', version: 2, templates: templates.length, log }, null, 0), 'application/json');
+  toast(`${log.filter(e => e.kind === 'rec').length} tanıma, ${log.filter(e => e.kind === 'fix' || e.kind === 'undo').length} düzeltme dışa aktarıldı`);
 };
 $('collectBtn').onclick = () => {
   $('menu').close();
