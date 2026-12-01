@@ -113,7 +113,7 @@ function classifyPart(pts, strokeIndex) {
   }
   const aspect = f.w / Math.max(f.h, 0.01);
   const closed = f.chord < 0.6 * f.maxDim;
-  if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= 1.45) && r >= 0.7) {
+  if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= (f.maxDim <= 0.8 ? 1.15 : 1.45)) && r >= 0.7) {
     // dolu baş: karalama ≥ ~1,2–1,4 tur. Küçük yazılmış başta kalem izi başı zaten doldurur, eşik düşük.
     // (kullanıcı örnekleri: boş baş ≤ 1,1 tur; hızlı karalanmış küçük dolu baş 1,2–1,6 tur)
     return { ...base, kind: 'head', filled: r >= (f.maxDim <= 0.8 ? 1.2 : 1.4) };
@@ -351,7 +351,8 @@ function promoteFor(prims, v) {
   const cy = Math.max(v.box.minY - 0.3, Math.min(v.box.maxY + 0.3, b.box.cy));
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
-  b.filled = b.kind === 'dot' || ratio(b) >= 1.4 || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < 1.4));
+  const fillR = b.f.maxDim <= 0.8 ? 1.2 : 1.4; // küçük başta daha az karalama yeter (bkz. classifyPart)
+  b.filled = b.kind === 'dot' || ratio(b) >= fillR || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
   b.kind = 'head'; b.promoted = true;
   b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + 1.2, y: cy + 0.42 }]);
 }
