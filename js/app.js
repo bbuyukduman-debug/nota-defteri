@@ -3,7 +3,8 @@
 import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS } from './model.js';
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
-import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf } from './recognizer.js';
+import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile } from './recognizer.js';
+import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
 import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
@@ -35,6 +36,7 @@ let doc = (docId && migrate(Lib.loadDoc(docId))) || newDoc();
 if (!docId) { docId = Lib.newId(); library.unshift({ id: docId, title: doc.title, updated: Date.now() }); Lib.saveLibrary(library); }
 Lib.setCurrentId(docId);
 let templates = store.get('nd.templates', []);
+setProfile(store.get('nd.profile', null));
 let pd = createPDollar(templates);
 
 let mode = 'pen';
@@ -49,6 +51,7 @@ let stopPlayback = null;
 let pendingAcc = [];      // {staff, x, y, acc, t}
 let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol kimlikleri)
 let rhythm = null;        // ritim toplama modu (aşağıda)
+let calib = null;         // "Kendini tanıt" modu (aşağıda)
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
@@ -78,6 +81,7 @@ function changed() {
   normalizeLayout();
   render();
   if (rhythm) rhythmStatus();
+  if (calib) calibStatus();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveNow();
@@ -86,7 +90,7 @@ function changed() {
 let storageWarned = false;
 function saveNow() {
   clearTimeout(saveTimer);
-  if (rhythm) return; // ritim toplama: geçici porte, eser kaydedilmez
+  if (rhythm || calib) return; // ritim toplama / kendini tanıt: geçici porte, eser kaydedilmez
   const ok = Lib.saveDoc(library, docId, doc, undoStack, redoStack);
   if (!ok && !storageWarned) { storageWarned = true; toast('Cihaz depolaması doldu — eski eserleri silin ya da .json olarak dışa aktarın', true); }
 }
@@ -94,6 +98,7 @@ function saveNow() {
 // ---------- defter ----------
 function openPiece(id) {
   if (rhythm) stopRhythm();
+  if (calib) stopCalib(false);
   finalizeGroup();
   saveNow();
   const d = Lib.loadDoc(id);
@@ -116,6 +121,7 @@ function addPiece(d) {
 }
 function newPiece() {
   if (rhythm) stopRhythm();
+  if (calib) stopCalib(false);
   const d = newDoc();
   d.system = doc.system || 'aeu';
   d.tempo = doc.tempo;
@@ -171,7 +177,7 @@ function renderLibrary() {
     list.appendChild(row);
   }
 }
-$('libBtn').onclick = () => { if (rhythm) stopRhythm(); finalizeGroup(); renderLibrary(); $('library').showModal(); };
+$('libBtn').onclick = () => { if (rhythm) stopRhythm(); if (calib) stopCalib(false); finalizeGroup(); renderLibrary(); $('library').showModal(); };
 $('libNew').onclick = () => { newPiece(); $('library').close(); };
 $('libImport').onclick = () => $('fileInput').click();
 
@@ -582,7 +588,7 @@ function strokeBox(pts) {
 function addStrokeToGroup(st) {
   const box = strokeBox(st.pts);
   const staff = staffOfY((box.minY + box.maxY) / 2);
-  if (rhythm) rhythm.strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
+  if (rhythm || calib) (rhythm || calib).strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
   if (group) {
     const gap = Math.max(box.minX - group.box.maxX, group.box.minX - box.maxX, 0);
     if (staff !== group.staff || gap > 2.5) finalizeGroup();
@@ -793,7 +799,7 @@ function eraseAt(pt) {
   pendingAcc = pendingAcc.filter(p => !(p.staff === staff && Math.abs(p.x - 0.5 - lp.x) < 1 && Math.abs(p.y - lp.y) < 1.5));
 }
 function commitErase() {
-  if (rhythm) rhythm.erases++;
+  if (rhythm || calib) (rhythm || calib).erases++;
   const ids = eraseBatch ? [...eraseBatch.ids] : [];
   const keyItems = eraseBatch && eraseBatch.keyItems ? [...eraseBatch.keyItems] : [];
   eraseBatch = null;
@@ -1135,7 +1141,7 @@ $('undo').onclick = () => {
   if (!undoStack.length) return;
   redoStack.push(snapshot());
   const prev = doc.symbols;
-  if (rhythm) rhythm.undos++;
+  if (rhythm || calib) (rhythm || calib).undos++;
   doc = restore(undoStack.pop());
   // geri alınan tanıma (yeni oluşan sembol yok oldu): tanıyıcı yanlış anlamış olabilir
   const now = new Set(doc.symbols.map(x => x.id)), seen = new Set();
@@ -1281,6 +1287,162 @@ function stopRhythm() {
   updateUndoButtons(); changed();
   toast('Ritim toplama bitti — örnekler Yazı toplama ekranından dışa aktarılır');
 }
+
+// ---------- "Kendini tanıt": örnek nota adım adım, gerçek portede ----------
+function calibTemplatesCount() { return templates.filter(t => t.calib).length; }
+function openCalibIntro(first = false) {
+  let d = $('calibIntro');
+  if (!d) { d = document.createElement('dialog'); d.id = 'calibIntro'; document.body.appendChild(d); }
+  const prof = store.get('nd.profile', null);
+  const profTxt = prof ? `<p class="hint">Son ayar: ${new Date(prof.date).toLocaleDateString('tr-TR')} · ${calibTemplatesCount()} kişisel şablon` +
+    `${prof.fill ? ` · dolu baş ≥ ${prof.fill} tur` : ''}${prof.stemMin ? ` · sap ≥ ${prof.stemMin}` : ''}${prof.dotMax ? ` · nokta ≤ ${prof.dotMax}` : ''} · bekleme ${prof.delay} ms</p>` : '';
+  d.innerHTML = `<form method="dialog" class="menu">
+    <h2>Uygulamayı yazınıza alıştıralım</h2>
+    <p>Örnek bir notanın işaretlerini (nota süreleri, kirişli gruplar, suslar, dokuz AEU arızası, ölçü rakamları, ölçü çizgileri)
+    portede <b>tek tek</b>, her zamanki gibi yazacaksınız. Uygulama yazınızı ölçüp tanımayı size göre ayarlar ve
+    yanlış tanıdığı yazımlarınızı öğrenir. Yaklaşık <b>8–10 dakika</b> sürer; her şey bu cihazda kalır.</p>
+    ${profTxt}
+    <div class="buttons">
+      ${prof ? '<button type="button" id="calibReset" class="danger">Ayarlarımı sıfırla</button>' : ''}
+      ${first ? '<button type="button" id="calibNever">Bir daha sorma</button>' : ''}
+      <button value="cancel">${first ? 'Şimdi değil' : 'Kapat'}</button>
+      <button type="button" id="calibStart" class="primary">Başla</button>
+    </div></form>`;
+  d.querySelector('#calibStart').onclick = () => { store.set('nd.calibAsked', true); d.close(); startCalib(); };
+  const never = d.querySelector('#calibNever'); if (never) never.onclick = () => { store.set('nd.calibAsked', true); d.close(); };
+  const reset = d.querySelector('#calibReset'); if (reset) reset.onclick = () => {
+    if (!confirm('Kişisel ayarlar ve "Kendini tanıt" ile öğrenilen şablonlar silinsin mi?')) return;
+    store.set('nd.profile', null); setProfile(null);
+    templates = templates.filter(t => !t.calib); store.set('nd.templates', templates); pd = createPDollar(templates);
+    settings.delay = 600; saveSettings();
+    d.close(); toast('Kişisel ayarlar sıfırlandı');
+  };
+  d.addEventListener('close', () => { if (first) store.set('nd.calibAsked', true); }, { once: true });
+  d.showModal();
+}
+function startCalib() {
+  if (rhythm) stopRhythm();
+  finalizeGroup(); saveNow();
+  calib = { stash: { doc, undo: undoStack, redo: redoStack }, idx: 0, strokes: [], erases: 0, undos: 0, results: [], firstOk: {}, wrong: [], learned: [] };
+  const sys = doc.system;
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  let bar = $('rhythmBar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
+  bar.innerHTML = `<div class="rref" id="kRef"></div>
+    <div class="rtext"><div class="rname" id="kName"></div><div class="rhint" id="kHint"></div><div class="rstat" id="kStat"></div><div class="rprog" id="kProg"></div></div>
+    <div class="rbtns"><button id="kRetry">Tekrar yaz</button><button id="kNext" class="primary">Sonraki →</button><button id="kStop">Vazgeç</button></div>`;
+  $('kRetry').onclick = () => calibRetry();
+  $('kNext').onclick = () => calibNext();
+  $('kStop').onclick = () => { if (confirm('Kendini tanıt yarıda bırakılsın mı? Şimdiye kadar öğrenilen şablonlar kalır, ölçüler kaydedilmez.')) stopCalib(true); };
+  document.body.classList.add('rhythm');
+  updateUndoButtons();
+  calibShow();
+}
+function calibClearStaff() {
+  finalizeGroup();
+  const sys = doc.system;
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  calib.strokes = []; calib.erases = 0; calib.undos = 0;
+  updateUndoButtons(); changed();
+}
+function calibShow() {
+  const item = CALIB_ITEMS[calib.idx];
+  $('kRef').innerHTML = calibRef(item);
+  $('kName').textContent = item.name;
+  $('kHint').textContent = (item.hint ? item.hint + ' — ' : '') + 'her zamanki gibi yazın; yanlış tanınırsa "Tekrar yaz"';
+  $('kProg').textContent = `Adım ${calib.idx + 1} / ${CALIB_ITEMS.length}`;
+  calibClearStaff();
+}
+function calibStatus() {
+  const el = $('kStat'); if (!el || !calib) return;
+  const syms = doc.symbols;
+  if (!syms.filter(s => s.type !== 'keysig').length) { el.textContent = 'Tanınan: —'; el.className = 'rstat'; return; }
+  const ok = calibMatches(CALIB_ITEMS[calib.idx], syms);
+  el.textContent = `Tanınan: ${describeResult(syms)}  ${ok ? '✓' : '✗'}`;
+  el.className = 'rstat ' + (ok ? 'ok' : 'bad');
+}
+// bu denemeyi değerlendir: yanlışsa (şablonla tanınan sınıflarda) yazımı kişisel şablon olarak öğren
+function calibAttempt(final) {
+  finalizeGroup();
+  const item = CALIB_ITEMS[calib.idx];
+  if (!calib.strokes.length) return null;
+  const syms = doc.symbols.map(s => JSON.parse(JSON.stringify(s)));
+  const ok = calibMatches(item, syms);
+  if (!(item.id in calib.firstOk)) calib.firstOk[item.id] = ok;
+  if (!ok) {
+    calib.wrong.push({ item, got: describeResult(syms) });
+    for (const t of templatesFromAttempt(item, calib.strokes, syms, layouts[0] && layouts[0].zones)) {
+      templates.push({ name: t.name, strokes: t.strokes.map(st => st.map(p => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }))), calib: true });
+      calib.learned.push(t.name);
+    }
+    store.set('nd.templates', templates); pd = createPDollar(templates);
+  }
+  // örnek (geliştirici ölçümü için; Yazı toplama'dan dışa aktarılır)
+  const all = store.get('nd.samples', []);
+  all.push({ kind: 'calib', label: item.id, strokes: calib.strokes, ok, final, got: describeResult(syms), zoom: settings.zoom, delay: settings.delay, system: doc.system, t: Date.now() });
+  store.set('nd.samples', all);
+  if (final) calib.results.push({ item, strokes: calib.strokes, ok });
+  return ok;
+}
+function calibRetry() {
+  const ok = calibAttempt(false);
+  if (ok === null) { toast('Önce işareti yazın'); return; }
+  if (!ok) toast('Bu yazımı öğrendim — bir kez daha yazın');
+  calibClearStaff();
+}
+function calibNext() {
+  if (!calib.strokes.length) { toast('Önce işareti yazın'); return; }
+  calibAttempt(true);
+  calib.idx++;
+  if (calib.idx >= CALIB_ITEMS.length) { finishCalib(); return; }
+  calibShow();
+}
+function stopCalib(withToast) {
+  if (!calib) return;
+  finalizeGroup();
+  doc = calib.stash.doc; undoStack = calib.stash.undo; redoStack = calib.stash.redo; pendingAcc = [];
+  calib = null;
+  document.body.classList.remove('rhythm');
+  const bar = $('rhythmBar'); if (bar) bar.remove();
+  updateUndoButtons(); changed();
+  if (withToast) toast('Kendini tanıt yarıda bırakıldı');
+}
+function finishCalib() {
+  const c = calib;
+  const before = { delay: settings.delay, prof: store.get('nd.profile', null) };
+  const prof = computeProfile(c.results, settings.delay);
+  store.set('nd.profile', prof); setProfile(prof);
+  settings.delay = prof.delay; saveSettings();
+  stopCalib(false);
+  const firstOk = Object.values(c.firstOk).filter(Boolean).length, total = CALIB_ITEMS.length;
+  const lines = [];
+  if (prof.fill) lines.push(`Dolu nota başı: ${prof.fill} tur karalama yeterli sayılıyor (genel ayar 1,2)`);
+  if (prof.stemMin) lines.push(`Sap: ${prof.stemMin} aralıktan uzun çizgiler sap sayılıyor (genel 1,4)`);
+  if (prof.dotMax) lines.push(`Uzatma noktası: ${prof.dotMax} aralığa kadar iri lekeler nokta sayılıyor (genel 0,65)`);
+  lines.push(`Tanıma bekleme: ${before.delay} ms → ${prof.delay} ms` + (prof.measured.gap != null ? ` (bir işaretin çizgileri arasında en çok ~${prof.measured.gap} ms duraklıyorsunuz)` : ''));
+  const learned = [...new Set(c.learned)];
+  const LBL = { qrest: 'dörtlük sus', erest: 'sekizlik sus', srest: 'onaltılık sus', trest: 'otuzikilik sus', b1: 'koma bemolü', flat: 'bemol', b4: 'bakiye bemolü', b8: 'büyük mücenneb bemolü', natural: 'natürel', d1: 'koma diyezi', sharp: 'diyez', d5: 'küçük mücenneb diyezi', d8: 'büyük mücenneb diyezi' };
+  const lname = n => LBL[n] || (n[0] === 'n' ? 'rakam ' + n.slice(1) : n);
+  let d = $('calibReport');
+  if (!d) { d = document.createElement('dialog'); d.id = 'calibReport'; document.body.appendChild(d); }
+  const wrongFirst = CALIB_ITEMS.filter(it => c.firstOk[it.id] === false);
+  d.innerHTML = `<form method="dialog" class="menu">
+    <h2>Yazınız tanındı</h2>
+    <p><b>${firstOk} / ${total}</b> işaret ilk seferde doğru tanındı.</p>
+    ${wrongFirst.length ? `<p class="hint">İlk seferde yanlış tanınanlar: ${wrongFirst.map(it => it.name).join(', ')}</p>` : ''}
+    <p><b>Size göre ayarlananlar</b></p><ul>${lines.map(l => `<li>${l}</li>`).join('')}</ul>
+    ${learned.length ? `<p><b>Öğrenilen yazımlarınız:</b> ${learned.map(lname).join(', ')}</p>` : ''}
+    <p class="hint">Ayarlar bu cihazda saklanır; ☰ Menü → Kendini tanıt ile yeniden yapabilir ya da sıfırlayabilirsiniz.</p>
+    <div class="buttons"><button value="close" class="primary">Tamam</button></div></form>`;
+  d.showModal();
+}
+$('calibBtn').onclick = () => { $('menu').close(); openCalibIntro(false); };
+// ilk açılışta bir kez sor (eser yoksa ya da boşsa)
+setTimeout(() => {
+  if (store.get('nd.calibAsked', false) || store.get('nd.profile', null)) return;
+  if (document.querySelector('dialog[open]')) return;
+  openCalibIntro(true);
+}, 1200);
 
 $('collectBtn').onclick = () => {
   $('menu').close();

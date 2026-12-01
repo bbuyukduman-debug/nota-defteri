@@ -112,7 +112,7 @@ export function rhythmMatches(id, notes) {
 const W = 12;          // yazma alanı genişliği (porte aralığı)
 const TOP = -3.5, BOT = 7.5; // porte çevresindeki boşluk (porte: y = 0 … 4)
 
-function refSvg(id) {
+export function refSvg(id) {
   const NS = 'viewBox="-0.5 -2.5 7 9" class="ref"';
   const staff = [0, 1, 2, 3, 4].map(y => `<line x1="-1" x2="7" y1="${y}" y2="${y}" class="st"/>`).join('');
   const head = (x, y, filled) => `<ellipse cx="${x}" cy="${y}" rx="0.62" ry="0.44" transform="rotate(-22 ${x} ${y})" ${filled ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="0.16"'}/>`;

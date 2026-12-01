@@ -12,6 +12,13 @@ const FLAT_FAMILY = new Set(['flat', 'b1', 'b4', 'b8']);
 const accClasses = ctx => accsFor(ctx.system || 'west');
 export const PD_THRESHOLD = 2.6; // $P skor eşiği (küçük = daha iyi)
 
+// Kişisel profil ("Kendini tanıt" ile ölçülür): dolu baş karalaması, en kısa sap, en iri nokta.
+// Yoksa genel değerler kullanılır.
+let PROFILE = null;
+export function setProfile(p) { PROFILE = p && typeof p === 'object' ? p : null; }
+const fillSmall = () => (PROFILE && PROFILE.fill) || 1.2;
+const fillLarge = () => (PROFILE && PROFILE.fill) ? Math.max(1.2, Math.min(1.6, PROFILE.fill + 0.2)) : 1.4;
+
 export const DURS = ['w', 'h', 'q', '8', '16', '32'];
 
 export function createPDollar(customTemplates = []) {
@@ -113,10 +120,10 @@ function classifyPart(pts, strokeIndex) {
   }
   const aspect = f.w / Math.max(f.h, 0.01);
   const closed = f.chord < 0.6 * f.maxDim;
-  if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= (f.maxDim <= 0.8 ? 1.15 : 1.45)) && r >= 0.7) {
+  if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= (f.maxDim <= 0.8 ? Math.min(1.15, fillSmall() - 0.05) : 1.45)) && r >= 0.7) {
     // dolu baş: karalama ≥ ~1,2–1,4 tur. Küçük yazılmış başta kalem izi başı zaten doldurur, eşik düşük.
     // (kullanıcı örnekleri: boş baş ≤ 1,1 tur; hızlı karalanmış küçük dolu baş 1,2–1,6 tur)
-    return { ...base, kind: 'head', filled: r >= (f.maxDim <= 0.8 ? 1.2 : 1.4) };
+    return { ...base, kind: 'head', filled: r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) };
   }
   return { ...base, kind: 'curve' };
 }
@@ -312,7 +319,8 @@ function markFlatBowls(prims, aeu) {
 //  sapın ALT ucunda ve SOLUNDA → yukarı saplı nota; ÜST ucunda ve SAĞINDA, aşağı inmeyen → aşağı saplı nota.
 function promoteStemBlobs(prims) {
   // kısa saplı el yazısı da olur (≈ 1,5 aralık). Her sap ayrı ele alınır (kirişli notalar).
-  const stems = prims.filter(p => (p.kind === 'vline' && p.box.h >= 1.4 || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w)) && !p.stem);
+  const stemMin = (PROFILE && PROFILE.stemMin) || 1.4;
+  const stems = prims.filter(p => (p.kind === 'vline' && p.box.h >= stemMin || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w)) && !p.stem);
   if (stems.length > 4) return;
   for (const v of stems) {
     // zaten başı olan sap atlanır
@@ -351,7 +359,7 @@ function promoteFor(prims, v) {
   const cy = Math.max(v.box.minY - 0.3, Math.min(v.box.maxY + 0.3, b.box.cy));
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
-  const fillR = b.f.maxDim <= 0.8 ? 1.2 : 1.4; // küçük başta daha az karalama yeter (bkz. classifyPart)
+  const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
   b.filled = b.kind === 'dot' || ratio(b) >= fillR || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
   b.kind = 'head'; b.promoted = true;
   b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + 1.2, y: cy + 0.42 }]);
@@ -872,7 +880,8 @@ function recognizeBeamLines(prims, notes) {
 // Uzatma noktası el yazısında küçük bir leke olarak da yazılır (≈ 0,3–0,6 aralık): bir nota başının hemen sağındaki,
 // o baştan belirgin küçük leke noktadır, ikinci baş (akor) ya da birlik nota değil.
 function markDotBlobs(prims, ctx) {
-  const blobs = prims.filter(p => ['head', 'curve', 'short', 'diag', 'restbar'].includes(p.kind) && p.f.maxDim <= 0.65 && p.f.minDim >= 0.08);
+  const dotMax = (PROFILE && PROFILE.dotMax) || 0.65;
+  const blobs = prims.filter(p => ['head', 'curve', 'short', 'diag', 'restbar'].includes(p.kind) && p.f.maxDim <= dotMax && p.f.minDim >= 0.08);
   if (!blobs.length) return;
   const heads = prims.filter(p => p.kind === 'head' && !blobs.includes(p));
   const stemLike = prims.filter(p => p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 1.0));
