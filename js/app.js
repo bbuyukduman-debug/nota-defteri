@@ -13,7 +13,7 @@ import { printDoc } from './print.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { importMuseScore } from './importmscx.js';
-import { openCollect } from './collect.js';
+import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 
 const $ = id => document.getElementById(id);
 const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
@@ -48,6 +48,7 @@ let selectedHeadP = null;
 let stopPlayback = null;
 let pendingAcc = [];      // {staff, x, y, acc, t}
 let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol kimlikleri)
+let rhythm = null;        // ritim toplama modu (aşağıda)
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
@@ -76,6 +77,7 @@ function changed() {
   doc.symbols = doc.symbols.filter(s => s.type !== 'slur' || (ids.has(s.from) && ids.has(s.to)));
   normalizeLayout();
   render();
+  if (rhythm) rhythmStatus();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveNow();
@@ -84,12 +86,14 @@ function changed() {
 let storageWarned = false;
 function saveNow() {
   clearTimeout(saveTimer);
+  if (rhythm) return; // ritim toplama: geçici porte, eser kaydedilmez
   const ok = Lib.saveDoc(library, docId, doc, undoStack, redoStack);
   if (!ok && !storageWarned) { storageWarned = true; toast('Cihaz depolaması doldu — eski eserleri silin ya da .json olarak dışa aktarın', true); }
 }
 
 // ---------- defter ----------
 function openPiece(id) {
+  if (rhythm) stopRhythm();
   finalizeGroup();
   saveNow();
   const d = Lib.loadDoc(id);
@@ -111,6 +115,7 @@ function addPiece(d) {
   openPiece(id);
 }
 function newPiece() {
+  if (rhythm) stopRhythm();
   const d = newDoc();
   d.system = doc.system || 'aeu';
   d.tempo = doc.tempo;
@@ -166,7 +171,7 @@ function renderLibrary() {
     list.appendChild(row);
   }
 }
-$('libBtn').onclick = () => { finalizeGroup(); renderLibrary(); $('library').showModal(); };
+$('libBtn').onclick = () => { if (rhythm) stopRhythm(); finalizeGroup(); renderLibrary(); $('library').showModal(); };
 $('libNew').onclick = () => { newPiece(); $('library').close(); };
 $('libImport').onclick = () => $('fileInput').click();
 
@@ -504,7 +509,7 @@ svg.addEventListener('pointerdown', e => {
   const el = document.createElementNS(NS, 'polyline');
   el.setAttribute('class', 'inkline' + (erasing ? ' erase' : mode === 'teach' ? ' teach' : ''));
   inkG.appendChild(el);
-  current = { id: e.pointerId, pts: [pt], el, erasing, rect, touch: e.pointerType === 'touch', size: contactSize(e) };
+  current = { id: e.pointerId, pts: [pt], el, erasing, rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
   el.setAttribute('points', `${pt.x},${pt.y}`);
   if (erasing) { eraseBatch = eraseBatch || { ids: new Set() }; eraseAt(pt); }
 });
@@ -577,6 +582,7 @@ function strokeBox(pts) {
 function addStrokeToGroup(st) {
   const box = strokeBox(st.pts);
   const staff = staffOfY((box.minY + box.maxY) / 2);
+  if (rhythm) rhythm.strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
   if (group) {
     const gap = Math.max(box.minX - group.box.maxX, group.box.minX - box.maxX, 0);
     if (staff !== group.staff || gap > 2.5) finalizeGroup();
@@ -787,6 +793,7 @@ function eraseAt(pt) {
   pendingAcc = pendingAcc.filter(p => !(p.staff === staff && Math.abs(p.x - 0.5 - lp.x) < 1 && Math.abs(p.y - lp.y) < 1.5));
 }
 function commitErase() {
+  if (rhythm) rhythm.erases++;
   const ids = eraseBatch ? [...eraseBatch.ids] : [];
   const keyItems = eraseBatch && eraseBatch.keyItems ? [...eraseBatch.keyItems] : [];
   eraseBatch = null;
@@ -1128,6 +1135,7 @@ $('undo').onclick = () => {
   if (!undoStack.length) return;
   redoStack.push(snapshot());
   const prev = doc.symbols;
+  if (rhythm) rhythm.undos++;
   doc = restore(undoStack.pop());
   // geri alınan tanıma (yeni oluşan sembol yok oldu): tanıyıcı yanlış anlamış olabilir
   const now = new Set(doc.symbols.map(x => x.id)), seen = new Set();
@@ -1189,9 +1197,95 @@ $('exportLog').onclick = () => {
   download(`tanima-kaydi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'reclog', version: 2, templates: templates.length, log }, null, 0), 'application/json');
   toast(`${log.filter(e => e.kind === 'rec').length} tanıma, ${log.filter(e => e.kind === 'fix' || e.kind === 'undo').length} düzeltme dışa aktarıldı`);
 };
+// ---------- ritim toplama: gerçek portede, uygulamanın kendi tanımasıyla ----------
+// Eser kenara alınır (kaydedilmez, değişmez); geçici portede hedef ritim yazılır, "Kaydet" ile
+// çizgiler (zamanlarıyla) ve tanınan sonuç nd.samples'a eklenir, sonra porte temizlenir.
+function rhythmSamples() { return store.get('nd.samples', []); }
+function startRhythm() {
+  finalizeGroup(); saveNow();
+  rhythm = { stash: { doc, undo: undoStack, redo: redoStack }, strokes: [], erases: 0, undos: 0, target: null, queue: [] };
+  const sys = doc.system;
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  let bar = $('rhythmBar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
+  bar.innerHTML = `<div class="rref" id="rRef"></div>
+    <div class="rtext"><div class="rname" id="rName"></div><div class="rhint" id="rHint"></div><div class="rstat" id="rStat"></div><div class="rprog" id="rProg"></div></div>
+    <div class="rbtns"><button id="rClear">Temizle</button><button id="rSkip">Atla</button><button id="rSave" class="primary">Kaydet →</button><button id="rStop">Bitir</button></div>`;
+  $('rClear').onclick = () => { rhythmClear(); };
+  $('rSkip').onclick = () => { rhythmNext(); };
+  $('rSave').onclick = () => rhythmSave();
+  $('rStop').onclick = () => stopRhythm();
+  document.body.classList.add('rhythm');
+  updateUndoButtons();
+  rhythmNext();
+  toast('Ritim toplama: hedefi portede her zamanki gibi yazın, sonra Kaydet');
+}
+function rhythmClear() {
+  finalizeGroup();
+  const sys = doc.system;
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  rhythm.strokes = []; rhythm.erases = 0; rhythm.undos = 0;
+  updateUndoButtons(); changed();
+}
+function rhythmNext() {
+  const counts = id => rhythmSamples().filter(s => s.kind === 'rhythm' && s.label === id).length;
+  if (!rhythm.queue.length) {
+    const min = Math.min(...RHYTHM_CLASSES.map(c => counts(c.id)));
+    rhythm.queue = RHYTHM_CLASSES.filter(c => counts(c.id) === min).map(c => c.id).sort(() => Math.random() - 0.5);
+  }
+  rhythm.target = rhythm.queue.shift();
+  const c = RHYTHM_CLASSES.find(c => c.id === rhythm.target);
+  $('rRef').innerHTML = rhythmRefSvg(c.id);
+  $('rName').textContent = c.name;
+  $('rHint').textContent = c.hint + ' — notaları ve kirişleri her zamanki gibi yazın';
+  const all = rhythmSamples().filter(s => s.kind === 'rhythm');
+  const round = Math.min(...RHYTHM_CLASSES.map(c => counts(c.id))) + 1;
+  const ok = all.filter(s => s.ok).length;
+  $('rProg').textContent = `Tur ${Math.min(round, 10)} / 10 · ${all.length} örnek` + (all.length ? ` · ilk seferde doğru: %${Math.round(100 * ok / all.length)}` : '');
+  rhythmClear();
+}
+function rhythmNotes() { return doc.symbols.filter(s => s.type === 'note').sort((a, b) => a.x - b.x); }
+function rhythmStatus() {
+  const el = $('rStat');
+  if (!el || !rhythm) return;
+  const notes = rhythmNotes(), other = doc.symbols.filter(s => s.type !== 'note' && s.type !== 'keysig' && s.type !== 'timesig');
+  if (!notes.length && !other.length) { el.textContent = 'Tanınan: —'; el.className = 'rstat'; return; }
+  const ok = !other.length && rhythmMatches(rhythm.target, notes);
+  const txt = notes.map(n => ({ w: '1', h: '1/2', q: '1/4', '8': '1/8', '16': '1/16', '32': '1/32' }[n.dur] || n.dur) + (n.dots ? '.' : '')).join(' ');
+  const beams = new Set(notes.map(n => n.beam).filter(Boolean)).size;
+  el.textContent = `Tanınan: ${txt || '—'}${beams ? ` · ${beams} kiriş grubu` : ''}${other.length ? ` · +${other.length} başka işaret` : ''}  ${ok ? '✓' : '✗'}`;
+  el.className = 'rstat ' + (ok ? 'ok' : 'bad');
+}
+function rhythmSave() {
+  finalizeGroup();
+  if (!rhythm.strokes.length) { toast('Önce hedef ritmi yazın'); return; }
+  const notes = rhythmNotes(), other = doc.symbols.filter(s => s.type !== 'note' && s.type !== 'keysig' && s.type !== 'timesig');
+  const sample = {
+    kind: 'rhythm', label: rhythm.target, strokes: rhythm.strokes,
+    result: notes.map(n => ({ dur: n.dur, dots: n.dots || 0, beam: n.beam || null, x: Math.round(n.x * 100) / 100, p: n.heads.map(h => h.p) })),
+    other: other.map(s => s.type), ok: !other.length && rhythmMatches(rhythm.target, notes),
+    erases: rhythm.erases, undos: rhythm.undos, zoom: settings.zoom, delay: settings.delay, system: doc.system, t: Date.now(),
+  };
+  const all = rhythmSamples(); all.push(sample);
+  if (!store.set('nd.samples', all)) { toast('Cihazda yer kalmadı — Yazı toplama ekranından dışa aktarın', true); return; }
+  toast(sample.ok ? 'Kaydedildi ✓' : 'Kaydedildi (tanıma yanlıştı — bu da işimize yarar)');
+  rhythmNext();
+}
+function stopRhythm() {
+  if (!rhythm) return;
+  finalizeGroup();
+  doc = rhythm.stash.doc; undoStack = rhythm.stash.undo; redoStack = rhythm.stash.redo; pendingAcc = [];
+  rhythm = null;
+  document.body.classList.remove('rhythm');
+  const bar = $('rhythmBar'); if (bar) bar.remove();
+  updateUndoButtons(); changed();
+  toast('Ritim toplama bitti — örnekler Yazı toplama ekranından dışa aktarılır');
+}
+
 $('collectBtn').onclick = () => {
   $('menu').close();
   openCollect({
+    startRhythm,
     zoom: () => S(), touchDraws, download, toast, system: doc.system,
     isPen: () => { penSeenAt = Date.now(); if (!penDevice) { penDevice = true; store.set('nd.penDevice', true); } },
   });

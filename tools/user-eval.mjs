@@ -9,7 +9,10 @@ if (!file) { console.error('Örnek dosyasını verin (yazi-ornekleri-*.json)'); 
 const argOf = n => (process.argv.find(a => a.startsWith(`--${n}=`)) || '').split('=')[1];
 const ONLY = argOf('only'), DUMP = argOf('dump'), showConf = process.argv.includes('--confusions');
 const data = JSON.parse(fs.readFileSync(file, 'utf8'));
-const samples = data.samples || data;
+const allSamples = data.samples || data;
+// ritim grupları portede, uygulamanın kendi tanımasıyla toplanır: sonucu örnekte kayıtlı (ok, result)
+const rhythmSamples = allSamples.filter(s => s.kind === 'rhythm');
+const samples = allSamples.filter(s => s.kind !== 'rhythm');
 
 /** Beklenen sonuç: sınıf kimliğinden */
 function expected(label) {
@@ -92,4 +95,22 @@ if (DUMP) {
   }).join('');
   fs.writeFileSync(DUMP, `<!doctype html><meta charset="utf-8"><style>body{font:11px sans-serif;display:flex;flex-wrap:wrap;gap:6px}figure{margin:0;border:1px solid #ccc}</style>${cells}`);
   console.log('çizim: ' + DUMP);
+}
+
+if (rhythmSamples.length) {
+  console.log(`
+Ritim grupları (portede, canlı tanıma): ${rhythmSamples.length} örnek`);
+  const by = {};
+  for (const s of rhythmSamples) {
+    const b = by[s.label] ||= { n: 0, ok: 0, got: {} };
+    b.n++; if (s.ok) b.ok++;
+    else { const g = s.result.map(r => r.dur + '.'.repeat(r.dots) + (r.beam ? '' : '¬')).join(' ') + (s.other.length ? ' +' + s.other.join(',') : ''); b.got[g] = (b.got[g] || 0) + 1; }
+  }
+  let N = 0, OK = 0;
+  for (const [label, b] of Object.entries(by).sort((a, c) => a[1].ok / a[1].n - c[1].ok / c[1].n)) {
+    N += b.n; OK += b.ok;
+    const top = Object.entries(b.got).sort((a, c) => c[1] - a[1]).slice(0, 3).map(([k, v]) => `[${k}]×${v}`).join(' ');
+    console.log(`${(100 * b.ok / b.n).toFixed(0).padStart(4)}%  ${label.padEnd(14)} ${b.ok}/${b.n}  ${top}`);
+  }
+  console.log(`Ritim toplam: ${(100 * OK / N).toFixed(1)}% (${OK}/${N})   (¬ = kirişsiz)`);
 }

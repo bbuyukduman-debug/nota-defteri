@@ -206,6 +206,21 @@ dialog#library { max-width: min(760px, calc(100% - 24px)); width: 100%; }
   #print .printsvg .measno { font: italic 1.2px Georgia, "Times New Roman", serif; fill: #000; }
 }
 
+/* ---------- ritim toplama (portede) ---------- */
+#rhythmBar { position: fixed; left: 0; right: 0; top: 56px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
+  padding: 8px 12px; background: var(--panel); color: var(--panel-text); border-bottom: 1px solid var(--line); box-sizing: border-box; }
+body.rhythm .sheet { top: 186px; }
+#rhythmBar .rref .ref { height: 104px; width: auto; color: var(--panel-text); background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
+#rhythmBar .rref .ref .st { stroke: var(--staff); stroke-width: 0.09; }
+#rhythmBar .rtext { flex: 1; min-width: 200px; }
+#rhythmBar .rname { font-size: 19px; font-weight: 700; }
+#rhythmBar .rhint, #rhythmBar .rprog { font-size: 13px; opacity: .75; }
+#rhythmBar .rstat { font-size: 15px; margin: 3px 0; }
+#rhythmBar .rstat.ok { color: #2e9a4e; } #rhythmBar .rstat.bad { color: var(--bad); }
+#rhythmBar .rbtns { display: flex; gap: 6px; flex-wrap: wrap; }
+#rhythmBar button { font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; }
+#rhythmBar button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+
 /* ---------- yazı toplama ---------- */
 dialog#collect { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border-radius: 0; }
 .collect { display: flex; flex-direction: column; gap: 12px; padding: 14px 16px; height: 100%; box-sizing: border-box; }

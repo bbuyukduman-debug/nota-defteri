@@ -45,6 +45,70 @@ export const COLLECT_CLASSES = [
   ['bar_repEnd', 'Tekrar sonu', 'İki nokta ve çizgi (:|)'],
 ].map(([id, name, hint]) => ({ id, name, hint }));
 
+// ---- ritim grupları: gerçek portede, uygulamanın kendi tanımasıyla toplanır ----
+// notes: süreler ('8.' = noktalı sekizlik); beam: hepsi tek kiriş grubunda olmalı; dir: sap yönü (ipucu)
+export const RHYTHM_CLASSES = [
+  { id: 'r_16x4', name: 'Dört onaltılık', hint: 'Kirişli', notes: ['16', '16', '16', '16'], beam: true },
+  { id: 'r_16x4_down', name: 'Dört onaltılık — sap aşağı', hint: 'Kirişli, saplar aşağı', notes: ['16', '16', '16', '16'], beam: true, dir: 'down' },
+  { id: 'r_8_16_16', name: 'Sekizlik + iki onaltılık', hint: 'Kirişli', notes: ['8', '16', '16'], beam: true },
+  { id: 'r_16_16_8', name: 'İki onaltılık + sekizlik', hint: 'Kirişli', notes: ['16', '16', '8'], beam: true },
+  { id: 'r_16_8_16', name: 'Onaltılık + sekizlik + onaltılık', hint: 'Kirişli', notes: ['16', '8', '16'], beam: true },
+  { id: 'r_8d_16', name: 'Noktalı sekizlik + onaltılık', hint: 'Kirişli', notes: ['8.', '16'], beam: true },
+  { id: 'r_16_8d', name: 'Onaltılık + noktalı sekizlik', hint: 'Kirişli', notes: ['16', '8.'], beam: true },
+  { id: 'r_8x2', name: 'İki sekizlik', hint: 'Kirişli', notes: ['8', '8'], beam: true },
+  { id: 'r_8d_flag', name: 'Noktalı sekizlik', hint: 'Tek nota, bayraklı', notes: ['8.'], beam: false },
+  { id: 'r_16d_flag', name: 'Noktalı onaltılık', hint: 'Tek nota, iki bayrak', notes: ['16.'], beam: false },
+  { id: 'r_qd_8', name: 'Noktalı dörtlük + sekizlik', hint: 'Sekizlik bayraklı', notes: ['q.', '8'], beam: false },
+];
+
+/** Ritim grubunun örnek resmi */
+export function rhythmRefSvg(id) {
+  const c = RHYTHM_CLASSES.find(c => c.id === id);
+  if (!c) return '';
+  const n = c.notes.length, down = c.dir === 'down', gap = 2.2;
+  const w = Math.max(6, n * gap + 1.2);
+  const staff = [0, 1, 2, 3, 4].map(y => `<line x1="-0.5" x2="${w}" y1="${y}" y2="${y}" class="st"/>`).join('');
+  const xs = c.notes.map((_, i) => 0.9 + i * gap), y = down ? 1 : 3;
+  const sx = x => down ? x - 0.56 : x + 0.56, tipY = down ? y + 3.3 : y - 3.3, sg = down ? -1 : 1;
+  let body = '';
+  c.notes.forEach((d, i) => {
+    const x = xs[i];
+    body += `<ellipse cx="${x}" cy="${y}" rx="0.6" ry="0.43" transform="rotate(-22 ${x} ${y})" fill="currentColor"/>`;
+    body += `<line x1="${sx(x)}" x2="${sx(x)}" y1="${y}" y2="${tipY}" stroke="currentColor" stroke-width="0.12"/>`;
+    if (d.endsWith('.')) body += `<circle cx="${x + 0.95}" cy="${y - 0.25}" r="0.17" fill="currentColor"/>`;
+  });
+  const level = d => ({ '8': 1, '16': 2, '32': 3 })[d.replace('.', '')] || 0;
+  if (c.beam && n > 1) {
+    body += `<line x1="${sx(xs[0])}" x2="${sx(xs[n - 1])}" y1="${tipY}" y2="${tipY}" stroke="currentColor" stroke-width="0.45"/>`;
+    // ikinci kiriş: art arda onaltılıklar; yalnız kalan onaltılıkta komşuya doğru kısa kanca
+    const by = tipY + sg * 0.75;
+    for (let i = 0; i < n; i++) {
+      if (level(c.notes[i]) < 2) continue;
+      const nextIs = i + 1 < n && level(c.notes[i + 1]) >= 2, prevIs = i > 0 && level(c.notes[i - 1]) >= 2;
+      if (nextIs) body += `<line x1="${sx(xs[i])}" x2="${sx(xs[i + 1])}" y1="${by}" y2="${by}" stroke="currentColor" stroke-width="0.45"/>`;
+      else if (!prevIs) { const toLeft = i === n - 1; const x2 = sx(xs[i]) + (toLeft ? -0.9 : 0.9); body += `<line x1="${sx(xs[i])}" x2="${x2}" y1="${by}" y2="${by}" stroke="currentColor" stroke-width="0.45"/>`; }
+    }
+  } else {
+    c.notes.forEach((d, i) => {
+      for (let k = 0; k < level(d); k++) {
+        const y0 = tipY + sg * k * 0.8;
+        body += `<path d="M${sx(xs[i])} ${y0} c 0.3 ${sg * 0.7} 1.2 ${sg * 1.1} 0.8 ${sg * 2.2}" fill="none" stroke="currentColor" stroke-width="0.16"/>`;
+      }
+    });
+  }
+  return `<svg viewBox="-0.8 -2.5 ${w + 0.6} 9" class="ref wide">${staff}${body}</svg>`;
+}
+
+/** Portede tanınan notalar hedef ritimle aynı mı? notes: x'e göre sıralı nota sembolleri */
+export function rhythmMatches(id, notes) {
+  const c = RHYTHM_CLASSES.find(c => c.id === id);
+  if (!c || notes.length !== c.notes.length) return false;
+  const got = notes.map(n => n.dur + (n.dots ? '.'.repeat(n.dots) : ''));
+  if (got.join(',') !== c.notes.join(',')) return false;
+  if (c.beam) return notes.every(n => n.beam && n.beam === notes[0].beam);
+  return notes.every(n => !n.beam);
+}
+
 const W = 12;          // yazma alanı genişliği (porte aralığı)
 const TOP = -3.5, BOT = 7.5; // porte çevresindeki boşluk (porte: y = 0 … 4)
 
@@ -117,6 +181,7 @@ export function openCollect(env) {
         <button type="button" id="cSave" class="primary">Kaydet →</button>
       </div>
       <div class="cbtns cfoot">
+        <button type="button" id="cRhythm">Ritim grupları (portede yaz)</button>
         <button type="button" id="cExport">Dışa aktar (.json)</button>
         <button type="button" id="cReset" class="danger">Tüm örnekleri sil</button>
         <button type="button" id="cClose">Kapat</button>
@@ -214,6 +279,7 @@ export function openCollect(env) {
     samples = []; store.set(samples); refill(); show();
   };
   $('cClose').onclick = () => dlg.close();
+  $('cRhythm').onclick = () => { dlg.close(); env.startRhythm && env.startRhythm(); };
 
   refill(); show();
   dlg.showModal();
