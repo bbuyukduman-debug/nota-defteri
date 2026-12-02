@@ -195,6 +195,20 @@ function scribbleBar(x, cy) {
     const o = r.ops.find(o => o.op === 'addNotes');
     check('başlar önce, saplar kayık: 16. 32 16 16', o ? o.notes.map(n => n.dur + '.'.repeat(n.dots)).join(' ') + ' k' + o.beams.length : 'yok', '16. 32 16 16 k1');
   }
+  // yazım kütüphanesi örneklerinden: sık 32'likler (sap uçlarında kalem kuyruğu), parça parça çekilmiş kiriş, uzun kanca
+  {
+    const hd = (x, y) => Array.from({ length: 30 }, (_, k) => { const a = k / 29 * Math.PI * 2 * 1.6; return { x: x + 0.27 * Math.cos(a), y: y + 0.24 * Math.sin(a) }; });
+    const grp = (xs, extra) => { const st = []; xs.forEach(x => { st.push(hd(x, 3)); }); xs.forEach(x => { st.push([...line(x + 0.35, 2.9, x + 0.35, 0), { x: x + 0.3, y: 2.95 }, { x: x + 0.22, y: 3.05 }]); }); return st.concat(extra); };
+    const durs = r => { const o = r.ops.find(o => o.op === 'addNotes'); return o ? o.notes.map(n => n.dur + '.'.repeat(n.dots)).join(' ') : 'yok'; };
+    const x8 = [10, 11.1, 12.2, 13.3, 14.4, 15.5, 16.6, 17.7];
+    const r32 = recognizeGroup(grp(x8, [line(10.35, 0, 18.05, 0), line(10.35, 0.55, 18.05, 0.5), line(10.35, 1.05, 18.05, 0.95)]), ctxEmpty);
+    check('sekiz 32\'lik (sık, kuyruklu saplar)', durs(r32), '32 32 32 32 32 32 32 32');
+    const x6 = [10, 11.4, 12.8, 14.2, 15.6, 17.0];
+    const r6 = recognizeGroup(grp(x6, [line(10.35, 0, 17.35, 0), line(10.35, 0.6, 16.3, 0.6), line(15.6, 0.6, 17.35, 0.6), line(10.35, 1.2, 14.55, 1.2)]), ctxEmpty);
+    check('dört 32\'lik + iki 16\'lık (ikinci kiriş iki parça)', durs(r6), '32 32 32 32 16 16');
+    const r816 = recognizeGroup(grp([10, 12], [line(10.35, 0, 12.35, 0), line(12.35, 0.6, 11.15, 0.6)]), ctxEmpty);
+    check('8\'lik + 16\'lık (uzun kanca)', durs(r816), '8 16');
+  }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');

@@ -321,12 +321,14 @@ function promoteStemBlobs(prims) {
   // kısa saplı el yazısı da olur (≈ 1,5 aralık). Her sap ayrı ele alınır (kirişli notalar).
   const stemMin = (PROFILE && PROFILE.stemMin) || 1.4;
   const stems = prims.filter(p => (p.kind === 'vline' && p.box.h >= stemMin || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w)) && !p.stem);
-  if (stems.length > 4) return;
+  if (stems.length > 12) return; // (sekiz 32'lik gibi gruplar)
   for (const v of stems) {
     // zaten başı olan sap atlanır
     if (prims.some(h => h.kind === 'head' && stemFits(v, h))) continue;
     // yakında ikinci uzun dikey: diyez/natürel ya da çift ölçü çizgisi
-    if (prims.some(q => q !== v && q.kind === 'vline' && q.box.h >= 0.6 * v.box.h && Math.abs(q.box.cx - v.box.cx) < 1.1)) continue;
+    // (sık kirişli gruplarda — ör. 32'likler — saplar 1 aralıktan yakın olabilir)
+    const near = stems.length >= 3 ? 0.6 : 1.1;
+    if (prims.some(q => q !== v && q.kind === 'vline' && q.box.h >= 0.6 * v.box.h && Math.abs(q.box.cx - v.box.cx) < near)) continue;
     promoteFor(prims, v);
   }
 }
@@ -335,6 +337,8 @@ function promoteFor(prims, v) {
   const ratio = p => p.f.L / (Math.PI * (p.f.w + p.f.h) / 2 || 1); // 1 ≈ tek tur, büyük = karalanmış
   // kendi üstüne kapanan halka (boş baş); koma bemolü halkası sap tarafında açıktır, bu yüzden halka sayılmaz
   const loop = p => p.box.h >= 0.4 && (() => { const c = ellipseCoverage(p.pts); return c.bins === 8 && c.ring >= 0.65; })();
+  // hızlı çizilmiş, tam kapanmamış küçük halka (en az 6 yönü dolaşan)
+  const quickLoop = p => p.kind === 'curve' && p.f.maxDim <= 1.0 && p.box.h >= 0.4 && (() => { const c = ellipseCoverage(p.pts); return c.bins >= 6 && c.ring >= 0.6; })();
   const blob = p => {
     if (p === v || p.bowl || p.kind === 'accpart' || !['restbar', 'dot', 'curve', 'short', 'diag', 'hline'].includes(p.kind)) return false;
     const isLoop = loop(p);
@@ -342,7 +346,9 @@ function promoteFor(prims, v) {
     if (p.f.straight > 0.85 && p.f.L > 0.9) return false;
     // açık tek kavis değil; halka ise sap halkanın dibine kadar inmemeli (koma bemolünde sap halkanın dibinde biter)
     const bowlLike = isLoop && p.box.cx < sx && v.box.maxY > p.box.maxY - 0.2 * p.box.h;
-    if (p.kind === 'curve' && !(p.box.h <= 0.55 || ratio(p) >= 1.1 || (isLoop && !bowlLike))) return false;
+    // koma bemolü halkası: sap halkanın dibine kadar iner (nota başında sap başın ortasına/üstüne değer)
+    const reachesBottom = p.box.cx < sx && v.box.maxY > p.box.maxY - 0.2 * p.box.h;
+    if (p.kind === 'curve' && !(p.box.h <= 0.55 || ratio(p) >= 1.1 || (isLoop && !bowlLike) || (quickLoop(p) && !reachesBottom && p.strokeIndex !== v.strokeIndex))) return false;
     if (p.f.straight > 0.8 && p.box.minX < sx - 0.08 && p.box.maxX > sx + 0.08) return false; // sapı kesen düz çizgi
     // sapla aynı hamledeki küçük kuyruk (ölçü çizgisinin ucu) baş değil
     if (p.strokeIndex === v.strokeIndex && !(p.kind === 'restbar' || ratio(p) >= 1.3 || isLoop)) return false;
@@ -976,7 +982,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     if (hs.length >= 2 && hs.length === vs.length && spread) {
       const pairs = hs.map((h, i) => ({ h, v: vs[i] }));
       const offs = pairs.map(({ h, v }) => v.box.cx - h.box.cx);
-      const sameSide = offs.every(o => o < 0.3) || offs.every(o => o > -0.3);
+      // saplar hep aynı yana kayık ya da hepsi başlarına çok yakın (ortadan çekilmiş)
+      const sameSide = offs.every(o => o < 0.3) || offs.every(o => o > -0.3) || offs.every(o => Math.abs(o) <= 0.6);
       const plausible = pairs.every(({ h, v }) => Math.abs(v.box.cx - h.box.cx) <= 1.6 &&
         (v.box.minY >= h.box.minY - 0.6 && v.box.minY <= h.box.maxY + 1.8 || v.box.maxY <= h.box.maxY + 0.6 && v.box.maxY >= h.box.minY - 1.8));
       // en yakın-baş eşleşmesi zaten doğruysa dokunma
@@ -1047,7 +1054,11 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // Bu yüzden çizgi, sapın uç bölgesinden (uçtan başa doğru ~1,7 aralık) geçiyorsa o sapa değer sayılır.
   // Yakın yazılmış notalarda kiriş kısadır: uzunluk sınırı yok, en az iki sapa değmesi yeterli.
   const beams = [], stubs = [];
-  const inBeamZone = (s, y) => s.dir === 'up' ? y > s.tip.y - 0.8 && y < s.tip.y + 1.7 : y < s.tip.y + 0.8 && y > s.tip.y - 1.7;
+  // kiriş bölgesi: sap ucundan başa doğru en çok 2,6 aralık, ama nota başına değmeyecek kadar uzakta
+  const inBeamZone = (s, y) => {
+    const ht = Math.min(...s.heads.map(h => h.box.minY)), hb = Math.max(...s.heads.map(h => h.box.maxY));
+    return s.dir === 'up' ? y > s.tip.y - 0.8 && y < Math.min(s.tip.y + 2.6, ht - 0.25) : y < s.tip.y + 0.8 && y > Math.max(s.tip.y - 2.6, hb + 0.25);
+  };
   const lineOf = p => {
     const a = p.pts[0], b = p.pts[p.pts.length - 1];
     const [l, r] = a.x < b.x ? [a, b] : [b, a];
@@ -1061,6 +1072,14 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     const L = lineOf(p);
     const m = p.box.w < 1.6 ? 0.6 : 1.0; // uç payı: kısa çizgide dar (komşu sapa taşmasın)
     const hit = stems.filter(s => s.tip.x >= L.l.x - m && s.tip.x <= L.r.x + m && inBeamZone(s, L.y(Math.max(L.l.x, Math.min(L.r.x, s.tip.x)))));
+    // kısa çizgi tek sapa değiyorsa: komşu sapa olan aralığın en az %75'ini kaplıyorsa iki notanın kirişidir
+    // (komşu sapa varmadan bırakılmış), daha kısaysa tek notanın kanca kirişi
+    if (hit.length === 1) {
+      const h = hit[0], toRight = p.box.cx > h.tip.x;
+      const nb = stems.filter(t => t !== h && (toRight ? t.tip.x > h.tip.x : t.tip.x < h.tip.x) && t.dir === h.dir)
+        .sort((a, b) => Math.abs(a.tip.x - h.tip.x) - Math.abs(b.tip.x - h.tip.x))[0];
+      if (nb && p.box.w >= 0.75 * Math.abs(nb.tip.x - h.tip.x) && inBeamZone(nb, L.y(nb.tip.x))) hit.push(nb);
+    }
     if (hit.length >= 2) { full.push({ p, L, hit }); used.add(p); }
     else if (hit.length === 1 && p.box.w <= 1.6) stubs.push({ p, s: hit[0] });
   }
@@ -1073,8 +1092,20 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     if (sameDir) main.hit = group;
   }
   for (const b of full) beams.push(b.hit);
+  // her sapa değen kiriş düzeyleri (sap ucuna uzaklık): aynı düzeyde üst üste binen iki parça tek kiriş sayılır
+  const beamLevels = new Map();
+  // aynı düzey = yakın uzaklık VE yatayda çoğunlukla farklı aralıkları kapsayan parçalar (aynı aralıktaki paralel çizgiler ayrı kiriştir)
+  const overlapFrac = (a, b) => { const o = Math.min(a.r.x, b.r.x) - Math.max(a.l.x, b.l.x); return o / Math.max(0.1, Math.min(a.r.x - a.l.x, b.r.x - b.l.x)); };
+  const addLevel = (st, d, L) => {
+    const a = beamLevels.get(st) || [];
+    if (!a.some(x => Math.abs(x.d - d) < 0.35 && (!x.L || !L || overlapFrac(x.L, L) < 0.5))) a.push({ d, L });
+    beamLevels.set(st, a);
+  };
+  // yönlü uzaklık: sap ucundan başa doğru artı (ucun dışında kalan kiriş eksi)
+  const inward = (st, y) => st.dir === 'up' ? y - st.tip.y : st.tip.y - y;
+  for (const b of full) for (const st of b.hit) addLevel(st, inward(st, b.L.y(st.tip.x)), b.L);
   // kanca kiriş (ör. 32'lik): yalnız tek sapa değen kısa çizgi, o sap bir kiriş grubundaysa bir düzey ekler
-  for (const { p, s } of stubs) if (beams.some(b => b.includes(s))) { beams.push([s]); used.add(p); }
+  for (const { p, s } of stubs) if (beams.some(b => b.includes(s))) { beams.push([s]); used.add(p); addLevel(s, inward(s, lineOf(p).y(s.tip.x)) + 0.001, null); }
 
   // bayraklar
   for (const p of prims) {
@@ -1114,6 +1145,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   const dots = new Map();
   for (const p of prims) {
     if (used.has(p) || p.kind !== 'dot') continue;
+    // sapla aynı hamledeki uç kuyruğu (kalem kalkarken) uzatma noktası değildir; nokta ayrı hamlede yazılır
+    if (prims.some(v => (v.kind === 'vline' || v.stem) && v.strokeIndex === p.strokeIndex)) { used.add(p); continue; }
     const g = groups.find(g => g.heads.some(h => p.box.cx - h.box.maxX > -0.1 && p.box.cx - h.box.maxX < 2.0 && Math.abs(p.box.cy - h.box.cy) < 1.0));
     if (g) { dots.set(g, Math.min(2, (dots.get(g) || 0) + 1)); used.add(p); }
   }
@@ -1161,7 +1194,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       type: 'note',
       x,
       // çarpma adayı: küçük baş(lar) ve kısa sap
-      _small: !!g.stem && g.stem.prim.box.h < 2.7 && g.heads.every(h => Math.max(h.box.w, h.box.h) < 0.85),
+      // çarpma adayı: küçük baş + kısa sap; ama asıl notayla aynı kirişteki nota çarpma değildir
+      _small: !!g.stem && g.stem.prim.box.h < 2.7 && g.heads.every(h => Math.max(h.box.w, h.box.h) < 0.85) &&
+        !beams.some(b => b.length >= 2 && b.includes(g.stem)),
       _sl: g.stem ? g.stem.prim.box.h : 0,
       _hs: Math.max(...g.heads.map(h => (h.f ? h.f.maxDim : Math.max(h.box.w, h.box.h)))),
       heads: g.heads.map(h => {
@@ -1169,7 +1204,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
         return a ? { p: posFromY(h.box.cy), acc: a.acc, accInk: inkOf(a.ink) } : { p: posFromY(h.box.cy), acc: null };
       }),
       // aynı grupta çizilen her kiriş bir bayrak gibi süreyi yarıya indirir (1 kiriş = sekizlik, 2 = onaltılık)
-      dur: durFromFlags(filled || !!(g.stem && beams.some(b => b.includes(g.stem))), hasStem, flags + (g.stem ? beams.filter(b => b.includes(g.stem)).length : 0)),
+      dur: durFromFlags(filled || !!(g.stem && beams.some(b => b.includes(g.stem))), hasStem, flags + (g.stem ? (beamLevels.get(g.stem) || []).length : 0)),
       dots: dots.get(g) || 0,
       hasStem,
       _stem: g.stem,
