@@ -170,6 +170,16 @@ function scribbleBar(x, cy) {
     const hollowSmall = Array.from({ length: 30 }, (_, i) => { const a = i / 29 * Math.PI * 2 * 1.02; return { x: 8 + 0.32 * Math.cos(a), y: 3 + 0.24 * Math.sin(a) }; });
     check('küçük boş baş + sap = ikilik', sum(recognizeGroup([hollowSmall, line(8.33, 3, 8.33, 0.9)], ctxEmpty)), 'h:2');
   }
+  // kullanıcı ölçüsü: dizgide saplar yukarı dönmüş notalara, el yazısındaki gibi alttan çekilen kiriş;
+  // kirişli notanın sapına sonradan eklenen 32'lik kancası
+  {
+    const up = [0, 1, 2, 3].map(i => ({ id: 'u' + i, x: 10 + i * 2.2, heads: [{ x: 10 + i * 2.2, y: 1.5 }], hasStem: true, stemDir: 'up', tip: { x: 10.56 + i * 2.2, y: -2 }, dur: 'q' }));
+    const rb = recognizeGroup([line(9.5, 4.5, 16.1, 4.5)], { ...ctxEmpty, notes: up });
+    check('ters yöndeki sap ucuna kiriş', rb.ops[0] && rb.ops[0].op === 'beam' ? rb.ops[0].ids.length : 'yok', 4);
+    const beamed = up.map(n => ({ ...n, beam: 'b1', dur: '16', stemDir: 'down', tip: { x: n.x - 0.56, y: 5 } }));
+    const rh = recognizeGroup([line(11.64, 3.2, 10.9, 3.2)], { ...ctxEmpty, notes: beamed });
+    check('sapın ortasına çekilen kanca', rh.ops[0] && rh.ops[0].op === 'beam' ? JSON.stringify(rh.ops[0].levels) : 'yok', '{"u1":1}');
+  }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');

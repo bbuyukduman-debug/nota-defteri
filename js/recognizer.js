@@ -846,17 +846,36 @@ function recognizeBeamLines(prims, notes) {
   if (!prims.every(lineLike)) return null;
   const stems = notes.filter(n => n.tip && n.dur !== 'w');
   if (stems.length < 1) return null;
+  // Sap yönünü dizgi perdeye göre seçer; el yazısında sap öbür yöndeyse kullanıcı kirişi o tarafa çeker.
+  // Bu yüzden her notanın iki olası sap ucu denenir: dizgideki ve ters yöndeki.
+  const tipsOf = n => {
+    const ys = (n.heads || []).map(h => h.y), hx = n.heads && n.heads.length ? n.heads[0].x : n.x;
+    if (!ys.length) return [n.tip];
+    const flipped = n.stemDir === 'up' ? { x: hx - HEAD_RX + 0.06, y: Math.max(...ys) + 3.5 } : { x: hx + HEAD_RX - 0.06, y: Math.min(...ys) - 3.5 };
+    return [n.tip, flipped];
+  };
   const lines = prims.map(p => {
     const a = p.pts[0], b = p.pts[p.pts.length - 1];
     const [l, r] = a.x < b.x ? [a, b] : [b, a];
     const lineY = x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x);
     // ana kiriş sap ucuna yakın; alt kirişler ucun ~0,5–1 aralık içeri yanında
-    const hit = stems.filter(n => n.tip.x >= l.x - 0.6 && n.tip.x <= r.x + 0.6 && Math.abs(lineY(n.tip.x) - n.tip.y) < 1.6);
+    const near = t => t.x >= l.x - 0.6 && t.x <= r.x + 0.6 && Math.abs(lineY(t.x) - t.y) < 1.6;
+    const hit = stems.filter(n => tipsOf(n).some(near));
     return { p, l, r, hit };
   });
+
   const full = lines.filter(L => L.hit.length >= 2);
   if (!full.length) {
     // yalnız kısa çizgi(ler): zaten kirişli bir notaya ek kiriş (ör. noktalı sekizlik + onaltılık)
+    // kanca kiriş, kirişli notanın sapının herhangi bir yerine değebilir (ekrandaki dizgiye göre ya da el yazısına göre çekilmiş)
+    for (const L of lines) if (!L.hit.length && L.p.box.w <= 1.6) {
+      const onStem = stems.filter(n => n.beam && (() => {
+        const ys = n.heads.map(h => h.y), y0 = Math.min(...ys, n.tip.y) - 0.4, y1 = Math.max(...ys, n.tip.y) + 0.4;
+        return L.p.box.cy > y0 && L.p.box.cy < y1 && L.l.x - 0.3 <= n.tip.x + 0.9 && L.r.x + 0.3 >= n.tip.x - 0.9 &&
+          Math.min(Math.abs(L.l.x - n.tip.x), Math.abs(L.r.x - n.tip.x)) < 0.5;
+      })());
+      if (onStem.length === 1) L.hit = onStem;
+    }
     const stub = lines.filter(L => L.hit.length === 1 && L.hit[0].beam && L.p.box.w <= 1.6);
     if (!stub.length || stub.length !== lines.length) return null;
     const levels = {};
