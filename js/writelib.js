@@ -1,0 +1,193 @@
+// Yazım kütüphanesi: kullanıcının eserlerinde geçen işaret ve ritimlerin (72 MuseScore dosyasının taramasından)
+// her biri gerçek portede, birçok kez yazdırılır. Örnekler cihazda (IndexedDB) saklanır, dışa aktarılır;
+// şablonla tanınan sınıflarda (arıza, sus, rakam, donanım işaretleri) kişisel şablon olarak da kullanılır.
+import { glyphSvg, ACCS } from './accidentals.js';
+import { restSvg } from './render.js';
+import { refSvg } from './collect.js';
+import { templatesFromAttempt } from './calibrate.js';
+
+export const CATEGORIES = [
+  ['grup', 'Kirişli gruplar'], ['nota', 'Tek notalar'], ['sus', 'Suslar'], ['ariza', 'Arızalar'],
+  ['donanim', 'Donanımlar'], ['olcu', 'Ölçüler'], ['cizgi', 'Ölçü çizgileri'], ['diger', 'Legato, son, çarpma'],
+];
+
+const N = (d, extra = {}) => ({ d, ...extra });
+const g = (id, name, notes, extra = {}) => ({ id, cat: 'grup', name, notes, beam: true, ...extra });
+const ACC_NAMES = { sharp: 'Bakiye diyezi (♯)', natural: 'Natürel', b4: 'Bakiye bemolü', b1: 'Koma bemolü', flat: 'Küçük mücenneb bemolü (♭)', d1: 'Koma diyezi', d5: 'Küçük mücenneb diyezi', d8: 'Büyük mücenneb diyezi', b8: 'Büyük mücenneb bemolü' };
+const PITCH = { 0: 'mi', 1: 'fa', 2: 'sol', 3: 'la', 4: 'si', 5: 'do', 6: 're', 7: 'mi', 8: 'fa', 9: 'sol' };
+
+export const LIB_ITEMS = [
+  // --- kirişli gruplar (eserlerdeki sıklık sırasıyla) ---
+  g('g_8_8', 'İki sekizlik', [N('8'), N('8')]),
+  g('g_16x4', 'Dört onaltılık', [N('16'), N('16'), N('16'), N('16')]),
+  g('g_8d_16', 'Noktalı sekizlik + onaltılık', [N('8', { dot: 1 }), N('16')]),
+  g('g_16_16', 'İki onaltılık', [N('16'), N('16')]),
+  g('g_8_16_16', 'Sekizlik + iki onaltılık', [N('8'), N('16'), N('16')]),
+  g('g_8x3', 'Üç sekizlik', [N('8'), N('8'), N('8')]),
+  g('g_16_16_8', 'İki onaltılık + sekizlik', [N('16'), N('16'), N('8')]),
+  g('g_8t3', 'Sekizlik üçleme', [N('8', { tup: 1 }), N('8', { tup: 1 }), N('8', { tup: 1 })], { hint: 'Kirişin üstüne (ya da altına) "3" yazın' }),
+  g('g_16d_32_16_16', 'Noktalı 16 + 32 + 16 + 16', [N('16', { dot: 1 }), N('32'), N('16'), N('16')]),
+  g('g_16x3', 'Üç onaltılık', [N('16'), N('16'), N('16')]),
+  g('g_16_8_16', 'Onaltılık + sekizlik + onaltılık', [N('16'), N('8'), N('16')]),
+  g('g_16d_32_8', 'Noktalı 16 + 32 + 8', [N('16', { dot: 1 }), N('32'), N('8')]),
+  g('g_8d_16_8', 'Noktalı 8 + 16 + 8', [N('8', { dot: 1 }), N('16'), N('8')]),
+  g('g_8_16', 'Sekizlik + onaltılık', [N('8'), N('16')]),
+  g('g_32x4_16_16', 'Dört otuzikilik + iki onaltılık', [N('32'), N('32'), N('32'), N('32'), N('16'), N('16')]),
+  g('g_8x4', 'Dört sekizlik', [N('8'), N('8'), N('8'), N('8')]),
+  g('g_16t3', 'Onaltılık üçleme', [N('16', { tup: 1 }), N('16', { tup: 1 }), N('16', { tup: 1 })], { hint: 'Kirişin üstüne (ya da altına) "3" yazın' }),
+  g('g_16d_32_16', 'Noktalı 16 + 32 + 16', [N('16', { dot: 1 }), N('32'), N('16')]),
+  g('g_8_8d', 'Sekizlik + noktalı sekizlik', [N('8'), N('8', { dot: 1 })]),
+  g('g_16_16_8_8', 'İki onaltılık + iki sekizlik', [N('16'), N('16'), N('8'), N('8')]),
+  g('g_16_8', 'Onaltılık + sekizlik', [N('16'), N('8')]),
+  g('g_16_8d', 'Onaltılık + noktalı sekizlik', [N('16'), N('8', { dot: 1 })]),
+  g('g_32x8', 'Sekiz otuzikilik', [N('32'), N('32'), N('32'), N('32'), N('32'), N('32'), N('32'), N('32')]),
+  g('g_8d_16x3', 'Noktalı 8 + üç onaltılık', [N('8', { dot: 1 }), N('16'), N('16'), N('16')]),
+  // --- tek notalar ---
+  ...[['w', 'Birlik nota'], ['h', 'İkilik nota'], ['h', 'Noktalı ikilik', 1], ['q', 'Dörtlük nota'], ['q', 'Noktalı dörtlük', 1],
+    ['8', 'Sekizlik (bayraklı)'], ['8', 'Noktalı sekizlik (bayraklı)', 1], ['16', 'Onaltılık (bayraklı)'], ['16', 'Noktalı onaltılık (bayraklı)', 1], ['32', 'Otuzikilik (bayraklı)']]
+    .flatMap(([d, name, dot]) => {
+      const base = { cat: 'nota', notes: [N(d, dot ? { dot: 1 } : {})], beam: false };
+      if (d === 'w' || dot || d === '32') return [{ ...base, id: `n_${d}${dot ? 'd' : ''}`, name }];
+      return [{ ...base, id: `n_${d}_up`, name: name + ' — sap yukarı', dir: 'up' }, { ...base, id: `n_${d}_down`, name: name + ' — sap aşağı', dir: 'down' }];
+    }),
+  // --- suslar ---
+  ...[['8', 'Sekizlik sus'], ['q', 'Dörtlük sus'], ['h', 'İkilik sus'], ['w', 'Birlik sus'], ['16', 'Onaltılık sus'], ['32', 'Otuzikilik sus']]
+    .map(([d, name]) => ({ id: 'r_' + d, cat: 'sus', name, rest: d, hint: d === 'w' ? '4. çizgiden (üstten 2.) sarkan dolu dikdörtgen' : d === 'h' ? '3. çizginin üstüne oturan dolu dikdörtgen' : '' })),
+  // --- arızalar (notayla) ---
+  ...Object.entries(ACC_NAMES).map(([acc, name]) => ({ id: 'a_' + acc, cat: 'ariza', name: name + ' + nota', acc, hint: 'Arızayı ve sağına bir dörtlük nota yazın' })),
+  // --- donanımlar (eserlerdeki sıklık sırasıyla) ---
+  ...[[[4, 'b1'], [8, 'sharp']], [[4, 'b1']], [[4, 'b4'], [5, 'sharp']], [[4, 'b4'], [8, 'sharp'], [5, 'sharp']], [[4, 'flat']], [[4, 'flat'], [7, 'flat']],
+    [[4, 'b1'], [6, 'b4']], [[4, 'b1'], [7, 'b1']], [[9, 'sharp'], [6, 'sharp']], [[8, 'sharp']]]
+    .map(accs => ({ id: 'k_' + accs.map(([p, a]) => p + a).join('_'), cat: 'donanim', key: accs.map(([p, acc]) => ({ p, acc })),
+      name: 'Donanım: ' + accs.map(([p, a]) => `${PITCH[p]} ${ACC_NAMES[a].split(' (')[0].toLowerCase()}`).join(', '), hint: 'Satır başındaki "donanım" alanına, soldan sağa' })),
+  // --- ölçüler ---
+  ...[[4, 4], [6, 4], [8, 8], [10, 8], [9, 8], [7, 4], [5, 8], [10, 4], [2, 4], [9, 4], [7, 8], [3, 4], [8, 4], [6, 8], [4, 2]]
+    .map(([a, b]) => ({ id: `t_${a}_${b}`, cat: 'olcu', name: `Ölçü ${a}/${b}`, time: [a, b], hint: 'Satır başındaki "ölçü" alanına, iki rakam alt alta' })),
+  // --- ölçü çizgileri ---
+  { id: 'b_single', cat: 'cizgi', name: 'Ölçü çizgisi', bar: ['single'] },
+  { id: 'b_repEnd', cat: 'cizgi', name: 'Tekrar sonu (:|)', bar: ['repEnd'] },
+  { id: 'b_repStart', cat: 'cizgi', name: 'Tekrar başı (|:)', bar: ['repStart'] },
+  { id: 'b_final', cat: 'cizgi', name: 'Bitiş çizgisi', bar: ['final', 'double'], hint: 'İnce + kalın çizgi' },
+  { id: 'b_repBoth', cat: 'cizgi', name: 'Tekrar sonu ve başı (:||:)', bar: ['repBoth'] },
+  // --- diğer ---
+  { id: 'o_slur', cat: 'diger', name: 'Legato (iki nota + kavis)', slur: true, hint: 'İki dörtlük nota yazın, sonra başlarını birleştiren kavisi çekin' },
+  { id: 'o_volta1', cat: 'diger', name: '1. son', volta: 1, hint: 'Bir ölçü çizgisi ve nota yazın; ölçünün üstüne "1" ve parantez çizgisi' },
+  { id: 'o_volta2', cat: 'diger', name: '2. son', volta: 2, hint: 'Bir ölçü çizgisi ve nota yazın; ölçünün üstüne "2" ve parantez çizgisi' },
+  { id: 'o_grace', cat: 'diger', name: 'Çarpma + nota', grace: true, hint: 'Asıl notanın soluna küçük baş + kısa sap' },
+];
+
+// ---------- örnek resimler ----------
+const LEVEL = d => ({ '8': 1, '16': 2, '32': 3 })[d] || 0;
+/** Nota/grup resmi: süreler, noktalar, kirişler (alt kirişler ve kancalar), üçleme işareti */
+export function notesRefSvg(item) {
+  const ns = item.notes, n = ns.length, down = item.dir === 'down', gap = n > 4 ? 1.7 : 2.2;
+  const w = Math.max(6, n * gap + 1.4);
+  const staff = [0, 1, 2, 3, 4].map(y => `<line x1="-0.5" x2="${w}" y1="${y}" y2="${y}" class="st"/>`).join('');
+  const xs = ns.map((_, i) => 1 + i * gap), y = down ? 1 : 3;
+  const sx = x => down ? x - 0.56 : x + 0.56, tipY = down ? y + 3.3 : y - 3.3, sg = down ? -1 : 1;
+  let body = '';
+  ns.forEach((nn, i) => {
+    const x = xs[i], filled = !['w', 'h'].includes(nn.d);
+    body += `<ellipse cx="${x}" cy="${y}" rx="0.6" ry="0.43" transform="rotate(-22 ${x} ${y})" ${filled ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="0.16"'}/>`;
+    if (nn.d !== 'w') body += `<line x1="${sx(x)}" x2="${sx(x)}" y1="${y}" y2="${tipY}" stroke="currentColor" stroke-width="0.12"/>`;
+    if (nn.dot) body += `<circle cx="${x + 0.95}" cy="${y - 0.25}" r="0.17" fill="currentColor"/>`;
+  });
+  if (item.beam && n > 1) {
+    for (let lv = 1; lv <= 3; lv++) {
+      const by = tipY + sg * (lv - 1) * 0.75;
+      for (let i = 0; i < n; i++) {
+        if (LEVEL(ns[i].d) < lv) continue;
+        let k = i; while (k + 1 < n && LEVEL(ns[k + 1].d) >= lv) k++;
+        if (lv === 1) k = n - 1;
+        if (k > i) body += `<line x1="${sx(xs[i])}" x2="${sx(xs[k])}" y1="${by}" y2="${by}" stroke="currentColor" stroke-width="0.45"/>`;
+        else {
+          // kanca kiriş: noktalı notadan sonra ya da grubun sonunda sola, öbür durumda sağa
+          const toLeft = i === n - 1 || (i > 0 && !!ns[i - 1].dot);
+          const x2 = sx(xs[i]) + (toLeft ? -0.9 : 0.9);
+          body += `<line x1="${sx(xs[i])}" x2="${x2}" y1="${by}" y2="${by}" stroke="currentColor" stroke-width="0.45"/>`;
+        }
+        i = k;
+      }
+    }
+    if (ns.some(nn => nn.tup)) body += `<text x="${(xs[0] + xs[n - 1]) / 2}" y="${down ? tipY + 1.6 : tipY - 0.6}" font-size="1.5" text-anchor="middle" font-style="italic" fill="currentColor">3</text>`;
+  } else {
+    ns.forEach((nn, i) => { for (let k = 0; k < LEVEL(nn.d); k++) { const y0 = tipY + sg * k * 0.8; body += `<path d="M${sx(xs[i])} ${y0} c 0.3 ${sg * 0.7} 1.2 ${sg * 1.1} 0.8 ${sg * 2.2}" fill="none" stroke="currentColor" stroke-width="0.16"/>`; } });
+  }
+  return `<svg viewBox="-0.8 -2.5 ${w + 0.6} 9" class="ref wide">${staff}${body}</svg>`;
+}
+function keyRefSvg(item) {
+  const staff = [0, 1, 2, 3, 4].map(y => `<line x1="-0.5" x2="6.5" y1="${y}" y2="${y}" class="st"/>`).join('');
+  let x = 0.8, body = '';
+  for (const { p, acc } of item.key) { body += glyphSvg(acc, x, (8 - p) / 2); x += (ACCS[acc] ? ACCS[acc].w : 1) + 0.35; }
+  return `<svg viewBox="-0.5 -2.5 7 9" class="ref">${staff}${body}</svg>`;
+}
+function simpleRef(body, w = 6) {
+  const staff = [0, 1, 2, 3, 4].map(y => `<line x1="-0.5" x2="${w}" y1="${y}" y2="${y}" class="st"/>`).join('');
+  return `<svg viewBox="-0.5 -2.5 ${w + 1} 9" class="ref">${staff}${body}</svg>`;
+}
+const BL = (x, wd = 0.14) => `<line x1="${x}" x2="${x}" y1="0" y2="4" stroke="currentColor" stroke-width="${wd}"/>`;
+const DOT2 = x => `<circle cx="${x}" cy="1.5" r="0.2" fill="currentColor"/><circle cx="${x}" cy="2.5" r="0.2" fill="currentColor"/>`;
+const HEAD = (x, y, s = 1) => `<ellipse cx="${x}" cy="${y}" rx="${0.6 * s}" ry="${0.43 * s}" transform="rotate(-22 ${x} ${y})" fill="currentColor"/>`;
+export function libRef(item) {
+  if (item.notes) return notesRefSvg(item);
+  if (item.rest) return simpleRef(restSvg(item.rest, 3));
+  if (item.acc) return refSvg('acc_' + item.acc);
+  if (item.key) return keyRefSvg(item);
+  if (item.time) return refSvg(`ts_${item.time[0]}_${item.time[1]}`);
+  if (item.bar) {
+    const k = item.bar[0];
+    return simpleRef(k === 'single' ? BL(3) : k === 'repEnd' ? DOT2(2.4) + BL(3) + BL(3.4, 0.4) : k === 'repStart' ? BL(2.6, 0.4) + BL(3) + DOT2(3.6) :
+      k === 'final' ? BL(2.8) + BL(3.3, 0.4) : DOT2(1.9) + BL(2.5) + BL(2.9, 0.4) + BL(3.3) + DOT2(3.9));
+  }
+  if (item.slur) return simpleRef(HEAD(1.5, 3) + `<line x1="2.06" x2="2.06" y1="3" y2="-0.3" stroke="currentColor" stroke-width="0.12"/>` + HEAD(4.5, 2.5) + `<line x1="5.06" x2="5.06" y1="2.5" y2="-0.8" stroke="currentColor" stroke-width="0.12"/><path d="M1.4 3.7 Q3 5 4.6 3.2" fill="none" stroke="currentColor" stroke-width="0.14"/>`);
+  if (item.volta) return simpleRef(BL(0.5) + HEAD(2.5, 3) + `<line x1="3.06" x2="3.06" y1="3" y2="-0.3" stroke="currentColor" stroke-width="0.12"/><path d="M1 -1.2 L1 -2.3 L5.5 -2.3" fill="none" stroke="currentColor" stroke-width="0.12"/><text x="1.4" y="-1.2" font-size="1.1" fill="currentColor">${item.volta}.</text>`);
+  if (item.grace) return simpleRef(HEAD(1.8, 2.5, 0.6) + `<line x1="2.15" x2="2.15" y1="2.5" y2="0.6" stroke="currentColor" stroke-width="0.1"/><line x1="1.7" x2="2.6" y1="1.6" y2="1.0" stroke="currentColor" stroke-width="0.1"/>` + HEAD(4, 3) + `<line x1="4.56" x2="4.56" y1="3" y2="-0.3" stroke="currentColor" stroke-width="0.12"/>`);
+  return '';
+}
+
+// ---------- hedef kontrolü ----------
+export function libMatches(item, syms) {
+  const notes = syms.filter(s => s.type === 'note').sort((a, b) => a.x - b.x);
+  const rests = syms.filter(s => s.type === 'rest'), other = syms.filter(s => !['note', 'rest'].includes(s.type));
+  if (item.notes) {
+    if (notes.length !== item.notes.length || rests.length) return false;
+    const ok = item.notes.every((w, i) => notes[i].dur === w.d && (notes[i].dots || 0) === (w.dot || 0) && !!notes[i].tuplet === !!w.tup);
+    if (!ok) return false;
+    if (item.beam && notes.length > 1) return notes.every(n => n.beam && n.beam === notes[0].beam);
+    return notes.every(n => !n.beam);
+  }
+  if (item.rest) return rests.length === 1 && !notes.length && rests[0].dur === item.rest;
+  if (item.acc) return notes.length === 1 && notes[0].heads.some(h => h.acc === item.acc);
+  if (item.key) {
+    const k = other.find(s => s.type === 'keysig');
+    if (!k) return false;
+    const a = k.accs.map(x => x.p + x.acc).sort().join(','), b = item.key.map(x => x.p + x.acc).sort().join(',');
+    return a === b;
+  }
+  if (item.time) return other.some(s => s.type === 'timesig' && s.num === item.time[0] && s.den === item.time[1]);
+  if (item.bar) return !notes.length && other.some(s => s.type === 'bar' && item.bar.includes(s.kind));
+  if (item.slur) return notes.length === 2 && other.some(s => s.type === 'slur');
+  if (item.volta) return other.some(s => s.type === 'volta' && s.n === item.volta);
+  if (item.grace) return notes.length === 1 && !!(notes[0].graces && notes[0].graces.length);
+  return false;
+}
+
+// ---------- kişisel şablon ----------
+/** Bu örnekten çıkarılabilecek şablonlar (yalnız şablonla tanınan sınıflar). zones: satır başı alanları */
+export function libTemplates(item, strokes, syms, zones) {
+  if (item.rest) return templatesFromAttempt({ type: 'rest', dur: item.rest }, strokes, syms, zones);
+  if (item.acc) return templatesFromAttempt({ type: 'acc', acc: item.acc }, strokes, syms, zones);
+  if (item.time) return templatesFromAttempt({ type: 'timesig', num: item.time[0], den: item.time[1] }, strokes, syms, zones);
+  if (item.key && zones) {
+    // donanım alanındaki çizgileri x'e göre işaretlere ayır; işaret sayısı tutarsa her biri kendi arızasının şablonu
+    const S = strokes.map(s => s.pts.map(([x, y]) => ({ x, y }))).filter(st => st.length);
+    const box = st => { const xs = st.map(p => p.x); return { minX: Math.min(...xs), maxX: Math.max(...xs) }; };
+    if (S.some(st => box(st).maxX > zones.keyEnd + 0.4)) return [];
+    const items = S.map(st => ({ st, b: box(st) })).sort((a, b) => a.b.minX - b.b.minX);
+    const clusters = [];
+    for (const it of items) { const c = clusters[clusters.length - 1]; if (c && it.b.minX < c.maxX + 0.2) { c.strokes.push(it.st); c.maxX = Math.max(c.maxX, it.b.maxX); } else clusters.push({ strokes: [it.st], maxX: it.b.maxX }); }
+    if (clusters.length !== item.key.length) return [];
+    return clusters.map((c, i) => ({ name: item.key[i].acc, strokes: c.strokes }));
+  }
+  return [];
+}

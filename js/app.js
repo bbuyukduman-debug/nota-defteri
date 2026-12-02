@@ -5,6 +5,8 @@ import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile } from './recognizer.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
+import { CATEGORIES, LIB_ITEMS, libRef, libMatches, libTemplates } from './writelib.js';
+import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, removeLast as dbRemoveLast } from './sampledb.js';
 import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
@@ -16,7 +18,19 @@ import { importMusicXML, unzipMxl } from './importxml.js';
 import { importMuseScore } from './importmscx.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 
-const $ = id => document.getElementById(id);
+// Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
+// (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
+const BUILD = '44';
+{
+  const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
+  if (got !== BUILD) {
+    let tried = false; try { tried = sessionStorage.getItem('nd.reloaded') === BUILD; sessionStorage.setItem('nd.reloaded', BUILD); } catch { /* */ }
+    if (!tried) { location.reload(); throw new Error('Nota Defteri: sayfa eski sürüm, yeniden yükleniyor'); }
+  }
+}
+// eksik öğe (eski sayfa) kodu çökertmesin: boş bir yer tutucu döner
+const $ = id => document.getElementById(id) || (console.warn('Nota Defteri: öğe yok:', id), document.createElement('div'));
+const byId = id => document.getElementById(id); // yoksa null (dinamik oluşturulan öğeler için)
 const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
 const NS = 'http://www.w3.org/2000/svg';
 
@@ -52,6 +66,7 @@ let pendingAcc = [];      // {staff, x, y, acc, t}
 let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol kimlikleri)
 let rhythm = null;        // ritim toplama modu (aşağıda)
 let calib = null;         // "Kendini tanıt" modu (aşağıda)
+let wlib = null;          // yazım kütüphanesi modu (aşağıda)
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
@@ -82,6 +97,7 @@ function changed() {
   render();
   if (rhythm) rhythmStatus();
   if (calib) calibStatus();
+  if (wlib) wlibStatus();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveNow();
@@ -90,7 +106,7 @@ function changed() {
 let storageWarned = false;
 function saveNow() {
   clearTimeout(saveTimer);
-  if (rhythm || calib) return; // ritim toplama / kendini tanıt: geçici porte, eser kaydedilmez
+  if (rhythm || calib || wlib) return; // ritim toplama / kendini tanıt / kütüphane: geçici porte, eser kaydedilmez
   const ok = Lib.saveDoc(library, docId, doc, undoStack, redoStack);
   if (!ok && !storageWarned) { storageWarned = true; toast('Cihaz depolaması doldu — eski eserleri silin ya da .json olarak dışa aktarın', true); }
 }
@@ -99,6 +115,7 @@ function saveNow() {
 function openPiece(id) {
   if (rhythm) stopRhythm();
   if (calib) stopCalib(false);
+  if (wlib) stopWlib();
   finalizeGroup();
   saveNow();
   const d = Lib.loadDoc(id);
@@ -122,6 +139,7 @@ function addPiece(d) {
 function newPiece() {
   if (rhythm) stopRhythm();
   if (calib) stopCalib(false);
+  if (wlib) stopWlib();
   const d = newDoc();
   d.system = doc.system || 'aeu';
   d.tempo = doc.tempo;
@@ -177,7 +195,7 @@ function renderLibrary() {
     list.appendChild(row);
   }
 }
-$('libBtn').onclick = () => { if (rhythm) stopRhythm(); if (calib) stopCalib(false); finalizeGroup(); renderLibrary(); $('library').showModal(); };
+$('libBtn').onclick = () => { if (rhythm) stopRhythm(); if (calib) stopCalib(false); if (wlib) stopWlib(); finalizeGroup(); renderLibrary(); $('library').showModal(); };
 $('libNew').onclick = () => { newPiece(); $('library').close(); };
 $('libImport').onclick = () => $('fileInput').click();
 
@@ -616,7 +634,7 @@ function strokeBox(pts) {
 function addStrokeToGroup(st) {
   const box = strokeBox(st.pts);
   const staff = staffOfY((box.minY + box.maxY) / 2);
-  if (rhythm || calib) (rhythm || calib).strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
+  if (rhythm || calib || wlib) (rhythm || calib || wlib).strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
   if (group) {
     const gap = Math.max(box.minX - group.box.maxX, group.box.minX - box.maxX, 0);
     if (staff !== group.staff || gap > 2.5) finalizeGroup();
@@ -827,7 +845,7 @@ function eraseAt(pt) {
   pendingAcc = pendingAcc.filter(p => !(p.staff === staff && Math.abs(p.x - 0.5 - lp.x) < 1 && Math.abs(p.y - lp.y) < 1.5));
 }
 function commitErase() {
-  if (rhythm || calib) (rhythm || calib).erases++;
+  if (rhythm || calib || wlib) (rhythm || calib || wlib).erases++;
   const ids = eraseBatch ? [...eraseBatch.ids] : [];
   const keyItems = eraseBatch && eraseBatch.keyItems ? [...eraseBatch.keyItems] : [];
   eraseBatch = null;
@@ -1169,7 +1187,7 @@ $('undo').onclick = () => {
   if (!undoStack.length) return;
   redoStack.push(snapshot());
   const prev = doc.symbols;
-  if (rhythm || calib) (rhythm || calib).undos++;
+  if (rhythm || calib || wlib) (rhythm || calib || wlib).undos++;
   doc = restore(undoStack.pop());
   // geri alınan tanıma (yeni oluşan sembol yok oldu): tanıyıcı yanlış anlamış olabilir
   const now = new Set(doc.symbols.map(x => x.id)), seen = new Set();
@@ -1240,7 +1258,7 @@ function startRhythm() {
   rhythm = { stash: { doc, undo: undoStack, redo: redoStack }, strokes: [], erases: 0, undos: 0, target: null, queue: [] };
   const sys = doc.system;
   doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
-  let bar = $('rhythmBar');
+  let bar = byId('rhythmBar');
   if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
   bar.innerHTML = `<div class="rref" id="rRef"></div>
     <div class="rtext"><div class="rname" id="rName"></div><div class="rhint" id="rHint"></div><div class="rstat" id="rStat"></div><div class="rprog" id="rProg"></div></div>
@@ -1280,7 +1298,7 @@ function rhythmNext() {
 }
 function rhythmNotes() { return doc.symbols.filter(s => s.type === 'note').sort((a, b) => a.x - b.x); }
 function rhythmStatus() {
-  const el = $('rStat');
+  const el = byId('rStat');
   if (!el || !rhythm) return;
   const notes = rhythmNotes(), other = doc.symbols.filter(s => s.type !== 'note' && s.type !== 'keysig' && s.type !== 'timesig');
   if (!notes.length && !other.length) { el.textContent = 'Tanınan: —'; el.className = 'rstat'; return; }
@@ -1311,7 +1329,7 @@ function stopRhythm() {
   doc = rhythm.stash.doc; undoStack = rhythm.stash.undo; redoStack = rhythm.stash.redo; pendingAcc = [];
   rhythm = null;
   document.body.classList.remove('rhythm');
-  const bar = $('rhythmBar'); if (bar) bar.remove();
+  const bar = byId('rhythmBar'); if (bar) bar.remove();
   updateUndoButtons(); changed();
   toast('Ritim toplama bitti — örnekler Yazı toplama ekranından dışa aktarılır');
 }
@@ -1319,7 +1337,7 @@ function stopRhythm() {
 // ---------- "Kendini tanıt": örnek nota adım adım, gerçek portede ----------
 function calibTemplatesCount() { return templates.filter(t => t.calib).length; }
 function openCalibIntro(first = false) {
-  let d = $('calibIntro');
+  let d = byId('calibIntro');
   if (!d) { d = document.createElement('dialog'); d.id = 'calibIntro'; document.body.appendChild(d); }
   const prof = store.get('nd.profile', null);
   const profTxt = prof ? `<p class="hint">Son ayar: ${new Date(prof.date).toLocaleDateString('tr-TR')} · ${calibTemplatesCount()} kişisel şablon` +
@@ -1354,7 +1372,7 @@ function startCalib() {
   calib = { stash: { doc, undo: undoStack, redo: redoStack }, idx: 0, strokes: [], erases: 0, undos: 0, results: [], firstOk: {}, wrong: [], learned: [] };
   const sys = doc.system;
   doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
-  let bar = $('rhythmBar');
+  let bar = byId('rhythmBar');
   if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
   bar.innerHTML = `<div class="rref" id="kRef"></div>
     <div class="rtext"><div class="rname" id="kName"></div><div class="rhint" id="kHint"></div><div class="rstat" id="kStat"></div><div class="rprog" id="kProg"></div></div>
@@ -1382,7 +1400,7 @@ function calibShow() {
   calibClearStaff();
 }
 function calibStatus() {
-  const el = $('kStat'); if (!el || !calib) return;
+  const el = byId('kStat'); if (!el || !calib) return;
   const syms = doc.symbols;
   if (!syms.filter(s => s.type !== 'keysig').length) { el.textContent = 'Tanınan: —'; el.className = 'rstat'; return; }
   const ok = calibMatches(CALIB_ITEMS[calib.idx], syms);
@@ -1431,7 +1449,7 @@ function stopCalib(withToast) {
   doc = calib.stash.doc; undoStack = calib.stash.undo; redoStack = calib.stash.redo; pendingAcc = [];
   calib = null;
   document.body.classList.remove('rhythm');
-  const bar = $('rhythmBar'); if (bar) bar.remove();
+  const bar = byId('rhythmBar'); if (bar) bar.remove();
   updateUndoButtons(); changed();
   if (withToast) toast('Kendini tanıt yarıda bırakıldı');
 }
@@ -1451,7 +1469,7 @@ function finishCalib() {
   const learned = [...new Set(c.learned)];
   const LBL = { qrest: 'dörtlük sus', erest: 'sekizlik sus', srest: 'onaltılık sus', trest: 'otuzikilik sus', b1: 'koma bemolü', flat: 'bemol', b4: 'bakiye bemolü', b8: 'büyük mücenneb bemolü', natural: 'natürel', d1: 'koma diyezi', sharp: 'diyez', d5: 'küçük mücenneb diyezi', d8: 'büyük mücenneb diyezi' };
   const lname = n => LBL[n] || (n[0] === 'n' ? 'rakam ' + n.slice(1) : n);
-  let d = $('calibReport');
+  let d = byId('calibReport');
   if (!d) { d = document.createElement('dialog'); d.id = 'calibReport'; document.body.appendChild(d); }
   const wrongFirst = CALIB_ITEMS.filter(it => c.firstOk[it.id] === false);
   d.innerHTML = `<form method="dialog" class="menu">
@@ -1465,6 +1483,129 @@ function finishCalib() {
   d.showModal();
 }
 $('calibBtn').onclick = () => { $('menu').close(); openCalibIntro(false); };
+
+// ---------- yazım kütüphanesi: eserlerdeki her yazım biçimi, gerçek portede, birçok kez ----------
+// Örnekler IndexedDB'de (sampledb.js); şablonla tanınan sınıflarda kişisel şablon olarak da kullanılır (lib: true).
+const LIB_TPL_MAX = 12; // sınıf başına en çok kişisel kütüphane şablonu (en yenileri)
+async function startWlib() {
+  if (rhythm) stopRhythm();
+  if (calib) stopCalib(false);
+  finalizeGroup(); saveNow();
+  wlib = { stash: { doc, undo: undoStack, redo: redoStack }, strokes: [], erases: 0, undos: 0, cat: settings.wlibCat || 'grup', reps: settings.wlibReps || 8, item: null, counts: {}, recent: [] };
+  const sys = doc.system;
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  let bar = byId('rhythmBar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
+  bar.innerHTML = `<div class="rref" id="wRef"></div>
+    <div class="rtext"><div class="rname" id="wName"></div><div class="rhint" id="wHint"></div><div class="rstat" id="wStat"></div><div class="rprog" id="wProg"></div>
+      <div class="wsel"><select id="wCat"><option value="">Hepsi</option>${CATEGORIES.map(([k, n]) => `<option value="${k}">${n}</option>`).join('')}</select>
+      <select id="wReps">${[5, 8, 12, 20].map(n => `<option value="${n}">her biri ${n} kez</option>`).join('')}</select></div></div>
+    <div class="rbtns"><button id="wClear">Temizle</button><button id="wSkip">Atla</button><button id="wSave" class="primary">Kaydet →</button>
+      <button id="wUndo">Son kaydı sil</button><button id="wExport">Dışa aktar</button><button id="wStop">Bitir</button></div>`;
+  $('wCat').value = wlib.cat; $('wReps').value = String(wlib.reps);
+  $('wCat').onchange = () => { wlib.cat = $('wCat').value; settings.wlibCat = wlib.cat; saveSettings(); wlibNext(); };
+  $('wReps').onchange = () => { wlib.reps = +$('wReps').value; settings.wlibReps = wlib.reps; saveSettings(); wlibNext(); };
+  $('wClear').onclick = () => wlibClear();
+  $('wSkip').onclick = () => wlibNext(true);
+  $('wSave').onclick = () => wlibSave();
+  $('wUndo').onclick = async () => {
+    const s = await dbRemoveLast();
+    if (!s) return;
+    // bu örnekten öğrenilen kişisel şablonlar da silinir
+    const n0 = templates.length; templates = templates.filter(x => x.lib !== s.t);
+    if (templates.length !== n0) { store.set('nd.templates', templates); pd = createPDollar(templates); }
+    toast('Son kayıt silindi: ' + ((LIB_ITEMS.find(i => i.id === s.label) || {}).name || s.label));
+    wlib.counts = await dbCounts(); wlibShowProgress();
+  };
+  $('wExport').onclick = () => wlibExport();
+  $('wStop').onclick = () => stopWlib();
+  document.body.classList.add('rhythm', 'wlib');
+  updateUndoButtons();
+  wlib.counts = await dbCounts();
+  wlibNext();
+}
+function wlibPool() { return LIB_ITEMS.filter(i => !wlib.cat || i.cat === wlib.cat); }
+function wlibNext(skip = false) {
+  const pool = wlibPool();
+  const n = i => (wlib.counts[i.id] || { n: 0 }).n;
+  const open = pool.filter(i => n(i) < wlib.reps);
+  if (!open.length) { toast('Bu başlıktaki bütün biçimler hedefe ulaştı — başka başlık seçin ya da tekrar sayısını artırın'); }
+  const cand = (open.length ? open : pool);
+  const min = Math.min(...cand.map(n));
+  // en az yazılmışlar; arka arkaya aynısı gelmesin
+  let choice = cand.filter(i => n(i) === min && !(skip && wlib.item && i.id === wlib.item.id));
+  if (!choice.length) choice = cand;
+  wlib.item = choice[Math.floor(Math.random() * choice.length)];
+  const it = wlib.item;
+  $('wRef').innerHTML = libRef(it);
+  $('wName').textContent = it.name;
+  $('wHint').textContent = (it.hint ? it.hint + ' — ' : '') + 'her zamanki gibi; notaları istediğiniz perdeye yazın';
+  wlibShowProgress();
+  wlibClear();
+}
+function wlibShowProgress() {
+  const pool = wlibPool(), it = wlib.item;
+  const c = it && wlib.counts[it.id] || { n: 0, ok: 0 };
+  const done = pool.reduce((a, i) => a + Math.min(wlib.reps, (wlib.counts[i.id] || { n: 0 }).n), 0), total = pool.length * wlib.reps;
+  const all = Object.values(wlib.counts).reduce((a, x) => a + x.n, 0);
+  $('wProg').textContent = `Bu biçim: ${c.n} / ${wlib.reps}` + (c.n ? ` (ilk seferde doğru ${c.ok})` : '') + ` · başlık: ${done} / ${total} · toplam ${all} örnek`;
+}
+function wlibClear() {
+  finalizeGroup();
+  const sys = doc.system;
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  wlib.strokes = []; wlib.erases = 0; wlib.undos = 0;
+  updateUndoButtons(); changed();
+}
+function wlibStatus() {
+  const el = byId('wStat'); if (!el || !wlib || !wlib.item) return;
+  const syms = doc.symbols;
+  if (!syms.length) { el.textContent = 'Tanınan: —'; el.className = 'rstat'; return; }
+  const ok = libMatches(wlib.item, syms);
+  el.textContent = `Tanınan: ${describeResult(syms)}  ${ok ? '✓' : '✗'}`;
+  el.className = 'rstat ' + (ok ? 'ok' : 'bad');
+}
+async function wlibSave() {
+  finalizeGroup();
+  if (!wlib.strokes.length) { toast('Önce işareti yazın'); return; }
+  const it = wlib.item, syms = doc.symbols.map(s => JSON.parse(JSON.stringify(s)));
+  const ok = libMatches(it, syms);
+  const sample = { kind: 'lib', label: it.id, cat: it.cat, strokes: wlib.strokes, ok, got: describeResult(syms),
+    result: syms.map(s => ({ type: s.type, dur: s.dur, dots: s.dots || 0, beam: s.beam || null, tuplet: s.tuplet || null, x: s.x != null ? Math.round(s.x * 100) / 100 : null, p: s.heads ? s.heads.map(h => h.p + (h.acc ? ':' + h.acc : '')) : null, kind: s.kind, num: s.num, den: s.den, accs: s.accs })),
+    erases: wlib.erases, undos: wlib.undos, zoom: settings.zoom, delay: settings.delay, system: doc.system, t: Date.now() };
+  if (!(await dbAdd(sample))) { toast('Kaydedilemedi — cihazda yer kalmamış olabilir; Dışa aktar ile yedekleyin', true); return; }
+  // kişisel şablon (en yeni LIB_TPL_MAX tanesi)
+  const tpls = libTemplates(it, wlib.strokes, syms, layouts[0] && layouts[0].zones);
+  if (tpls.length) {
+    for (const t of tpls) {
+      templates.push({ name: t.name, strokes: t.strokes.map(st => st.map(p => ({ x: Math.round(p.x * 100) / 100, y: Math.round(p.y * 100) / 100 }))), lib: sample.t });
+      const mine = templates.filter(x => x.lib && x.name === t.name);
+      if (mine.length > LIB_TPL_MAX) templates.splice(templates.indexOf(mine[0]), 1);
+    }
+    store.set('nd.templates', templates); pd = createPDollar(templates);
+  }
+  const c = wlib.counts[it.id] ||= { n: 0, ok: 0 }; c.n++; if (ok) c.ok++;
+  toast(ok ? 'Kaydedildi ✓' : 'Kaydedildi (tanıma yanlıştı — bu örnek tanımayı geliştirmek için en değerlisi)');
+  wlibNext();
+}
+async function wlibExport() {
+  const all = (await dbAll()).filter(s => s.kind === 'lib');
+  if (!all.length) { toast('Henüz örnek yok'); return; }
+  const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
+  download(`yazim-kutuphanesi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'writelib', version: 1, ua: navigator.userAgent, samples: all.map(({ k, ...s }) => s) }), 'application/json');
+  toast(`${all.length} örnek dışa aktarıldı`);
+}
+function stopWlib() {
+  if (!wlib) return;
+  finalizeGroup();
+  doc = wlib.stash.doc; undoStack = wlib.stash.undo; redoStack = wlib.stash.redo; pendingAcc = [];
+  wlib = null;
+  document.body.classList.remove('rhythm', 'wlib');
+  const bar = byId('rhythmBar'); if (bar) bar.remove();
+  updateUndoButtons(); changed();
+  toast('Yazım kütüphanesi kapandı — örnekler cihazda saklı; Dışa aktar ile bana gönderebilirsiniz');
+}
+$('wlibBtn').onclick = () => { $('menu').close(); startWlib(); };
 // ilk açılışta bir kez sor (eser yoksa ya da boşsa)
 setTimeout(() => {
   if (store.get('nd.calibAsked', false) || store.get('nd.profile', null)) return;

@@ -1,9 +1,9 @@
 // Çevrimdışı önbellek: uygulama bir kez açıldıktan sonra internetsiz çalışır.
-const VERSION = 'nd-v43';
+const VERSION = 'nd-v44';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/audio.js', './js/accidentals.js', './js/glyphs.js', './js/model.js', './js/musicxml.js', './js/pdollar.js',
-  './js/recognizer.js', './js/render.js', './js/templates.js', './js/library.js', './js/lyrics.js', './js/importxml.js', './js/importmscx.js', './js/print.js', './js/collect.js', './js/calibrate.js',
+  './js/recognizer.js', './js/render.js', './js/templates.js', './js/library.js', './js/lyrics.js', './js/importxml.js', './js/importmscx.js', './js/print.js', './js/collect.js', './js/calibrate.js', './js/writelib.js', './js/sampledb.js',
   './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png',
 ];
 
@@ -17,7 +17,8 @@ self.addEventListener('activate', e => {
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET') return;
   // Tarayıcının HTTP önbelleğini atla (GitHub Pages 10 dk önbellekler): sunucuya sorup doğrula
-  const req = e.request.mode === 'navigate' ? e.request : new Request(e.request, { cache: 'no-cache' });
+  // Sayfanın kendisi de doğrulanır: eski sayfa + yeni kod karışmasın
+  const req = e.request.mode === 'navigate' ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(e.request, { cache: 'no-cache' });
   e.respondWith(
     fetch(req).then(res => {
       const copy = res.clone();

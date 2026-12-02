@@ -211,6 +211,10 @@ dialog#library { max-width: min(760px, calc(100% - 24px)); width: 100%; }
 #rhythmBar { position: fixed; left: 0; right: 0; top: 56px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
   padding: 8px 12px; background: var(--panel); color: var(--panel-text); border-bottom: 1px solid var(--line); box-sizing: border-box; }
 body.rhythm .sheet { top: 186px; }
+body.wlib .sheet { top: 214px; }
+#rhythmBar .wsel { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
+#rhythmBar .wsel select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
+#rhythmBar .wsel select option { color: #111; }
 #rhythmBar .rref .ref { height: 104px; width: auto; color: var(--panel-text); background: var(--paper); border: 1px solid var(--line); border-radius: 10px; }
 #rhythmBar .rref .ref .st { stroke: var(--staff); stroke-width: 0.09; }
 #rhythmBar .rtext { flex: 1; min-width: 200px; }
