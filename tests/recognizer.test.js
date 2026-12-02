@@ -208,6 +208,11 @@ function scribbleBar(x, cy) {
     check('dört 32\'lik + iki 16\'lık (ikinci kiriş iki parça)', durs(r6), '32 32 32 32 16 16');
     const r816 = recognizeGroup(grp([10, 12], [line(10.35, 0, 12.35, 0), line(12.35, 0.6, 11.15, 0.6)]), ctxEmpty);
     check('8\'lik + 16\'lık (uzun kanca)', durs(r816), '8 16');
+    // bir notanın sapı unutulmuş: kirişin altındaki baş yine o kirişin notası
+    const st7 = grp(x8, [line(10.35, 0, 18.05, 0), line(10.35, 0.55, 18.05, 0.5), line(10.35, 1.05, 18.05, 0.95)]);
+    st7.splice(8 + 6, 1);
+    st7[6] = Array.from({ length: 40 }, (_, k) => { const a = k / 39 * Math.PI * 2 * 1.8; return { x: 16.6 + 0.3 * Math.cos(a) * (1 - k / 60), y: 3 + 0.26 * Math.sin(a) * (1 - k / 60) }; });
+    check('sekiz 32\'lik, bir sap eksik', durs(recognizeGroup(st7, ctxEmpty)), '32 32 32 32 32 32 32 32');
   }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);

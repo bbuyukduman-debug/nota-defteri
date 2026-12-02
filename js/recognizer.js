@@ -1015,6 +1015,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       if (headStem.has(h) || attached.includes(h)) continue;
       // kendi sapı olan baş (kirişli komşu nota) akora katılmaz
       if (vlines.some(o => o !== v && (stemFits(o, h) || stemFitsLoose(o, h)))) continue;
+      // kirişli dizide sapın öbür yanındaki aynı perdeden baş, akor değil sapı unutulmuş komşu notadır
+      if (vlines.length >= 3 && attached.some(a => Math.abs(a.box.cy - h.box.cy) < 0.3)) continue;
       if (h.box.cy >= v.box.minY - 0.3 && h.box.cy <= v.box.maxY + 0.3 && Math.abs(h.box.cx - sx) < 1.3) attached.push(h);
     }
     const stem = { prim: v, dir, heads: attached, sx, tip: { x: sx, y: dir === 'up' ? v.box.minY : v.box.maxY }, flags: 0, dots: 0 };
@@ -1106,6 +1108,16 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   for (const b of full) for (const st of b.hit) addLevel(st, inward(st, b.L.y(st.tip.x)), b.L);
   // kanca kiriş (ör. 32'lik): yalnız tek sapa değen kısa çizgi, o sap bir kiriş grubundaysa bir düzey ekler
   for (const { p, s } of stubs) if (beams.some(b => b.includes(s))) { beams.push([s]); used.add(p); addLevel(s, inward(s, lineOf(p).y(s.tip.x)) + 0.001, null); }
+  // sapı unutulmuş baş: kirişli iki sap arasında, kirişin altında duran dolu baş o kirişin notasıdır
+  for (const g of groups) {
+    if (g.stem || !g.heads.some(h => h.filled)) continue;
+    const cx = g.heads[0].box.cx;
+    const fb = full.find(b => b.hit.length >= 2 && b.hit.some(s => s.tip.x < cx - 0.3) && b.hit.some(s => s.tip.x > cx + 0.3) &&
+      b.hit.every(s => s.dir === b.hit[0].dir) && (b.hit[0].dir === 'up' ? b.L.y(cx) < g.heads[0].box.minY - 1 : b.L.y(cx) > g.heads[0].box.maxY + 1));
+    if (!fb) continue;
+    const span = full.filter(b => b.hit.every(s => s.dir === fb.hit[0].dir) && b.L.l.x < cx && b.L.r.x > cx);
+    g.virt = { stems: fb.hit, levels: Math.max(1, span.length) };
+  }
 
   // bayraklar
   for (const p of prims) {
@@ -1187,8 +1199,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // notaları oluştur
   const notes = groups.map(g => {
     const filled = g.heads.some(h => h.filled);
-    const hasStem = !!g.stem;
-    const flags = g.stem ? g.stem.flags : 0;
+    const hasStem = !!g.stem || !!g.virt;
+    const flags = g.stem ? g.stem.flags : g.virt ? g.virt.levels : 0;
     const x = g.heads.reduce((a, h) => a + h.box.cx, 0) / g.heads.length;
     return {
       type: 'note',
@@ -1208,6 +1220,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       dots: dots.get(g) || 0,
       hasStem,
       _stem: g.stem,
+      _virt: g.virt,
     };
   }).sort((a, b) => a.x - b.x);
 
@@ -1215,12 +1228,12 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // kirişler ortak notası olan tek bir gruptur (ana kiriş + alt kirişler)
   const beamOps = [];
   for (const hit of beams.filter(b => b.length >= 2)) {
-    const grp = notes.filter(n => hit.includes(n._stem));
+    const grp = notes.filter(n => hit.includes(n._stem) || (n._virt && n._virt.stems.some(s => hit.includes(s))));
     const ov = beamOps.find(b => b.some(n => grp.includes(n)));
     if (ov) grp.forEach(n => { if (!ov.includes(n)) ov.push(n); }); else beamOps.push(grp);
   }
   beamOps.forEach(b => b.sort((a, c) => a.x - c.x));
-  notes.forEach(n => delete n._stem);
+  notes.forEach(n => { delete n._stem; delete n._virt; });
 
   // çarpma: küçük notayı sağındaki (aynı gruptaki ya da mevcut) asıl notaya bağla
   const ops = [];
