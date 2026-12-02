@@ -180,6 +180,21 @@ function scribbleBar(x, cy) {
     const rh = recognizeGroup([line(11.64, 3.2, 10.9, 3.2)], { ...ctxEmpty, notes: beamed });
     check('sapın ortasına çekilen kanca', rh.ops[0] && rh.ops[0].op === 'beam' ? JSON.stringify(rh.ops[0].levels) : 'yok', '{"u1":1}');
   }
+  // kullanıcı ölçüsü (tek grupta): önce dört baş, sonra her başın ~0,9 solunda ve ~1 altında başlayan saplar,
+  // içeride kalan ikinci kiriş, kısa kalmış ana kiriş, 32'lik kancası ve nokta → noktalı 16 + 32 + 16 + 16
+  {
+    const hx = [21.6, 23.3, 24.4, 25.6], hy = [0.6, 0.0, 0.6, 1.0];
+    const st = hx.map((x, i) => Array.from({ length: 30 }, (_, k) => { const a = k / 29 * Math.PI * 2 * 1.6; return { x: x + 0.27 * Math.cos(a), y: hy[i] + 0.24 * Math.sin(a) }; }));
+    const sx = [20.9, 22.25, 23.35, 24.5];
+    sx.forEach((x, i) => st.push(line(x, hy[i] + 1.1, x, hy[i] + 3.4)));
+    st.push(line(20.8, 3.75, 23.3, 3.7));          // ana kiriş (kısa kalmış)
+    st.push(line(20.8, 2.85, 24.7, 2.85));         // ikinci kiriş (içeride)
+    st.push(line(21.75, 2.35, 22.25, 2.35));       // 32'lik kancası
+    st.push(Array.from({ length: 6 }, (_, k) => ({ x: 22.05 + 0.05 * Math.cos(k), y: 0.5 + 0.05 * Math.sin(k) }))); // nokta
+    const r = recognizeGroup(st, { ...ctxEmpty, system: 'aeu' });
+    const o = r.ops.find(o => o.op === 'addNotes');
+    check('başlar önce, saplar kayık: 16. 32 16 16', o ? o.notes.map(n => n.dur + '.'.repeat(n.dots)).join(' ') + ' k' + o.beams.length : 'yok', '16. 32 16 16 k1');
+  }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');

@@ -4,3 +4,7 @@ node_modules/
 desktop.ini
 yazi-ornekleri-*.json
 tanima-kaydi-*.json
+/*.mscz
+/*.mscx
+/*.musicxml
+/*.mxl

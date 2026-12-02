@@ -907,7 +907,10 @@ function markDotBlobs(prims, ctx) {
   for (const b of blobs) {
     // sapı olan küçük baş (küçük yazılmış nota) nokta değildir
     if (stemLike.some(v => stemFits(v, b) || stemFitsLoose(v, b) || boxDist(b.box, { x: v.box.cx, y: Math.max(v.box.minY, Math.min(v.box.maxY, b.box.cy)) }) < 0.35)) continue;
-    const nearHead = heads.some(h => b.box.cx - h.box.maxX > -0.1 && b.box.cx - h.box.maxX < 2.0 && Math.abs(b.box.cy - h.box.cy) < 1.0 &&
+    // grupta baştan çok sap varsa küçük leke, sapı olmayan bir notanın başıdır (kirişli grupta küçük yazılmış baş)
+    const freeStems = stemLike.filter(v => v.box.h >= 1.4 && !heads.some(h => stemFits(v, h) || stemFitsLoose(v, h)));
+    if (freeStems.some(v => Math.abs(v.box.cx - b.box.cx) < 1.2)) continue;
+    const nearHead = heads.some(h => b.box.cx - h.box.maxX > -0.1 && b.box.cx - h.box.maxX < 2.0 && Math.abs(b.box.cy - h.box.cy) < 0.75 &&
       b.f.maxDim <= 0.7 * h.f.maxDim);
     // ayrı yazılmış nokta: mevcut bir notanın başının hemen sağında, tek başına
     const nearNote = prims.length === 1 && (ctx.notes || []).some(n => n.heads.some(h => {
@@ -963,7 +966,34 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   const stems = [];
   const headStem = new Map();
 
+  // Kirişli grubu önce başlar, sonra saplar diye yazınca saplar başlara göre hep aynı yana kayık olabilir
+  // (ör. her sap başının ~0,9 aralık solunda). Baş ve sap sayısı eşitse ve başlar yan yana diziliyse,
+  // soldan sağa sırayla eşleştir (en yakın başa bağlamak sapları bir nota kaydırır).
+  {
+    const hs = heads.slice().sort((a, b) => a.box.cx - b.box.cx);
+    const vs = vlines.filter(v => v.box.h >= 1.2).sort((a, b) => a.box.cx - b.box.cx);
+    const spread = hs.every((h, i) => i === 0 || h.box.cx - hs[i - 1].box.cx > 0.9);
+    if (hs.length >= 2 && hs.length === vs.length && spread) {
+      const pairs = hs.map((h, i) => ({ h, v: vs[i] }));
+      const offs = pairs.map(({ h, v }) => v.box.cx - h.box.cx);
+      const sameSide = offs.every(o => o < 0.3) || offs.every(o => o > -0.3);
+      const plausible = pairs.every(({ h, v }) => Math.abs(v.box.cx - h.box.cx) <= 1.6 &&
+        (v.box.minY >= h.box.minY - 0.6 && v.box.minY <= h.box.maxY + 1.8 || v.box.maxY <= h.box.maxY + 0.6 && v.box.maxY >= h.box.minY - 1.8));
+      // en yakın-baş eşleşmesi zaten doğruysa dokunma
+      const greedyOk = pairs.every(({ h, v }) => stemFits(v, h));
+      if (sameSide && plausible && !greedyOk) {
+        for (const { h, v } of pairs) {
+          const dir = v.box.cy > h.box.cy ? 'down' : 'up';
+          const sx = (v.box.minX + v.box.maxX) / 2;
+          const stem = { prim: v, dir, heads: [h], sx, tip: { x: sx, y: dir === 'up' ? v.box.minY : v.box.maxY }, flags: 0, dots: 0 };
+          headStem.set(h, stem); stems.push(stem); used.add(v);
+        }
+      }
+    }
+  }
+
   for (const v of vlines) {
+    if (used.has(v)) continue;
     let dir = null;
     const attached = [];
     for (const h of heads) {
@@ -1013,16 +1043,38 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   }
 
   // kirişler (grup içinde)
-  const beams = [];
-  for (const p of prims) {
-    if (used.has(p) || !['hline', 'diag', 'curve', 'restbar'].includes(p.kind) || p.box.w < 1.3) continue;
-    if (p.kind === 'curve' && p.f.straight < 0.75) continue;
+  // Kiriş çizgisi sapın ucunda olmayabilir: el yazısında ikinci/üçüncü kiriş sap ucundan ~0,5–1,5 aralık içeride çekilir.
+  // Bu yüzden çizgi, sapın uç bölgesinden (uçtan başa doğru ~1,7 aralık) geçiyorsa o sapa değer sayılır.
+  // Yakın yazılmış notalarda kiriş kısadır: uzunluk sınırı yok, en az iki sapa değmesi yeterli.
+  const beams = [], stubs = [];
+  const inBeamZone = (s, y) => s.dir === 'up' ? y > s.tip.y - 0.8 && y < s.tip.y + 1.7 : y < s.tip.y + 0.8 && y > s.tip.y - 1.7;
+  const lineOf = p => {
     const a = p.pts[0], b = p.pts[p.pts.length - 1];
     const [l, r] = a.x < b.x ? [a, b] : [b, a];
-    const lineY = x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x);
-    const hit = stems.filter(s => s.tip.x >= l.x - 0.8 && s.tip.x <= r.x + 0.8 && Math.abs(lineY(s.tip.x) - s.tip.y) < 1.0);
-    if (hit.length >= 2) { beams.push(hit); used.add(p); }
+    return { l, r, y: x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x) };
+  };
+  const beamCand = p => !used.has(p) && ['hline', 'diag', 'curve', 'restbar'].includes(p.kind) && p.box.w >= 0.45 &&
+    !(p.kind === 'curve' && p.f.straight < 0.75) && p.box.h < Math.max(0.9, 0.7 * p.box.w);
+  const full = [];
+  for (const p of prims) {
+    if (!beamCand(p)) continue;
+    const L = lineOf(p);
+    const m = p.box.w < 1.6 ? 0.6 : 1.0; // uç payı: kısa çizgide dar (komşu sapa taşmasın)
+    const hit = stems.filter(s => s.tip.x >= L.l.x - m && s.tip.x <= L.r.x + m && inBeamZone(s, L.y(Math.max(L.l.x, Math.min(L.r.x, s.tip.x)))));
+    if (hit.length >= 2) { full.push({ p, L, hit }); used.add(p); }
+    else if (hit.length === 1 && p.box.w <= 1.6) stubs.push({ p, s: hit[0] });
   }
+  // ana kiriş (sap uçlarına en yakın, en dıştaki çizgi) grubun tamamını kapsar; el yazısında kısa kalmış olabilir
+  if (full.length >= 2) {
+    const group = [...new Set(full.flatMap(b => b.hit))];
+    const outer = b => b.hit.reduce((a, s) => a + Math.abs(b.L.y(s.tip.x) - s.tip.y), 0) / b.hit.length;
+    const main = full.slice().sort((a, b) => outer(a) - outer(b))[0];
+    const sameDir = group.every(s => s.dir === group[0].dir);
+    if (sameDir) main.hit = group;
+  }
+  for (const b of full) beams.push(b.hit);
+  // kanca kiriş (ör. 32'lik): yalnız tek sapa değen kısa çizgi, o sap bir kiriş grubundaysa bir düzey ekler
+  for (const { p, s } of stubs) if (beams.some(b => b.includes(s))) { beams.push([s]); used.add(p); }
 
   // bayraklar
   for (const p of prims) {
@@ -1127,7 +1179,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // aynı notaları bağlayan birden çok kiriş tek kiriş grubudur
   // kirişler ortak notası olan tek bir gruptur (ana kiriş + alt kirişler)
   const beamOps = [];
-  for (const hit of beams) {
+  for (const hit of beams.filter(b => b.length >= 2)) {
     const grp = notes.filter(n => hit.includes(n._stem));
     const ov = beamOps.find(b => b.some(n => grp.includes(n)));
     if (ov) grp.forEach(n => { if (!ov.includes(n)) ov.push(n); }); else beamOps.push(grp);
