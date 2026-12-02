@@ -31,13 +31,14 @@ export async function allSamples() {
 /** etiket → { n, ok } */
 export async function sampleCounts() {
   const out = {};
-  for (const s of await allSamples()) { const c = out[s.label] ||= { n: 0, ok: 0 }; c.n++; if (s.ok) c.ok++; }
+  for (const s of await allSamples()) { if (s.kind === 'libfail') continue; const c = out[s.label] ||= { n: 0, ok: 0 }; c.n++; if (s.ok) c.ok++; }
   return out;
 }
 export async function removeLast() {
   const d = await db();
-  if (!d) { const a = lsGet(); const x = a.pop(); lsSet(a); return x || null; }
-  const all = await allSamples();
+  // silinmiş yanlış denemeler (libfail) değil, son kaydedilen örnek
+  if (!d) { const a = lsGet(); let i = a.length - 1; while (i >= 0 && a[i].kind === 'libfail') i--; const x = i >= 0 ? a.splice(i, 1)[0] : null; lsSet(a); return x; }
+  const all = (await allSamples()).filter(s => s.kind !== 'libfail');
   const last = all[all.length - 1];
   if (!last) return null;
   try { await req(d.transaction(ST, 'readwrite').objectStore(ST).delete(last.k)); } catch { /* */ }

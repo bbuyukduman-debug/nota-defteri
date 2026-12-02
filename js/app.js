@@ -20,7 +20,7 @@ import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './coll
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '46';
+const BUILD = '47';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -1505,8 +1505,8 @@ async function startWlib() {
   $('wCat').value = wlib.cat; $('wReps').value = String(wlib.reps);
   $('wCat').onchange = () => { wlib.cat = $('wCat').value; settings.wlibCat = wlib.cat; saveSettings(); wlibNext(); };
   $('wReps').onchange = () => { wlib.reps = +$('wReps').value; settings.wlibReps = wlib.reps; saveSettings(); wlibNext(); };
-  $('wClear').onclick = () => wlibClear();
-  $('wSkip').onclick = () => wlibNext(true);
+  $('wClear').onclick = () => { wlibKeepFail(); wlibClear(); };
+  $('wSkip').onclick = () => { wlibKeepFail(); wlibNext(true); };
   $('wSave').onclick = () => wlibSave();
   $('wUndo').onclick = async () => {
     const s = await dbRemoveLast();
@@ -1557,6 +1557,15 @@ function wlibClear() {
   wlib.strokes = []; wlib.erases = 0; wlib.undos = 0;
   updateUndoButtons(); changed();
 }
+// silinen/atlanan yanlış tanınmış deneme de kaydedilir (sayıma ve şablonlara girmez): asıl öğretici örnekler bunlar
+function wlibKeepFail() {
+  finalizeGroup();
+  if (!wlib || !wlib.item || !wlib.strokes.length) return;
+  const syms = doc.symbols;
+  if (libMatches(wlib.item, syms)) return;
+  dbAdd({ kind: 'libfail', label: wlib.item.id, cat: wlib.item.cat, strokes: wlib.strokes, ok: false, got: describeResult(syms),
+    erases: wlib.erases, undos: wlib.undos, zoom: settings.zoom, delay: settings.delay, system: doc.system, t: Date.now() });
+}
 function wlibStatus() {
   const el = byId('wStat'); if (!el || !wlib || !wlib.item) return;
   const syms = doc.symbols;
@@ -1589,7 +1598,7 @@ async function wlibSave() {
   wlibNext();
 }
 async function wlibExport() {
-  const all = (await dbAll()).filter(s => s.kind === 'lib');
+  const all = (await dbAll()).filter(s => s.kind === 'lib' || s.kind === 'libfail');
   if (!all.length) { toast('Henüz örnek yok'); return; }
   const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
   download(`yazim-kutuphanesi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'writelib', version: 1, ua: navigator.userAgent, samples: all.map(({ k, ...s }) => s) }), 'application/json');

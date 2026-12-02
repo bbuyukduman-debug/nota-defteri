@@ -146,15 +146,34 @@ export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
     }
     if (Math.abs(dx) <= tan * Math.abs(dy)) vert[i] = Math.sign(dy);
   }
-  let best = null, start = -1;
-  for (let i = 0; i <= n; i++) {
-    const v = i < n ? vert[i] : 0;
-    if (start >= 0 && (v === 0 || v !== vert[start])) {
-      const runLen = len(pts.slice(start, i + 1));
-      if (!best || runLen > best.len) best = { s: start, e: i, len: runLen };
-      start = -1;
+  const runs = vv => {
+    let best = null, start = -1;
+    for (let i = 0; i <= n; i++) {
+      const v = i < n ? vv[i] : 0;
+      if (start >= 0 && (v === 0 || v !== vv[start])) {
+        const runLen = len(pts.slice(start, i + 1));
+        if (!best || runLen > best.len) best = { s: start, e: i, len: runLen };
+        start = -1;
+      }
+      if (start < 0 && v !== 0) start = i;
     }
-    if (start < 0 && v !== 0) start = i;
+    return best;
+  };
+  let best = runs(vert);
+  // hızlı yazılan yukarı saplı bayraklı notada sap, bayrağa hazırlanırken sağa yatar (20–35°):
+  // hamlenin başından yukarı çıkan, sonra (çoğu kez sapın üstünden geri inerek) sağa açılan yatık bölüm de sap sayılır
+  if (depth === 0 && (!best || best.len < minRun)) {
+    const tan2 = Math.tan(38 * Math.PI / 180), vert2 = new Array(n).fill(0);
+    for (let i = 0; i < n; i++) {
+      let dx = 0, dy = 0;
+      for (let k = Math.max(0, i - 2); k <= Math.min(n - 1, i + 2); k++) { dx += pts[k + 1].x - pts[k].x; dy += pts[k + 1].y - pts[k].y; }
+      if (dy < 0 && dx >= -0.1 * Math.abs(dy) && Math.abs(dx) <= tan2 * Math.abs(dy)) vert2[i] = -1;
+    }
+    const b2 = runs(vert2);
+    if (b2 && b2.len >= minRun && b2.s <= 5) {
+      const rest = pts.slice(b2.e), top = pts[b2.e];
+      if (len(rest) >= 0.8 && Math.max(...rest.map(q => q.x)) > top.x + 0.15 && Math.max(...rest.map(q => q.y)) > top.y + 0.6) best = b2;
+    }
   }
   if (best && best.len >= minRun) {
     const parts = [];
@@ -1124,7 +1143,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     if (used.has(p) || !['curve', 'diag', 'short', 'hline', 'vline', 'restbar'].includes(p.kind) || p.f.maxDim > 4.2) continue;
     if (p.kind === 'vline' && p.box.h > 2.6) continue;
     // sap ucundaki küçük kuyruk (sapla aynı hamle) bayrak değil; ayrı hamledeki kısa bayrak sayılır
-    if (p.f.maxDim < (stems.some(t => t.prim.strokeIndex === p.strokeIndex) ? 0.8 : 0.5)) continue;
+    if (p.f.maxDim < (stems.some(t => t.prim.strokeIndex === p.strokeIndex) ? 0.8 : 0.4)) continue;
     const s = stems.find(s => {
       // sapın üstünden geri gelen kalem (sap iki kez çizilmiş) bayrak değil
       if (p.box.maxX < s.sx + 0.35 && p.box.minX > s.sx - 0.45 && p.box.h > 2 * p.box.w) return false;
@@ -1133,7 +1152,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       if (!(p.box.cx > s.sx - 0.2) && !leftOk) return false;
       if (p.fromStemEnd && p.strokeIndex === s.prim.strokeIndex) return true;
       // ikinci/üçüncü bayrak sapın daha aşağısından (yukarı saplıda) başlar: sapa değen, sağdaki parça
-      const onStem = p.box.cx > s.sx + 0.1 && p.box.minX <= s.sx + 0.45 && p.box.minX >= s.sx - (p.box.maxX > s.sx + 0.6 ? 0.8 : 0.4) &&
+      // yatık sapta bayrağın hizasındaki sap x'i kullanılır
+      const sxf = xAtY(s.prim, Math.min(Math.max(p.box.minY, s.prim.box.minY), s.prim.box.maxY));
+      const onStem = p.box.cx > sxf + 0.1 && p.box.minX <= sxf + 0.45 && p.box.minX >= sxf - (p.box.maxX > sxf + 0.6 ? 0.8 : 0.4) &&
         (s.dir === 'up' ? p.box.minY >= s.tip.y - 0.5 && p.box.minY <= s.tip.y + 2.8 : p.box.maxY <= s.tip.y + 0.5 && p.box.maxY >= s.tip.y - 2.8);
       if (onStem) return true;
       // sapı çapraz kesen kısa çizgi (bazı yazarlar bayrağı böyle atar); sap ucuna yakın bölümde

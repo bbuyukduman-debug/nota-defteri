@@ -214,6 +214,14 @@ function scribbleBar(x, cy) {
     st7[6] = Array.from({ length: 40 }, (_, k) => { const a = k / 39 * Math.PI * 2 * 1.8; return { x: 16.6 + 0.3 * Math.cos(a) * (1 - k / 60), y: 3 + 0.26 * Math.sin(a) * (1 - k / 60) }; });
     check('sekiz 32\'lik, bir sap eksik', durs(recognizeGroup(st7, ctxEmpty)), '32 32 32 32 32 32 32 32');
   }
+  // hızlı yazımda sağa yatık sap (~28°), tepeden geri inip sağa açılan bayrak; ikinci bayrak ayrı hamlede
+  {
+    const hd = Array.from({ length: 30 }, (_, k) => { const a = k / 29 * Math.PI * 2 * 1.6; return { x: 10 + 0.3 * Math.cos(a), y: 3 + 0.25 * Math.sin(a) }; });
+    const stemFlag = [...line(10.3, 2.8, 11.68, 0.2), ...line(11.68, 0.2, 11.62, 0.6, 5).slice(1), ...line(11.62, 0.6, 12.3, 1.6, 10).slice(1)];
+    const durs = r => { const o = r.ops.find(o => o.op === 'addNotes'); return o ? o.notes.map(n => n.dur).join(' ') : 'yok'; };
+    check("yatık saplı 8'lik", durs(recognizeGroup([hd, stemFlag], ctxEmpty)), '8');
+    check("yatık saplı 16'lık", durs(recognizeGroup([hd, stemFlag, line(11.25, 1.2, 11.95, 2.0)], ctxEmpty)), '16');
+  }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');
