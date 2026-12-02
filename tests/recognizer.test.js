@@ -221,6 +221,9 @@ function scribbleBar(x, cy) {
     const durs = r => { const o = r.ops.find(o => o.op === 'addNotes'); return o ? o.notes.map(n => n.dur).join(' ') : 'yok'; };
     check("yatık saplı 8'lik", durs(recognizeGroup([hd, stemFlag], ctxEmpty)), '8');
     check("yatık saplı 16'lık", durs(recognizeGroup([hd, stemFlag, line(11.25, 1.2, 11.95, 2.0)], ctxEmpty)), '16');
+    // ikinci bayrak sapın sağında küçük kapalı kıvrım (baş sanılmamalı)
+    const curl = Array.from({ length: 30 }, (_, k) => { const t = k / 29 * Math.PI * 2; return { x: 11.75 + 0.4 * Math.cos(t), y: 1.55 + 0.3 * Math.sin(t) }; });
+    check("kıvrık ikinci bayrak: 16'lık", durs(recognizeGroup([hd, stemFlag, curl], ctxEmpty)), '16');
   }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);

@@ -170,12 +170,12 @@ export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
       if (dy < 0 && dx >= -0.1 * Math.abs(dy) && Math.abs(dx) <= tan2 * Math.abs(dy)) vert2[i] = -1;
     }
     const b2 = runs(vert2);
-    if (b2 && b2.len >= minRun && b2.s <= 5) {
+    if (b2 && b2.len >= Math.min(minRun, 1.5) && b2.s <= 5) {
       const rest = pts.slice(b2.e), top = pts[b2.e];
-      if (len(rest) >= 0.8 && Math.max(...rest.map(q => q.x)) > top.x + 0.15 && Math.max(...rest.map(q => q.y)) > top.y + 0.6) best = b2;
+      if (len(rest) >= 0.8 && Math.max(...rest.map(q => q.x)) > top.x + 0.15 && Math.max(...rest.map(q => q.y)) > top.y + 0.4) best = { ...b2, slant: true };
     }
   }
-  if (best && best.len >= minRun) {
+  if (best && (best.len >= minRun || best.slant)) {
     const parts = [];
     const before = pts.slice(0, best.s + 1);
     const run = pts.slice(best.s, best.e + 1);
@@ -184,9 +184,26 @@ export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
     const sub = (pts2, extra) => depth < 2 && len(pts2) >= 2.2
       ? decompose(pts2, strokeIndex, depth + 1, minRun).map(q => ({ ...q, ...(q.kind === 'vline' ? {} : extra) }))
       : [{ ...classifyPart(pts2, strokeIndex), ...extra }];
+    // tek hamlede baş + sap: başın sonundaki, sapa giden düz bağlantı çizgisi başın parçası değil
+    // (baş olduğundan geniş ve karalanmış görünür, boş baş dolu sanılır)
+    if (depth === 0 && len(before) >= 1.2) {
+      let k = before.length - 1;
+      while (k > 1 && strokeFeatures(before.slice(k - 1)).straight > 0.93) k--;
+      const tail = before.slice(k), loopPart = before.slice(0, k + 1);
+      if (len(tail) >= 0.3 && len(loopPart) >= 1.2) {
+        const c = classifyPart(loopPart, strokeIndex);
+        if (c.kind === 'head') { parts.push(c); before.length = 0; }
+      }
+    }
     if (len(before) >= 0.3) parts.push(...sub(before, {}));
     parts.push({ ...classifyPart(run, strokeIndex), kind: 'vline' });
-    if (len(after) >= 0.3) parts.push(...sub(after, { fromStemEnd: true }));
+    if (len(after) >= 0.3) {
+      const ap = sub(after, { fromStemEnd: true });
+      // sap baştan yukarı çekilmişse (hamle sapın dibinden başlar) tepeden sarkan kıvrık halka bayraktır, baş değil
+      const top = pts[best.e];
+      if (len(before) < 0.3 && top.y < pts[best.s].y) for (const q of ap) if (q.kind === 'head' && q.box.cx > top.x) q.kind = 'curve';
+      parts.push(...ap);
+    }
     return parts;
   }
   return [classifyPart(pts, strokeIndex)];
@@ -293,6 +310,8 @@ function markFlatBowls(prims, aeu) {
     const rightish = b => b.maxX - v.box.cx > 1.5 * Math.max(0, v.box.cx - b.minX); // sapın daha çok sağına uzanan
     if (heads.some(h => stemFits(v, h) && !(rightish(h.box) && h.box.cy > v.box.maxY - 1.2))) continue;
     const H = v.box.h, cx = v.box.cx;
+    // sapın dibinin solunda (biraz boşlukla) dolu baş: yukarı saplı nota, sağdaki çizgiler bayrak
+    if (heads.some(h => h.filled && stemFitsLoose(v, h) === 'up' && h.box.cx < cx - 0.1)) continue;
     // küçük, tek hamle ♭: sapın dikey bölümü erken biter, sapın alt ucu ile halka tek parça kalır ("asılı" halka)
     const hanging = p => p.strokeIndex === v.strokeIndex && p.kind !== 'vline' && Math.abs(p.box.minY - v.box.maxY) < 0.4 &&
       p.box.maxX > cx + 0.25 && p.box.minX > cx - 0.45 && p.box.h <= 1.4 * H && p.box.h >= 0.3;
@@ -376,7 +395,9 @@ function promoteFor(prims, v) {
   const low = prims.find(p => blob(p) && p.box.cy - v.box.maxY <= 1.0 && v.box.maxY - p.box.cy <= 0.6 &&
     p.box.cx < sx && p.box.minX < sx - 0.15 && p.box.maxX > sx - 0.9 && p.box.maxX < sx + (p.box.cx < sx - 0.1 ? 0.8 : 0.35));
   // sapın sağ üstünde (aşağı saplı nota) bemol halkasıyla karışma yok: açık halka da baş sayılır
-  const highBlob = p => blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5);
+  // yukarı çekilen sapın tepesinden devam eden kıvrım bayraktır (baş değil)
+  const flagTail = p => p.fromStemEnd && p.strokeIndex === v.strokeIndex && v.pts[0].y > v.pts[v.pts.length - 1].y;
+  const highBlob = p => !flagTail(p) && (blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5));
   const high = !low && prims.find(p => highBlob(p) && Math.abs(p.box.cy - v.box.minY) <= 0.7 &&
     p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sx + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + 0.9);
   const b = low || high;
@@ -1056,10 +1077,28 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     headStem.set(pick, stem); stems.push(stem); used.add(v);
   }
 
+  // yukarı saplı notada sapın SAĞINDA, başın yukarısında kalan küçük kapalı kıvrım baş değil bayraktır
+  // (sağdaki akor başı yalnız ikili aralıkta, öbür başın hemen yanında olur)
+  const flagHeads = new Set();
+  for (const st of stems) {
+    if (st.dir !== 'up') continue;
+    const left = st.heads.filter(h => h.box.cx <= st.sx + 0.2);
+    if (!left.length) continue;
+    const top = Math.min(...left.map(h => h.box.minY));
+    for (const h of heads) {
+      if (h === left[0] || left.includes(h) || h.f.maxDim > 1.3) continue;
+      const sxf = xAtY(st.prim, Math.min(Math.max(h.box.cy, st.prim.box.minY), st.prim.box.maxY));
+      if (h.box.cx > sxf + 0.1 && h.box.minX < sxf + 0.5 && h.box.cy > st.tip.y && h.box.maxY < top - 0.3 &&
+        !left.some(l => Math.abs(l.box.cy - h.box.cy) < 0.7) && (!headStem.has(h) || headStem.get(h) === st)) {
+        flagHeads.add(h); st.flags++;
+        if (headStem.get(h) === st) { st.heads = st.heads.filter(x => x !== h); headStem.delete(h); }
+      }
+    }
+  }
   // sapsız başlar: aynı x'tekiler akor
   const groups = stems.map(s => ({ heads: s.heads, stem: s }));
   for (const h of heads) {
-    if (headStem.has(h)) continue;
+    if (headStem.has(h) || flagHeads.has(h)) continue;
     const g = groups.find(g => !g.stem && Math.abs(g.heads[0].box.cx - h.box.cx) < 0.8);
     if (g) g.heads.push(h); else groups.push({ heads: [h], stem: null });
   }
