@@ -523,9 +523,10 @@ function xAtY(st, y) {
 function structuralAccidental(prims) {
   const bowl = prims.find(p => p.bowl);
   // dalgalı çizilmiş sap da sap sayılır (uzun, dar kıvrım)
-  const tallest = Math.max(0, ...prims.filter(p => p.kind === 'vline').map(p => p.box.h));
-  const stems = prims.filter(p => p.stem || p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 0.9) ||
-    (p.kind === 'curve' && tallest > 0 && p.box.h >= Math.max(1.4, 0.6 * tallest) && p.box.w <= 0.4 * p.box.h));
+  // küçük yazılmış işarette (ör. donanım, ~1,4 aralık) saplar 'short' kalır: ölçü en uzun dikey parçadır
+  const tallest = Math.max(0, ...prims.filter(p => p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 0.6 && p.box.h > 2 * p.box.w)).map(p => p.box.h));
+  const stems = prims.filter(p => p.stem || p.kind === 'vline' || (p.kind === 'short' && p.box.h >= Math.min(0.9, Math.max(0.6, 0.6 * tallest))) ||
+    (p.kind === 'curve' && tallest > 0 && p.box.h >= Math.max(Math.min(1.4, 0.9 * tallest), 0.6 * tallest) && p.box.w <= 0.4 * p.box.h));
   // diyez/bemol çizgisi: sapı (sapların birini) kesmek ZORUNDA; kesmeyen kıvrım çizgi sayılmaz
   // eğik sapta kesişme, sapın o yükseklikteki x'ine göre (sus kancaları eğik sapa soldan değer, kesmez)
   const crosses = b => stems.some(st => { const sx = xAtY(st, b.box.cy); return b.box.minX < sx - 0.08 && b.box.maxX > sx + 0.08 &&
