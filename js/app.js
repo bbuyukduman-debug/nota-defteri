@@ -469,6 +469,21 @@ sheet.addEventListener('wheel', e => {
   sheet.scrollLeft = px * z - cx; sheet.scrollTop = py * z - cy;
 }, { passive: false });
 
+// Kalem olay kaydı (son ~300 olay): cihaza özgü sorunları (ör. iPad'de kaybolan çizgi) görmek için tanıma kaydıyla dışa aktarılır
+const inputLog = [];
+function logInput(e, note = '') {
+  inputLog.push([Date.now() % 1e7, e.type.replace('pointer', ''), (e.pointerType || '?')[0], e.pointerId, Math.round(e.clientX), Math.round(e.clientY),
+    Math.round((e.pressure || 0) * 100) / 100, e.buttons, note]);
+  if (inputLog.length > 300) inputLog.splice(0, inputLog.length - 300);
+}
+for (const ty of ['pointerdown', 'pointerup', 'pointercancel']) svg.addEventListener(ty, e => logInput(e), true);
+// iPadOS/Safari: dokunma olaylarını burada durdur ki sistem hareketleri (çift dokunma algısı, büyüteç, kaydırma)
+// kalem çizgisini iptal etmesin (pointercancel). Kaydırma ve yakınlaştırmayı zaten kendimiz yapıyoruz.
+for (const ty of ['touchstart', 'touchmove', 'touchend']) svg.addEventListener(ty, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
+svg.addEventListener('dblclick', e => e.preventDefault());
+svg.addEventListener('contextmenu', e => e.preventDefault());
+document.addEventListener('gesturestart', e => e.preventDefault()); // Safari'nin kendi kıstırma yakınlaştırması
+
 svg.addEventListener('pointerdown', e => {
   armBackTrap();
   if (e.pointerType === 'pen') {
@@ -501,6 +516,8 @@ svg.addEventListener('pointerdown', e => {
     }
     if (!touchHintShown && !settings.finger) { touchHintShown = true; toast('Dokunarak yazılıyor — kaydırmak için iki parmak kullanın'); }
   }
+  // önceki kalem çizgisinin kalkış olayı kaybolmuşsa (iPad'de olabiliyor) onu bitir, yenisini kaçırma
+  if (current && e.pointerType === 'pen' && !current.touch) { logInput(e, 'kayıp kalkış'); finishCurrent(); }
   if (current) return;
   e.preventDefault();
   ensureAudio();
@@ -557,6 +574,15 @@ function releaseTouch(e) {
   }
 }
 
+/** Yarım kalan çizgiyi (kalkış olayı gelmedi / sistem iptal etti) normal bir çizgi gibi bitir */
+function finishCurrent() {
+  const st = current;
+  current = null;
+  if (!st) return;
+  if (st.erasing) { st.el.remove(); commitErase(); return; }
+  if (st.pts.length < 2) { st.el.remove(); return; }
+  addStrokeToGroup(st);
+}
 function endPointer(e) {
   const wasTwoFinger = !!twoFinger;
   releaseTouch(e);
@@ -576,6 +602,8 @@ function endPointer(e) {
 svg.addEventListener('pointerup', endPointer);
 svg.addEventListener('pointercancel', e => {
   releaseTouch(e);
+  // kalem çizgisini sistem iptal ettiyse (iPad: hızlı ardışık çizgide çift dokunma sanması) çizileni koru
+  if (current && e.pointerId === current.id && e.pointerType === 'pen' && current.pts.length >= 3) { finishCurrent(); return; }
   if (current && e.pointerId === current.id) { current.el.remove(); current = null; }
   if (touchScroll && e.pointerId === touchScroll.id) touchScroll = null;
 });
@@ -1200,7 +1228,7 @@ $('exportLog').onclick = () => {
   const log = store.get('nd.reclog', []);
   if (!log.length) { toast('Tanıma kaydı boş'); return; }
   const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  download(`tanima-kaydi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'reclog', version: 2, templates: templates.length, log }, null, 0), 'application/json');
+  download(`tanima-kaydi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'reclog', version: 2, templates: templates.length, ua: navigator.userAgent, delay: settings.delay, input: inputLog, log }, null, 0), 'application/json');
   toast(`${log.filter(e => e.kind === 'rec').length} tanıma, ${log.filter(e => e.kind === 'fix' || e.kind === 'undo').length} düzeltme dışa aktarıldı`);
 };
 // ---------- ritim toplama: gerçek portede, uygulamanın kendi tanımasıyla ----------

@@ -47,6 +47,7 @@ body {
   overflow: hidden;
   -webkit-user-select: none; user-select: none;
   -webkit-tap-highlight-color: transparent;
+  -webkit-touch-callout: none; /* iPad: basılı tutunca büyüteç/menü çıkmasın */
 }
 button { font: inherit; cursor: pointer; }
 
