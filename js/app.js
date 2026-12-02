@@ -20,7 +20,7 @@ import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './coll
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '48';
+const BUILD = '49';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -66,7 +66,8 @@ let pendingAcc = [];      // {staff, x, y, acc, t}
 let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol kimlikleri)
 let rhythm = null;        // ritim toplama modu (aşağıda)
 let calib = null;         // "Kendini tanıt" modu (aşağıda)
-let wlib = null;          // yazım kütüphanesi modu (aşağıda)
+let wlib = null;
+let lastBar = null;        // az önce tanınan tek ölçü çizgisi (arıza sapı olabilir)          // yazım kütüphanesi modu (aşağıda)
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
@@ -662,8 +663,26 @@ function finalizeGroup() {
   if (mode === 'teach') { openTeach(strokes, g); return; }
 
   pendingAcc = pendingAcc.filter(p => Date.now() - p.t < 20000);
-  const ctx = contextFor(g.staff);
-  const res = recognizeGroup(strokes, ctx);
+  let ctx = contextFor(g.staff);
+  let res = recognizeGroup(strokes, ctx);
+  // arızanın sapı çizildikten sonra duraklanınca sap tek başına ölçü çizgisi sanılır; hemen ardından o çizgiyi
+  // kesen çizgiler gelirse ikisini birlikte arıza olarak yeniden dene
+  if (lastBar && lastBar.staff === g.staff && Date.now() - lastBar.t < 3000 && doc.symbols.some(x => x.id === lastBar.id)) {
+    const xs = strokes.flat().map(q => q.x);
+    if (Math.min(...xs) < lastBar.x - 0.1 && Math.max(...xs) > lastBar.x + 0.1) {
+      const both = lastBar.strokes.concat(strokes);
+      const saved = doc.symbols;
+      doc.symbols = doc.symbols.filter(x => x.id !== lastBar.id);
+      const ctx2 = contextFor(g.staff), res2 = recognizeGroup(both, ctx2);
+      if (res2.ops.some(o => ['pendingAcc', 'setAcc', 'keysig'].includes(o.op))) {
+        ctx = ctx2; res = res2; strokes = both; lastBar = null;
+      } else {
+        doc.symbols = saved;
+        // tek başına tanınmayan çizgi (arızanın ilk çizgisi): sapla birlikte bir sonraki çizgiyi bekle
+        if (!res.ops.length) { lastBar.strokes = both; lastBar.t = Date.now(); } else lastBar = null;
+      }
+    } else lastBar = null;
+  } else lastBar = null;
   const rid = newRid();
   const gx = strokes.flat().reduce((a, q) => a + q.x, 0) / Math.max(1, strokes.flat().length);
   const recEntry = {
@@ -702,6 +721,10 @@ function finalizeGroup() {
   for (const [id, b] of beforeMap) if (!alive.has(id)) logFix(b.s, 'erase', JSON.parse(b.d), null);
   recEntry.targets = touched;
   logRec(recEntry);
+  if (res.ops.length === 1 && res.ops[0].op === 'addSymbol' && res.ops[0].symbol.type === 'bar' && res.ops[0].symbol.kind === 'single') {
+    const bar = doc.symbols[doc.symbols.length - 1];
+    if (bar && bar.type === 'bar') lastBar = { id: bar.id, staff: g.staff, x: bar.x, t: Date.now(), strokes };
+  }
   if (g.staff === doc.staves.length - 1) doc.staves.push({ clef: doc.staves[g.staff].clef });
   changed();
   if (res.label) toast(res.label);

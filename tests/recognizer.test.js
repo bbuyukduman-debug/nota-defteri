@@ -225,6 +225,22 @@ function scribbleBar(x, cy) {
     const curl = Array.from({ length: 30 }, (_, k) => { const t = k / 29 * Math.PI * 2; return { x: 11.75 + 0.4 * Math.cos(t), y: 1.55 + 0.3 * Math.sin(t) }; });
     check("kıvrık ikinci bayrak: 16'lık", durs(recognizeGroup([hd, stemFlag, curl], ctxEmpty)), '16');
   }
+  // yazım kütüphanesi (arızalar): tek hamle natürel, uzun orta çizgili küçük mücenneb diyezi, tek hamle bemol + çizgi = bakiye
+  {
+    const acc = strokes => { const r = recognizeGroup(strokes, { ...ctxEmpty, system: 'aeu' }); const o = r.ops.find(o => o.op === 'pendingAcc'); return o ? o.acc : r.label; };
+    const path = pts => pts.slice(1).flatMap((q, i) => line(pts[i][0], pts[i][1], q[0], q[1], 8).slice(i ? 1 : 0));
+    const nat = path([[10, -0.4], [10, 2.0], [10, 1.3], [11, 1.2], [11, 2.1], [10, 2.3], [11.1, 1.9], [11.05, 3.9]]);
+    check('tek hamle natürel', acc([nat]), 'natural');
+    check('küçük mücenneb diyezi (uzun orta çizgi, alt çizgi sap dibinde)',
+      acc([line(10, 0.6, 10, 3.8), line(9.4, 1.9, 10.7, 1.4), line(8.6, 3.5, 11.4, 2.1), line(9.4, 3.9, 10.7, 3.4)]), 'd5');
+    const flat1 = path([[10.4, 0], [10.1, 3.3], [10.1, 2.5], [10.6, 2.1], [11, 2.5], [10.7, 3.1], [10.0, 3.3]]);
+    check('tek hamle bemol + çizgi = bakiye bemolü', acc([flat1, line(9.4, 2.2, 10.9, 1.3)]), 'b4');
+    // benzer bir diyezin kişisel şablonu (çizgi sayısı farklı) yapı kuralını ezmemeli
+    const d5ink = [line(10, 0.3, 10, 4.0), line(9.4, 1.4, 10.6, 1.1), line(9.4, 2.3, 10.6, 2.0), line(9.4, 3.2, 10.6, 2.9)];
+    const pdSharp = createPDollar([{ name: 'd1', lib: 1, strokes: [line(10, 0.3, 10, 4.0), line(9.4, 1.4, 10.6, 1.1), line(9.4, 2.3, 10.6, 2.0), line(9.4, 3.2, 10.6, 2.9)] }]);
+    const rr = recognizeGroup(d5ink, { ...ctxEmpty, system: 'aeu', pd: pdSharp }).ops.find(o => o.op === 'pendingAcc');
+    check('kişisel şablon yapıyı ezmez (3 çizgi = küçük mücenneb)', rr ? rr.acc : 'yok', 'd5');
+  }
   // tek hamle zikzak = dörtlük sus (arıza değil)
   const zz = poly([[10.1, 0.6], [10.7, 1.3], [10.15, 1.9], [10.75, 2.6], [10.2, 2.9], [10.5, 3.5]]);
   check('zikzak dörtlük sus', sum(recognizeGroup([zz], { ...ctxEmpty, system: 'aeu' })), 'rest:q');

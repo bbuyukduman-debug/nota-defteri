@@ -4,8 +4,8 @@
 //   --recheck: mürekkep güncel tanıyıcıdan, yazılış sırası ve duraklamalarıyla gruplara bölünerek yeniden geçirilir
 //   (uygulamadaki dizgi geometrisi yerine el yazısı geometrisi kullanılır: yaklaşık bir yeniden deneme).
 import fs from 'node:fs';
-import { recognizeGroup, createPDollar } from '../js/recognizer.js';
-import { LIB_ITEMS, libMatches } from '../js/writelib.js';
+import { recognizeGroup, createPDollar, applyPending } from '../js/recognizer.js';
+import { LIB_ITEMS, libMatches, libTemplates } from '../js/writelib.js';
 
 const file = process.argv[2];
 if (!file) { console.error('Dosyayı verin (yazim-kutuphanesi-*.json)'); process.exit(1); }
@@ -13,7 +13,23 @@ const raw = JSON.parse(fs.readFileSync(file, 'utf8')).samples;
 const samples = raw.filter(s => s.kind === 'lib');
 const fails = raw.filter(s => s.kind === 'libfail'); // Temizle/Atla ile silinmiş yanlış denemeler
 const RECHECK = process.argv.includes('--recheck');
-const pd = createPDollar();
+const pd0 = createPDollar();
+// --tpl: uygulamadaki gibi, o ana kadar kaydedilmiş örneklerden öğrenilen kişisel şablonlarla (biçim başına en yeni 12)
+const TPL = process.argv.includes('--tpl');
+const learned = TPL ? raw.filter(s => s.kind === 'lib').sort((a, b) => a.t - b.t).flatMap(s => {
+  const it = LIB_ITEMS.find(i => i.id === s.label);
+  return it ? libTemplates(it, s.strokes, s.result || [], undefined).map(t => ({ ...t, t: s.t })) : [];
+}) : [];
+const pdCache = new Map();
+function pdAt(t) {
+  if (!TPL) return pd0;
+  const use = [], per = {};
+  for (const x of learned.filter(x => x.t < t).reverse()) { if ((per[x.name] = (per[x.name] || 0) + 1) <= 12) use.push(x); }
+  const key = use.length;
+  if (!pdCache.has(key)) pdCache.set(key, createPDollar(use.map(u => ({ name: u.name, strokes: u.strokes, lib: 1 }))));
+  return pdCache.get(key);
+}
+let pd = pd0;
 
 /** Uygulamadaki gibi grupla: duraklama > delay ya da yatay boşluk > 2,5 → yeni grup */
 function groupsOf(s) {
@@ -29,15 +45,36 @@ function groupsOf(s) {
 }
 /** Basit uygulama benzetimi: ops'ları sembollere uygula (ctx için notalar el yazısı geometrisinde) */
 function replay(s) {
-  const syms = [];
+  pd = pdAt(s.t);
+  const syms = [], pending = [];
+  syms.accSeen = [];
   const DUR = ['q', '8', '16', '32'];
+  let lastBar = null;
   for (const g of groupsOf(s)) {
+    // uygulamadaki gibi: az önceki ölçü çizgisini kesen çizgiler gelirse birlikte arıza olarak dene
+    if (lastBar) {
+      const xs = g.strokes.flat().map(q => q.x);
+      if (Math.min(...xs) < lastBar.x - 0.1 && Math.max(...xs) > lastBar.x + 0.1) {
+        const both = lastBar.strokes.concat(g.strokes);
+        const r2 = recognizeGroup(both, { notes: [], symbols: [], pd, system: s.system || 'aeu', headerEnd: -10 });
+        if (r2.ops.some(o => ['pendingAcc', 'setAcc', 'keysig'].includes(o.op))) { syms.splice(syms.indexOf(lastBar.sym), 1); g.strokes = both; lastBar = null; }
+        else {
+          const r1 = recognizeGroup(g.strokes, { notes: [], symbols: [], pd, system: s.system || 'aeu', headerEnd: -10 });
+          if (!r1.ops.length) { lastBar.strokes = both; continue; }
+          lastBar = null;
+        }
+      } else lastBar = null;
+    }
     const notes = syms.filter(x => x.type === 'note').map(n => ({ ...n, heads: n.heads.map(h => ({ x: n.x, y: (8 - parseInt(h.p)) / 2, p: parseInt(h.p) })) }));
     const r = recognizeGroup(g.strokes, { notes, symbols: [], pd, system: s.system || 'aeu', headerEnd: -10, zones: g.minX < 11 ? { keyStart: 3.4, keyEnd: 7.5, timeEnd: 11, musicStart: 11 } : undefined });
     for (const o of r.ops) {
+      if (o.op === 'pendingAcc' || o.op === 'setAcc' || o.op === 'keysig') syms.accSeen.push(o.acc);
+      if (o.op === 'pendingAcc') pending.push({ x: o.x, y: o.y, acc: o.acc });
+      if (o.op === 'setAcc') { const x = syms.find(q => q.id === o.id); if (x) { const h = x.heads.find(h => h.p === o.p) || x.heads[0]; h.acc = o.acc; } }
+      if (o.op === 'addNotes') applyPending(o.notes, pending);
       if (o.op === 'addNotes') for (const n of o.notes) syms.push({ type: 'note', id: 'n' + syms.length, x: n.x, dur: n.dur, dots: n.dots, heads: n.heads.map(h => ({ p: h.p, acc: h.acc })), beam: null, hasStem: n.hasStem, stemDir: 'up', tip: null });
       if (o.op === 'addNotes' && o.beams.length) { const ids = syms.slice(-o.notes.length); const b = 'b' + syms.length; ids.forEach(n => { n.beam = b; }); }
-      if (o.op === 'addSymbol') syms.push({ ...o.symbol, id: 's' + syms.length });
+      if (o.op === 'addSymbol') { const sym = { ...o.symbol, id: 's' + syms.length }; syms.push(sym); if (sym.type === 'bar' && sym.kind === 'single' && r.ops.length === 1) lastBar = { x: sym.x, strokes: g.strokes, sym }; }
       if (o.op === 'modify') { const x = syms.find(q => q.id === o.id); if (x) Object.assign(x, o.changes); }
       if (o.op === 'beam') { const xs = o.ids.map(id => syms.find(q => q.id === id)).filter(Boolean); const b = 'b' + syms.length; xs.forEach(n => { n.beam = b; n.dur = DUR[Math.min(3, (o.levels && o.levels[n.id]) || 1)]; }); }
       if (o.op === 'keysig') syms.push({ type: 'keysig', accs: o.accs || [] });
@@ -63,11 +100,14 @@ for (const [label, b] of Object.entries(by).sort((a, c) => a[1].ok / a[1].n - c[
 console.log(`\nKayıtta doğru: ${(100 * OK / N).toFixed(1)}% (${OK}/${N})` + (RECHECK ? `   yeniden deneme: ${(100 * RE / N).toFixed(1)}%` : ''));
 if (fails.length) {
   const f = {};
-  for (const s of fails) { const x = f[s.label] ||= { n: 0, re: 0, got: {} }; x.n++; x.got[s.got] = (x.got[s.got] || 0) + 1; if (RECHECK) { const it = LIB_ITEMS.find(i => i.id === s.label); if (it && libMatches(it, replay(s))) x.re++; } }
+  for (const s of fails) {
+    const x = f[s.label] ||= { n: 0, re: 0, acc: 0, got: {} }; x.n++; x.got[s.got] = (x.got[s.got] || 0) + 1;
+    if (RECHECK) { const it = LIB_ITEMS.find(i => i.id === s.label); const r = it && replay(s); if (it && libMatches(it, r)) x.re++; if (it && it.acc && r.accSeen.includes(it.acc)) x.acc++; }
+  }
   console.log(`
 Silinmiş yanlış denemeler: ${fails.length}`);
   for (const [label, x] of Object.entries(f).sort((a, c) => c[1].n - a[1].n)) {
     const it = LIB_ITEMS.find(i => i.id === label);
-    console.log(`  ${(it ? it.name : label).slice(0, 34).padEnd(34)} ${x.n}${RECHECK ? `  yeniden doğru: ${x.re}` : ''}  ` + Object.entries(x.got).sort((a, c) => c[1] - a[1]).slice(0, 2).map(([k, v]) => `[${k}]×${v}`).join(' '));
+    console.log(`  ${(it ? it.name : label).slice(0, 34).padEnd(34)} ${x.n}${RECHECK ? `  yeniden doğru: ${x.re}` + (LIB_ITEMS.find(i => i.id === label)?.acc ? `  arıza doğru: ${x.acc}` : '') : ''}  ` + Object.entries(x.got).sort((a, c) => c[1] - a[1]).slice(0, 2).map(([k, v]) => `[${k}]×${v}`).join(' '));
   }
 }

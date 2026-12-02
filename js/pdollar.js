@@ -98,9 +98,9 @@ function greedyCloudMatch(pts, tmpl) {
 
 export class PDollar {
   constructor() { this.templates = []; }
-  add(name, strokes, custom = false) {
+  add(name, strokes, custom = false, taught = custom) {
     const cloud = normalize(strokes);
-    if (cloud) this.templates.push({ name, cloud, custom });
+    if (cloud) this.templates.push({ name, cloud, custom, taught });
   }
   /** En iyi eşleşme ve sınıf başına en iyi skorlar */
   recognize(strokes, allowed = null) {
