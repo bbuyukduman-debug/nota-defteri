@@ -76,6 +76,13 @@ for (let trial = 0; trial < 5; trial++) {
   // suslar
   check('dörtlük sus', sum(recognizeGroup([poly([[8.1, 0.5], [8.75, 1.3], [8.2, 2.0], [8.8, 2.7], [8.25, 2.75], [8.55, 3.4]])], ctxEmpty)), 'rest:q');
   check('sekizlik sus', sum(recognizeGroup([poly([[8.15, 1.45], [8.0, 1.25], [8.2, 1.1], [8.35, 1.3], [8.2, 1.55], [8.55, 1.5], [8.9, 1.25], [8.4, 3.0]])], ctxEmpty)), 'rest:8');
+  {
+    // onaltılık sus: tepede kancalı gövde + ayrı ikinci kanca; kalemin dokunup kalkmasıyla oluşan noktacık kanca sayılmaz
+    const body = poly([[8.15, 1.45], [8.0, 1.25], [8.2, 1.1], [8.35, 1.3], [8.2, 1.55], [8.55, 1.5], [8.9, 1.25], [8.4, 3.4]]);
+    const hook2 = poly([[7.95, 2.1], [8.1, 1.95], [8.25, 2.05], [8.15, 2.25], [8.4, 2.25], [8.75, 2.0]]);
+    const tap = [{ x: 8.05, y: 1.05 }, { x: 8.06, y: 1.07 }];
+    check("noktacık kanca sayılmaz (onaltılık sus)", sum(recognizeGroup([tap, body, hook2], ctxEmpty)), sum(recognizeGroup([body, hook2], ctxEmpty)));
+  }
   check('birlik sus', sum(recognizeGroup([scribbleBar(8, 1.25)], ctxEmpty)), 'rest:w');
   check('ikilik sus', sum(recognizeGroup([scribbleBar(8, 1.75)], ctxEmpty)), 'rest:h');
 

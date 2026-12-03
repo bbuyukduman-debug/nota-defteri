@@ -20,7 +20,7 @@ import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './coll
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '50';
+const BUILD = '51';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -67,6 +67,7 @@ let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol 
 let rhythm = null;        // ritim toplama modu (aşağıda)
 let calib = null;         // "Kendini tanıt" modu (aşağıda)
 let wlib = null;
+let lastRest = null;       // az önce tanınan kollu sus (geç çizilen kanca eklenebilir)
 let lastBar = null;        // az önce tanınan tek ölçü çizgisi (arıza sapı olabilir)          // yazım kütüphanesi modu (aşağıda)
 
 // ---------- yardımcılar ----------
@@ -683,6 +684,22 @@ function finalizeGroup() {
       }
     } else lastBar = null;
   } else lastBar = null;
+  // kollu susun son kancası duraklamadan sonra çizilince ayrı grup olur: az önceki susun kancası say
+  if (lastRest && lastRest.staff === g.staff && Date.now() - lastRest.t < 3000 && doc.symbols.some(x => x.id === lastRest.id)) {
+    const b = lastRest.box, all = strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y);
+    const gb = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+    if (gb.maxY - gb.minY <= 0.45 * (b.maxY - b.minY) && gb.maxX - gb.minX <= 1.2 && gb.minX > b.minX - 0.8 && gb.maxX < b.maxX + 0.3 &&
+      gb.minY > b.minY - 0.4 && gb.maxY < b.minY + 0.8 * (b.maxY - b.minY)) {
+      const both = lastRest.strokes.concat(strokes), saved = doc.symbols;
+      doc.symbols = doc.symbols.filter(x => x.id !== lastRest.id);
+      const ctx2 = contextFor(g.staff), res2 = recognizeGroup(both, ctx2), o = res2.ops[0];
+      const ORD = ['8', '16', '32'];
+      if (res2.ops.length === 1 && o.op === 'addSymbol' && o.symbol.type === 'rest' && ORD.indexOf(o.symbol.dur) > ORD.indexOf(lastRest.dur)) {
+        ctx = ctx2; res = res2; strokes = both;
+      } else doc.symbols = saved;
+    }
+  }
+  lastRest = null;
   const rid = newRid();
   const gx = strokes.flat().reduce((a, q) => a + q.x, 0) / Math.max(1, strokes.flat().length);
   const recEntry = {
@@ -724,6 +741,11 @@ function finalizeGroup() {
   if (res.ops.length === 1 && res.ops[0].op === 'addSymbol' && res.ops[0].symbol.type === 'bar' && res.ops[0].symbol.kind === 'single') {
     const bar = doc.symbols[doc.symbols.length - 1];
     if (bar && bar.type === 'bar') lastBar = { id: bar.id, staff: g.staff, x: bar.x, t: Date.now(), strokes };
+  }
+  if (res.ops.length === 1 && res.ops[0].op === 'addSymbol' && res.ops[0].symbol.type === 'rest' && ['8', '16'].includes(res.ops[0].symbol.dur)) {
+    const r = doc.symbols[doc.symbols.length - 1], all = strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y);
+    if (r && r.type === 'rest') lastRest = { id: r.id, staff: g.staff, dur: r.dur, t: Date.now(), strokes,
+      box: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } };
   }
   if (g.staff === doc.staves.length - 1) doc.staves.push({ clef: doc.staves[g.staff].clef });
   changed();

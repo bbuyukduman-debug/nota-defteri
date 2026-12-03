@@ -49,8 +49,20 @@ function replay(s) {
   const syms = [], pending = [];
   syms.accSeen = [];
   const DUR = ['q', '8', '16', '32'];
-  let lastBar = null;
+  let lastBar = null, lastRest = null;
   for (const g of groupsOf(s)) {
+    // uygulamadaki gibi: kollu susun geç çizilen kancası az önceki susa eklenir
+    if (lastRest) {
+      const b = lastRest.box, all = g.strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y);
+      const gb = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+      if (gb.maxY - gb.minY <= 0.45 * (b.maxY - b.minY) && gb.maxX - gb.minX <= 1.2 && gb.minX > b.minX - 0.8 && gb.maxX < b.maxX + 0.3 &&
+        gb.minY > b.minY - 0.4 && gb.maxY < b.minY + 0.8 * (b.maxY - b.minY)) {
+        const both = lastRest.strokes.concat(g.strokes), r2 = recognizeGroup(both, { notes: [], symbols: [], pd, system: s.system || 'aeu', headerEnd: -10 }), o = r2.ops[0];
+        const ORD = ['8', '16', '32'];
+        if (r2.ops.length === 1 && o.op === 'addSymbol' && o.symbol.type === 'rest' && ORD.indexOf(o.symbol.dur) > ORD.indexOf(lastRest.sym.dur)) { syms.splice(syms.indexOf(lastRest.sym), 1); g.strokes = both; }
+      }
+      lastRest = null;
+    }
     // uygulamadaki gibi: az önceki ölçü çizgisini kesen çizgiler gelirse birlikte arıza olarak dene
     if (lastBar) {
       const xs = g.strokes.flat().map(q => q.x);
@@ -74,7 +86,8 @@ function replay(s) {
       if (o.op === 'addNotes') applyPending(o.notes, pending);
       if (o.op === 'addNotes') for (const n of o.notes) syms.push({ type: 'note', id: 'n' + syms.length, x: n.x, dur: n.dur, dots: n.dots, heads: n.heads.map(h => ({ p: h.p, acc: h.acc })), beam: null, hasStem: n.hasStem, stemDir: 'up', tip: null });
       if (o.op === 'addNotes' && o.beams.length) { const ids = syms.slice(-o.notes.length); const b = 'b' + syms.length; ids.forEach(n => { n.beam = b; }); }
-      if (o.op === 'addSymbol') { const sym = { ...o.symbol, id: 's' + syms.length }; syms.push(sym); if (sym.type === 'bar' && sym.kind === 'single' && r.ops.length === 1) lastBar = { x: sym.x, strokes: g.strokes, sym }; }
+      if (o.op === 'addSymbol') { const sym = { ...o.symbol, id: 's' + syms.length }; syms.push(sym); if (sym.type === 'bar' && sym.kind === 'single' && r.ops.length === 1) lastBar = { x: sym.x, strokes: g.strokes, sym };
+        if (sym.type === 'rest' && ['8', '16'].includes(sym.dur) && r.ops.length === 1) { const all = g.strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y); lastRest = { sym, strokes: g.strokes, box: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } }; } }
       if (o.op === 'modify') { const x = syms.find(q => q.id === o.id); if (x) Object.assign(x, o.changes); }
       if (o.op === 'beam') { const xs = o.ids.map(id => syms.find(q => q.id === id)).filter(Boolean); const b = 'b' + syms.length; xs.forEach(n => { n.beam = b; n.dur = DUR[Math.min(3, (o.levels && o.levels[n.id]) || 1)]; }); }
       if (o.op === 'keysig') syms.push({ type: 'keysig', accs: o.accs || [] });
@@ -83,6 +96,18 @@ function replay(s) {
   return syms;
 }
 
+// --dump=<regex>: eşleşen biçimlerin her örneği için yeniden deneme sonucunu yaz
+const DUMP = (process.argv.find(a => a.startsWith('--dump=')) || '').slice(7);
+if (DUMP) {
+  const re = new RegExp(DUMP);
+  const desc = syms => syms.filter(x => x.type).map(x => x.type === 'note' ? (x.hasStem === false ? 'n' : 'n') + x.dur + (x.dots ? '.' : '') + x.heads.map(h => h.p + (h.acc || '')).join('/') : x.type === 'rest' ? 'r' + x.dur : x.type === 'keysig' ? 'k' + x.accs.map(a => a.p + a.acc).join(',') : x.type + (x.kind ? ':' + x.kind : '')).join(' ');
+  raw.forEach((s, i) => {
+    if (!re.test(s.label)) return;
+    const it = LIB_ITEMS.find(q => q.id === s.label), r = replay(s);
+    console.log(`${i} ${s.kind} ${s.label} canlı=${s.ok ? '✓' : '✗'}[${s.got}] yeniden=${it && libMatches(it, r) ? '✓' : '✗'} ${desc(r)}  çizgi=${s.strokes.length}`);
+  });
+  process.exit(0);
+}
 const by = {};
 for (const s of samples) {
   const b = by[s.label] ||= { n: 0, ok: 0, re: 0, got: {} };

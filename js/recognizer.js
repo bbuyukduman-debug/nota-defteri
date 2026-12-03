@@ -1474,8 +1474,13 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     let rest = pd.recognize(strokes, ['qrest', 'erest', 'srest']);
     // otuzikilik sus (üç kol) ancak açıkça daha iyi eşleşirse: diğer suslarla kolay karışır
     { const t = pd.recognize(strokes, ['trest']); if (t && (!rest || t.score < rest.score * 0.9)) rest = t; }
+    // tek hamlede yazılmış onaltılık/otuzikilik susta kalem her kancada sola dönüp geri gelir; tek kanca → sekizlik
+    if (strokes.length === 1 && rest && ['srest', 'trest'].includes(rest.name) && reversals(resample(strokes[0], 0.08), 'x', 0.15) <= 2) {
+      const e = pd.recognize(strokes, ['erest']); if (e && e.score < PD_THRESHOLD * 1.3) rest = e;
+    }
     // ayrı çizilmiş kanca sayısı: sekizlik/onaltılık/otuzikilik sus en az bu kadar kollu olmalı
-    let hooks = strokes.length >= 2 ? strokes.filter(st => { const b = bbox(st); return b.h < 0.45 * gbox.h && b.cx < gbox.cx + 0.1 * gbox.w && b.maxX < gbox.maxX - 0.12 * gbox.w; }).length : 0;
+    // (kalemin kâğıda değip kalkmasıyla oluşan noktacık kanca sayılmaz)
+    let hooks = strokes.length >= 2 ? strokes.filter(st => { const b = bbox(st); return Math.max(b.w, b.h) >= 0.15 && b.h < 0.45 * gbox.h && b.cx < gbox.cx + 0.1 * gbox.w && b.maxX < gbox.maxX - 0.12 * gbox.w; }).length : 0;
     if (hooks >= 1) {
       // ana çizginin tepesinde de kanca olabilir (kalem sola kıvrılıp sağa döner)
       const main = strokes.slice().sort((a, b) => bbox(b).h - bbox(a).h)[0], mb = bbox(main);
