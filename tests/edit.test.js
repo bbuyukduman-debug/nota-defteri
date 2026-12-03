@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits } from '../js/edit.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -68,6 +68,65 @@ const byId = (d, id) => d.symbols.find(s => s.id === id);
   check('üçleme grubu yenilendi', new Set(t.map(s => s.tuplet)).size === 1 && t[0].tuplet !== 't1', true);
   check('başka satırdakiler kaymadı', byId(d, 'd').x, 18);
   check('donanım kopyalanmaz', copySymbols({ ...d, symbols: [{ id: 'k', type: 'keysig', staff: 0, x: 4, accs: [] }] }, ['k']), null);
+}
+
+
+// ---- yapıştırma yeri: ölçünün düzeni bozulmaz ----
+function bars2() {
+  const d = newDoc(); d.system = 'aeu';
+  let x = 10, n = 0;
+  const N = (p, dur = 'q', extra = {}) => { d.symbols.push({ id: 'q' + n++, type: 'note', staff: 0, x, dur, dots: 0, heads: [{ p, acc: null }], ...extra }); x += dur === '8' ? 2 : 2.8; };
+  const B = () => { d.symbols.push({ id: 'q' + n++, type: 'bar', staff: 0, x, kind: 'single' }); x += 1.4; };
+  N(2); N(3); N(4); N(5); B();
+  N(6, '8', { beam: 'bA' }); N(5, '8', { beam: 'bA' }); N(4, '8', { beam: 'bA' }); N(3, '8', { beam: 'bA' }); N(2, 'h'); B();
+  N(4, 'w'); B();
+  d.nextId = 500;
+  return d;
+}
+const seq = d => d.symbols.filter(s => s.staff === 0 && s.type !== 'slur').sort((a, b) => a.x - b.x).map(s => s.type === 'bar' ? '|' : s.beam ? 'b' : 'n').join('');
+{
+  // bütün ölçü (çizgisiyle) kopyalanıp 2. ölçünün ortasına (kirişin içine) dokunuldu
+  const d = bars2();
+  const clip = copySymbols(d, ['q0', 'q1', 'q2', 'q3', 'q4']);
+  const x = pasteSpot(d, clip, 0, 28.2, 9); // ölçünün sağ yarısı → ölçünün arkasına
+  pasteSymbols(d, clip, 0, x);
+  check('bütün ölçü: ölçüler bölünmez', seq(d), 'nnnn|bbbbn|nnnn|n|');
+  // sol yarıya dokunulursa ölçünün önüne
+  const d2 = bars2();
+  pasteSymbols(d2, clip, 0, pasteSpot(d2, clip, 0, 25.5, 9));
+  check('bütün ölçü: ölçünün önüne', seq(d2), 'nnnn|nnnn|bbbbn|n|');
+  const d3 = bars2();
+  pasteSymbols(d3, clip, 0, pasteSpot(d3, clip, 0, 9.5, 9));
+  check('bütün ölçü: satırın başına', seq(d3), 'nnnn|nnnn|bbbbn|n|');
+  const d4 = bars2();
+  pasteSymbols(d4, clip, 0, pasteSpot(d4, clip, 0, 34.5, 9));
+  check('bütün ölçü: son ölçünün önüne', seq(d4), 'nnnn|bbbbn|nnnn|n|');
+  const d5 = copySymbols(d, ['q4', 'q5', 'q6']); // çizgiyle başlayan pano
+  const d6 = bars2();
+  pasteSymbols(d6, d5, 0, pasteSpot(d6, d5, 0, 32.5, 9));
+  check('çizgiyle başlayan pano: çizginin önüne', seq(d6), 'nnnn|bbbbn|bb|n|');
+}
+{
+  // çizgisiz notalar kirişin içine: kiriş ikiye ayrılır, yapıştırılanların üstünden geçmez
+  const d = bars2();
+  const clip = copySymbols(d, ['q0', 'q1']);
+  const x = pasteSpot(d, clip, 0, 25.4, 9);
+  const ids = pasteSymbols(d, clip, 0, x);
+  const beamed = d.symbols.filter(s => s.beam).sort((a, b) => a.x - b.x);
+  const pasted = d.symbols.filter(s => ids.includes(s.id));
+  check('notalar iki nota arasına', seq(d), 'nnnn|bbnnbbn|n|');
+  check('kiriş ikiye ayrıldı', [beamed[0].beam === beamed[1].beam, beamed[1].beam !== beamed[2].beam, beamed[2].beam === beamed[3].beam], [true, true, true]);
+  check('kiriş yapıştırılanları aşmıyor', beamed.filter(s => s.beam === beamed[0].beam).every(s => s.x < Math.min(...pasted.map(p => p.x))), true);
+}
+{
+  // akorun ve üçlemenin içine girilmez
+  const d = sample();
+  const clip = copySymbols(d, ['c']);
+  const x = pasteSpot(d, clip, 0, 20.4, 9); // üçlemenin ortası
+  check('üçlemenin içine girilmez', x < 18 || x > 22, true);
+  d.symbols.push({ id: 'ch', type: 'note', staff: 0, x: 12.3, dur: '8', dots: 0, heads: [{ p: 6, acc: null }] });
+  const x2 = pasteSpot(d, clip, 0, 12.15, 9);
+  check('akorun içine girilmez', x2 < 12 || x2 > 12.3, true);
 }
 
 // ---- silme ----

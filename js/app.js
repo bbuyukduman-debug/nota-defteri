@@ -18,11 +18,11 @@ import { importMusicXML, unzipMxl } from './importxml.js';
 import { importMuseScore } from './importmscx.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import { checkMeasures, describeMeasure, courtesyAccs } from './measures.js';
-import { lassoTest, copySymbols, pasteSymbols, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic } from './edit.js';
+import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '57';
+const BUILD = '58';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -1071,7 +1071,8 @@ function pasteAt(pt) {
   pasteArmed = false;
   const staff = staffOfY(pt.y);
   const lp = headerPoint(toLocal(pt, staff), staff);
-  const x = Math.max(lp.x, zonesFor(doc, staff).musicStart + 0.2);
+  const start = zonesFor(doc, staff).musicStart + 0.2;
+  const x = pasteSpot(doc, clip, staff, Math.max(lp.x, start), start); // ölçünün/notaların arasına otur
   pushUndo();
   const ids = pasteSymbols(doc, clip, staff, x);
   multi = new Set(ids); selected = null;

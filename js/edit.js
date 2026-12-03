@@ -66,6 +66,37 @@ function leftOf(s) {
   return s.x - 0.62 - (s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0);
 }
 
+// x taşıyan, sırada yer tutan semboller (donanım, yay, parantez, dönüş işareti hariç)
+const isSlot = s => ['note', 'rest', 'bar', 'timesig'].includes(s.type);
+
+/**
+ * Yapıştırma yerini ölçünün düzenini bozmayacak bir sınıra oturt (dokunulan x'e en yakın):
+ *  - pano ölçü çizgisiyle bitiyorsa (bütün ölçü): bir ölçü çizgisinin hemen sağına ya da satırın başına
+ *  - pano ölçü çizgisiyle başlıyorsa: bir ölçü çizgisinin hemen soluna (yoksa satırın sonuna)
+ *  - ölçü çizgisi yoksa: iki nota arasına; akorun ve üçlemenin içine girilmez
+ * start: satırın nota alanının başı. Döndürür: yapıştırma x'i.
+ */
+export function pasteSpot(doc, clip, staff, x, start = 0) {
+  const placed = clip.syms.filter(isPlaced).sort((a, b) => a.x - b.x);
+  const first = placed[0], last = placed[placed.length - 1];
+  const row = doc.symbols.filter(s => s.staff === staff && isSlot(s) && s.x >= start - 0.3).sort((a, b) => a.x - b.x); // satır başındaki ölçü işareti hariç
+  const bars = row.filter(s => s.type === 'bar');
+  const nearest = cands => cands.reduce((b, c) => Math.abs(c - x) < Math.abs(b - x) ? c : b);
+  const end = row.length ? row[row.length - 1].x + 0.8 : start;
+  if (last && last.type === 'bar') return nearest([start, ...bars.map(b => b.x + 0.3)]);
+  if (first && first.type === 'bar') return nearest([...bars.map(b => b.x - 0.3), end]);
+  // nota araları: akor (0,8'den yakın) tek yer sayılır; üçlemenin içi atlanır
+  const cands = [start];
+  for (let i = 0; i < row.length; i++) {
+    const a = row[i], b = row[i + 1];
+    if (!b) { cands.push(a.x + 0.8); break; }
+    if (b.x - a.x < 0.8) continue;
+    if (a.tuplet && a.tuplet === b.tuplet) continue;
+    cands.push(Math.max(a.x + 0.3, (a.x + leftOf(b)) / 2));
+  }
+  return nearest(cands);
+}
+
 /**
  * Panoyu satıra ve x konumuna yapıştır: o noktanın sağındaki semboller parça genişliği kadar sağa kayar.
  * Kimlikler, kiriş/üçleme grupları ve legato uçları yenilenir. Döndürür: yeni sembol kimlikleri.
@@ -99,6 +130,22 @@ export function pasteSymbols(doc, clip, staff, x) {
   });
   for (const s of added) if (s.type === 'slur') { s.from = idMap.get(s.from); s.to = idMap.get(s.to); }
   doc.symbols.push(...added.filter(s => s.type !== 'slur' || (s.from && s.to)));
+  // araya girilen kiriş ikiye ayrılır (yapıştırılanların üstünden geçmesin); tek kalan notanın kirişi kalkar
+  const newIds = new Set(added.map(s => s.id));
+  const beams = new Map();
+  for (const s of doc.symbols) if (s.beam && !newIds.has(s.id) && s.staff >= staff && s.staff < staff + clip.staves) {
+    if (!beams.has(s.beam)) beams.set(s.beam, []);
+    beams.get(s.beam).push(s);
+  }
+  const pastedX = added.filter(isPlaced).map(s => s.x);
+  const pMin = Math.min(...pastedX), pMax = Math.max(...pastedX);
+  for (const [, grp] of beams) {
+    const left = grp.filter(s => s.x < pMin), right = grp.filter(s => s.x > pMax);
+    if (!left.length || !right.length) continue;
+    const nb = fresh('b');
+    right.forEach(s => { s.beam = nb; });
+    for (const part of [left, right]) if (part.length < 2) part.forEach(s => { delete s.beam; });
+  }
   return added.map(s => s.id);
 }
 
