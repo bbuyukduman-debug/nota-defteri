@@ -46,6 +46,51 @@ export function migrate(d) {
 }
 
 export function diatonic(clef, p) { return CLEFS[clef].base + p; }
+
+// ---------- satır ortasında anahtar ve donanım değişikliği ----------
+// Anahtar değişikliği: { type: 'clef', staff, x, clef: 'treble' | 'bass' } — x'ten sonraki notalar bu anahtarla okunur.
+// Satır başı donanımı x < HEADER_KEY_X olan donanımdır; ötekiler satır ortasında donanım değişikliğidir.
+export const HEADER_KEY_X = 7;
+export const isHeaderKeysig = s => s.type === 'keysig' && s.x < HEADER_KEY_X;
+/** Satırda x noktasında geçerli anahtar */
+export function clefAt(doc, staff, x) {
+  let c = (doc.staves[staff] || { clef: 'treble' }).clef || 'treble', bx = -Infinity;
+  for (const s of doc.symbols) if (s.type === 'clef' && s.staff === staff && s.x <= x && s.x > bx) { bx = s.x; c = s.clef; }
+  return c;
+}
+/** Satırda x noktasında geçerli donanım sembolü (yoksa üst satırlardan gelen son donanım) */
+export function keysigAt(doc, staff, x) {
+  let best = null;
+  for (const s of doc.symbols) if (s.type === 'keysig' && (s.staff < staff || (s.staff === staff && s.x <= x))) {
+    if (!best || s.staff > best.staff || (s.staff === best.staff && s.x > best.x)) best = s;
+  }
+  return best;
+}
+/** Harf → arıza haritasından donanım arızaları (geleneksel sıra ve porte yerleri) */
+export function keyAccsFromMap(map, clef) {
+  const out = [];
+  FLAT_L.forEach(l => { const a = map[l]; if (a && isFlatAcc(a)) out.push({ p: keyPos(l, a, clef), acc: a }); });
+  SHARP_L.forEach(l => { const a = map[l]; if (a && !isFlatAcc(a) && a !== 'natural') out.push({ p: keyPos(l, a, clef), acc: a }); });
+  return out;
+}
+// bemol ailesi Si Mi La Re Sol Do Fa, diyez ailesi Fa Do Sol Re La Mi Si
+const FLAT_L = [6, 2, 5, 1, 4, 0, 3], SHARP_L = [3, 0, 4, 1, 5, 2, 6];
+export const isFlatAcc = a => ['flat', 'b1', 'b4', 'b8'].includes(a);
+/** Donanımda bir harfin geleneksel porte yeri (natürel: bemolün ya da diyezin yeri, flatFamily'ye göre) */
+export function keyPos(letter, acc, clef, flatFamily = isFlatAcc(acc)) {
+  const shift = clef === 'bass' ? -2 : 0; // fa anahtarında aynı harfler iki basamak aşağıda
+  return flatFamily ? FLAT_P[FLAT_L.indexOf(letter)] + shift : SHARP_P[SHARP_L.indexOf(letter)] + shift;
+}
+/** Anahtar değişince donanım arızalarını aynı harflerle yeni anahtarın yerlerine taşı */
+export function moveKeyAccs(accs, from, to) {
+  return accs.map(a => {
+    const l = letterOf(diatonic(from, a.p));
+    // natürel bemol yerinde yazılmışsa bemol yerinde kalır
+    return { ...a, p: keyPos(l, a.acc, to, a.acc === 'natural' ? a.p === keyPos(l, 'flat', from) : undefined) };
+  });
+}
+/** Anahtar değişince notaların sesi korunsun: perde yerleri arasındaki fark */
+export function clefShift(from, to) { return CLEFS[from].base - CLEFS[to].base; }
 export function letterOf(d) { return ((d % 7) + 7) % 7; }
 export function octaveOf(d) { return Math.floor(d / 7); }
 
@@ -108,7 +153,8 @@ export function ordered(doc) {
 export function keyMapOf(keysig, clef) {
   const map = {};
   if (!keysig) return map;
-  for (const a of keysig.accs) map[letterOf(diatonic(clef, a.p))] = a.acc;
+  // natürel (donanım değişikliğinde kalkan arıza) harfi arızasız bırakır
+  for (const a of keysig.accs) if (a.acc !== 'natural') map[letterOf(diatonic(clef, a.p))] = a.acc;
   return map;
 }
 
@@ -126,15 +172,18 @@ export function buildEvents(doc) {
   let keyMap = {};      // harf → arıza (donanım)
   let keyRaw = null;    // son donanım sembolü (satır değişince anahtara göre yeniden hesaplanır)
   let lastStaff = -1;
+  let curClef = 'treble';
   let i = 0;
   while (i < syms.length) {
     const s = syms[i];
-    const clef = (doc.staves[s.staff] || { clef: 'treble' }).clef;
     if (s.staff !== lastStaff) {
       measureAcc = {};
       lastStaff = s.staff;
+      curClef = (doc.staves[s.staff] || { clef: 'treble' }).clef || 'treble';
       if (keyRaw) keyMap = keyMapOf(keyRaw.sym, keyRaw.clef);
     }
+    if (s.type === 'clef') { curClef = s.clef; i++; continue; } // satır ortasında anahtar değişikliği
+    const clef = curClef;
     if (s.type === 'bar') {
       measureAcc = {};
       events.push({ kind: 'bar', time, beats: 0, syms: [s], staff: s.staff, barKind: s.kind });
@@ -157,7 +206,7 @@ export function buildEvents(doc) {
     while (j < syms.length && syms[j].staff === s.staff && syms[j].type === 'note' && s.type === 'note' && Math.abs(syms[j].x - s.x) < 0.8) {
       chord.push(syms[j]); j++;
     }
-    const ev = { kind: s.type, time, beats: beatsOf(s), syms: chord, staff: s.staff, pitches: [] };
+    const ev = { kind: s.type, time, beats: beatsOf(s), syms: chord, staff: s.staff, pitches: [], clef };
     // perde: yazılı arıza > ölçü içi arıza > donanım
     const accFor = (d, written) => {
       if (written) { measureAcc[d] = written; return written; }

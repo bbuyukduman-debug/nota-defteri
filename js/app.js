@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS } from './model.js';
+import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf } from './model.js';
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips } from './recognizer.js';
@@ -18,11 +18,11 @@ import { importMusicXML, unzipMxl } from './importxml.js';
 import { importMuseScore } from './importmscx.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
-import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic } from './edit.js';
+import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '59';
+const BUILD = '60';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -271,7 +271,7 @@ function normalizeLayout() {
       const firstNote = Math.min(Infinity, ...syms.filter(s => s.type === 'note' || s.type === 'rest').map(s => s.x));
       for (const t of syms.filter(s => s.type === 'timesig' && s.x < firstNote && s.x < z.musicStart + 3)) t.x = (z.timeStart + z.timeEnd) / 2;
     }
-    const music = syms.filter(s => s.type !== 'keysig' && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart));
+    const music = syms.filter(s => !isHeaderKeysig(s) && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart));
     if (!music.length) return;
     const left = s => s.type === 'note' ? s.x - 0.62 - (courtesy.has(s.id) ? 2.3 : s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0) : s.type === 'slur' ? Infinity : s.x - 0.6;
     const need = z.musicStart + 0.4 - Math.min(...music.map(left));
@@ -1108,7 +1108,7 @@ function openEditor() {
   const ed = $('editor');
   ed.hidden = false;
   const isNote = s.type === 'note', isRest = s.type === 'rest';
-  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta', 'nav'].includes(s.type);
+  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta', 'nav', 'clef'].includes(s.type);
   $('edTie').style.display = isNote ? '' : 'none';
   $('edLyric').style.display = isNote ? '' : 'none';
   $('edOrn').style.display = isNote ? '' : 'none';
@@ -1119,6 +1119,10 @@ function openEditor() {
   $('edTie').classList.toggle('on', !!s.tie);
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
   $('edBarKind').style.display = s.type === 'bar' ? '' : 'none';
+  $('edClefChg').style.display = s.type === 'bar' ? '' : 'none';
+  if (s.type === 'bar') $('edClefChg').textContent = changesAfter(doc, s).clef ? 'Anahtar değişikliğini kaldır' : 'Anahtar değiştir';
+  $('edKeyChg').style.display = s.type === 'bar' || (s.type === 'keysig' && !isHeaderKeysig(s)) ? '' : 'none';
+  $('edKeyChg').textContent = s.type === 'keysig' ? 'Donanımı düzenle' : 'Donanım değiştir';
   const music = isNote || s.type === 'rest';
   $('edLoopStart').style.display = $('edLoopEnd').style.display = music ? '' : 'none';
   $('edLoopClear').style.display = loop.start ? '' : 'none';
@@ -1143,7 +1147,8 @@ function openEditor() {
     const ps = pitchesForNote(doc, s.id);
     info = `${describeNote(s)} · ${ps.map(p => pitchName(p.d, p.acc, doc.system)).join(' ')}`;
   } else if (isRest) info = 'Sus';
-  else if (s.type === 'keysig') info = 'Donanım: ' + s.accs.map(a => accLabel(a.acc, doc.system)).join(', ');
+  else if (s.type === 'keysig') info = (isHeaderKeysig(s) ? 'Donanım: ' : 'Donanım değişikliği: ') + (s.accs.map(a => accLabel(a.acc, doc.system)).join(', ') || 'donanımsız');
+  else if (s.type === 'clef') info = `Anahtar değişikliği: ${s.clef === 'bass' ? 'Fa' : 'Sol'} anahtarı (silince önceki anahtara döner, notaların sesi korunur)`;
   else if (s.type === 'timesig') info = `Ölçü ${s.num || '?'}/${s.den || '?'}`;
   else if (s.type === 'slur') info = 'Legato bağı';
   else if (s.type === 'volta') info = `${s.n}. son`;
@@ -1299,7 +1304,66 @@ $('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.for
 const BAR_KINDS = ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final'];
 $('edBarKind').onclick = () => editSel(s => { s.kind = BAR_KINDS[(BAR_KINDS.indexOf(s.kind) + 1) % BAR_KINDS.length]; });
 $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
-$('edDelete').onclick = () => { const s = selSym(); if (!s) return; pushUndo(); logFix(s, 'delete', symDesc(s), null); doc.symbols = doc.symbols.filter(x => x !== s); closeEditor(); changed(); };
+$('edDelete').onclick = () => {
+  const s = selSym(); if (!s) return;
+  pushUndo();
+  if (s.type === 'clef') removeClef(doc, s); // notalar sesini koruyarak önceki anahtara göre yazılır
+  else { logFix(s, 'delete', symDesc(s), null); doc.symbols = doc.symbols.filter(x => x !== s); }
+  closeEditor(); changed();
+};
+// satır ortasında anahtar değişikliği (ölçü çizgisinin ardına)
+$('edClefChg').onclick = () => {
+  const s = selSym(); if (!s || s.type !== 'bar') return;
+  pushUndo();
+  const c = toggleClefAfterBar(doc, s, newId);
+  toast(c ? `${c.clef === 'bass' ? 'Fa' : 'Sol'} anahtarına geçildi` : 'Anahtar değişikliği kaldırıldı');
+  changed(); openEditor();
+};
+// satır ortasında donanım değişikliği
+let keyDlgBar = null, keyDlgMap = {};
+function buildKeyRows() {
+  const rows = $('keyRows');
+  rows.innerHTML = '';
+  const names = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si'];
+  const sys = doc.system || 'aeu';
+  [6, 2, 5, 1, 4, 0, 3].forEach(l => {
+    const row = document.createElement('div');
+    row.className = 'krow';
+    row.innerHTML = `<span>${names[l]}</span>`;
+    for (const acc of ['', ...accsFor(sys).filter(a => a !== 'natural')]) {
+      const b = document.createElement('button');
+      b.type = 'button';
+      b.classList.toggle('on', (keyDlgMap[l] || '') === acc);
+      if (acc) {
+        const w = ACCS[acc].w;
+        b.title = accLabel(acc, sys);
+        b.innerHTML = `<svg viewBox="${-0.15} -2.3 ${w + 0.3} 3.8" width="${Math.round((w + 0.3) * 8)}" height="30" style="color:currentColor">${glyphSvg(acc, 0, 0)}</svg>`;
+      } else b.textContent = '—';
+      b.onclick = () => { if (acc) keyDlgMap[l] = acc; else delete keyDlgMap[l]; buildKeyRows(); };
+      row.appendChild(b);
+    }
+    rows.appendChild(row);
+  });
+}
+$('edKeyChg').onclick = () => {
+  const s = selSym(); if (!s) return;
+  // donanım sembolü düzenlenirken hemen önüne sanal bir çizgi konmuş gibi davranılır
+  keyDlgBar = s.type === 'bar' ? { staff: s.staff, x: s.x } : { staff: s.staff, x: s.x - 0.01 };
+  const ex = changesAfter(doc, keyDlgBar).keysig;
+  keyDlgMap = ex ? keyMapOf(ex, clefAt(doc, ex.staff, ex.x)) : keyMapBefore(doc, keyDlgBar.staff, keyDlgBar.x + 0.01);
+  buildKeyRows();
+  $('keyDlg').showModal();
+};
+function applyKey(map) {
+  if (!keyDlgBar) return;
+  pushUndo();
+  const k = setKeyAfterBar(doc, keyDlgBar, map, newId);
+  $('keyDlg').close();
+  if (k) { selected = k.id; toast('Donanım değişti'); } else { if (selSym() == null) selected = null; toast('Donanım değişikliği yok'); }
+  changed(); if (selSym()) openEditor(); else closeEditor();
+}
+$('keyApply').onclick = () => applyKey(keyDlgMap);
+$('keyClear').onclick = () => applyKey({});
 $('edClose').onclick = closeEditor;
 $('edPlay').onclick = () => startPlayback(selected);
 $('edLoopStart').onclick = () => {

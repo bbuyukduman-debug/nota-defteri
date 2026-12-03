@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement seçimi, kopyala/yapıştır, toplu silme, transpoze.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered } from './model.js';
+import { buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc } from './model.js';
 import { ACCS } from './accidentals.js';
 
 const GAP = 1.0; // yapıştırılan parçanın sağına bırakılan boşluk (aralık)
@@ -45,7 +45,7 @@ const isPlaced = s => s.type !== 'slur'; // legato yayı x taşımaz (notaların
  */
 export function copySymbols(doc, ids) {
   const set = expandSelection(doc, ids);
-  const syms = doc.symbols.filter(s => set.has(s.id) && s.type !== 'keysig');
+  const syms = doc.symbols.filter(s => set.has(s.id) && !isHeaderKeysig(s)); // satır başı donanımı kopyalanmaz
   const placed = syms.filter(isPlaced);
   if (!placed.length) return null;
   const minX = Math.min(...placed.map(leftOf)), maxX = Math.max(...placed.map(s => s.endX != null ? s.endX : s.x));
@@ -107,7 +107,7 @@ export function pasteSymbols(doc, clip, staff, x) {
   const shift = clip.width + GAP + 0.6;
   // yer aç: hedef satırlarda x'in sağındakiler kayar
   for (const s of doc.symbols) {
-    if (!isPlaced(s) || s.staff < staff || s.staff >= staff + clip.staves || s.type === 'keysig') continue;
+    if (!isPlaced(s) || s.staff < staff || s.staff >= staff + clip.staves || isHeaderKeysig(s)) continue;
     if (s.x >= x - 0.1) {
       s.x += shift;
       if (s.endX != null) s.endX += shift;
@@ -232,10 +232,10 @@ export function transposeChromatic(doc, ids, n) {
     }
   }
   // yazımı yeniden kur (buildEvents'teki arıza kurallarıyla aynı sırada)
-  let keyMap = {}, keyRaw = null, measureAcc = {}, lastStaff = -1;
+  let keyMap = {}, keyRaw = null, measureAcc = {}, lastStaff = -1, clef = 'treble';
   for (const s of ordered(doc)) {
-    const clef = (doc.staves[s.staff] || { clef: 'treble' }).clef;
-    if (s.staff !== lastStaff) { measureAcc = {}; lastStaff = s.staff; if (keyRaw) keyMap = keyMapOf(keyRaw.sym, keyRaw.clef); }
+    if (s.staff !== lastStaff) { measureAcc = {}; lastStaff = s.staff; clef = (doc.staves[s.staff] || { clef: 'treble' }).clef || 'treble'; if (keyRaw) keyMap = keyMapOf(keyRaw.sym, keyRaw.clef); }
+    if (s.type === 'clef') { clef = s.clef; continue; }
     if (s.type === 'bar') { measureAcc = {}; continue; }
     if (s.type === 'keysig') { keyRaw = { sym: s, clef }; keyMap = keyMapOf(s, clef); measureAcc = {}; continue; }
     if (s.type !== 'note') continue;
@@ -253,4 +253,111 @@ export function transposeChromatic(doc, ids, n) {
     for (const h of s.heads) write(h, want.get(h), sel);
   }
   return doc;
+}
+
+// ---------- satır ortasında anahtar ve donanım değişikliği ----------
+// Değişiklik bir ölçü çizgisinin hemen ardına konur: önce anahtar, sonra donanım.
+const CLEF_W = 2.2;  // satır ortası anahtarın kapladığı yer
+const NO_TIME = new Set(['slur', 'volta', 'nav']);
+
+/** Satırda x'ten (dahil) sonraki sembolleri d kadar sağa kaydır */
+function shiftRow(doc, staff, x, d) {
+  if (Math.abs(d) < 1e-9) return;
+  for (const s of doc.symbols) {
+    if (s.staff !== staff || isHeaderKeysig(s) || s.type === 'slur' || s.x < x - 0.01) continue;
+    s.x += d;
+    if (s.endX != null) s.endX += d;
+    if (s.ink) s.ink = s.ink.map(st => st.map(([px, py]) => [px + d, py]));
+  }
+}
+
+/** Ölçü çizgisinin ardından ilk notaya kadar gelen anahtar / donanım değişiklikleri */
+export function changesAfter(doc, bar) {
+  const row = doc.symbols.filter(s => s.staff === bar.staff && s.x > bar.x && !NO_TIME.has(s.type)).sort((a, b) => a.x - b.x);
+  const out = { clef: null, keysig: null };
+  for (const s of row) {
+    if (s.type === 'clef' && !out.clef && !out.keysig) out.clef = s;
+    else if (s.type === 'keysig' && !out.keysig) out.keysig = s;
+    else if (s.type !== 'timesig') break;
+  }
+  return out;
+}
+
+/** Anahtar değişince seslerin değişmemesi için x0'dan sonraki (bir sonraki anahtara kadar) perde yerlerini taşı */
+function repitch(doc, staff, x0, from, to) {
+  const d = clefShift(from, to);
+  if (!d) return;
+  const end = Math.min(Infinity, ...doc.symbols.filter(s => s.type === 'clef' && s.staff === staff && s.x > x0 + 1e-6).map(s => s.x));
+  for (const s of doc.symbols) {
+    if (s.staff !== staff || s.x <= x0 + 1e-6 || s.x >= end) continue;
+    if (s.type === 'note') {
+      for (const h of s.heads) h.p += d;
+      for (const g of s.graces || []) g.p += d;
+    } else if (s.type === 'keysig' && !isHeaderKeysig(s)) s.accs = moveKeyAccs(s.accs, from, to);
+  }
+}
+
+/** Satır ortasındaki anahtarı kaldır: ardındaki notalar sesini koruyarak önceki anahtara göre yazılır */
+export function removeClef(doc, sym) {
+  const prev = clefAt(doc, sym.staff, sym.x - 1e-3);
+  repitch(doc, sym.staff, sym.x, sym.clef, prev);
+  doc.symbols = doc.symbols.filter(s => s !== sym);
+  return doc;
+}
+
+/**
+ * Ölçü çizgisinden sonra anahtarı değiştir (Sol ↔ Fa); orada zaten bir değişiklik varsa kaldırır.
+ * Notaların sesi korunur. Döndürür: eklenen anahtar sembolü ya da null.
+ */
+export function toggleClefAfterBar(doc, bar, newId) {
+  const { clef: ex } = changesAfter(doc, bar);
+  if (ex) { removeClef(doc, ex); return null; }
+  const cur = clefAt(doc, bar.staff, bar.x);
+  const to = cur === 'bass' ? 'treble' : 'bass';
+  const x = bar.x + 0.7;
+  shiftRow(doc, bar.staff, x, CLEF_W);
+  const sym = { id: newId(), type: 'clef', staff: bar.staff, x, clef: to };
+  doc.symbols.push(sym);
+  repitch(doc, bar.staff, x, cur, to);
+  return sym;
+}
+
+const keyWidth = accs => accs.reduce((a, it) => a + (ACCS[it.acc] || { w: 1 }).w + 0.15, 0) + 0.8;
+
+/** x noktasından hemen önce geçerli donanım (harf → arıza) */
+export function keyMapBefore(doc, staff, x) {
+  const ks = keysigAt(doc, staff, x - 1e-3);
+  const map = ks ? keyMapOf(ks, clefAt(doc, ks.staff, ks.x)) : {};
+  for (const k of Object.keys(map)) if (map[k] === 'natural') delete map[k];
+  return map;
+}
+
+/**
+ * Ölçü çizgisinden sonra donanımı değiştir. map: harf (0=Do … 6=Si) → arıza.
+ * Kalkan arızalar için natürel yazılır. Önceki donanımla aynıysa değişiklik kaldırılır.
+ * Döndürür: donanım sembolü ya da null.
+ */
+export function setKeyAfterBar(doc, bar, map, newId) {
+  const { clef: c, keysig: ex } = changesAfter(doc, bar);
+  const at = ex ? ex.x : c ? c.x + CLEF_W - 0.2 : bar.x + 0.7;
+  const clef = clefAt(doc, bar.staff, at);
+  const prev = keyMapBefore(doc, bar.staff, at);
+  const want = {};
+  for (const [k, v] of Object.entries(map)) if (v && v !== 'natural') want[k] = v;
+  const same = Object.keys(want).length === Object.keys(prev).length && Object.keys(want).every(k => prev[k] === want[k]);
+  if (same) {
+    if (ex) doc.symbols = doc.symbols.filter(s => s !== ex);
+    return null;
+  }
+  const naturals = Object.keys(prev).filter(k => !want[k]).map(k => ({ p: keyPos(Number(k), 'natural', clef, isFlatAcc(prev[k])), acc: 'natural' }));
+  const accs = [...naturals, ...keyAccsFromMap(want, clef)];
+  if (ex) {
+    shiftRow(doc, bar.staff, ex.x + 0.01, keyWidth(accs) - keyWidth(ex.accs));
+    ex.accs = accs;
+    return ex;
+  }
+  shiftRow(doc, bar.staff, at, keyWidth(accs));
+  const sym = { id: newId(), type: 'keysig', staff: bar.staff, x: at, accs };
+  doc.symbols.push(sym);
+  return sym;
 }

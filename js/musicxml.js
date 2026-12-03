@@ -217,7 +217,7 @@ export function toMusicXML(doc) {
     for (const d of m.navStart) xml += `      ${d}
 `;
     for (const ev of m.evs) {
-      const clef = (doc.staves[ev.staff] || {}).clef || 'treble';
+      const clef = ev.clef || (doc.staves[ev.staff] || {}).clef || 'treble';
       if (clef !== currentClef) { currentClef = clef; xml += `      <attributes>${clefXml(clef)}</attributes>\n`; }
       const dur = Math.round(ev.beats * DIV);
       if (ev.kind === 'rest') {

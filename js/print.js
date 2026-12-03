@@ -7,6 +7,7 @@
 import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END } from './render.js';
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
+import { isHeaderKeysig, clefAt, moveKeyAccs } from './model.js';
 
 const PAGE_H = 297;                        // A4 (mm)
 const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
@@ -21,7 +22,7 @@ const beatsOf = s => (BEATS[s.dur] || 1) * (s.dots === 2 ? 1.75 : s.dots === 1 ?
 function measuresOf(doc, si) {
   const z = zonesFor(doc, si);
   const syms = doc.symbols
-    .filter(s => s.staff === si && s.type !== 'keysig' && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart))
+    .filter(s => s.staff === si && !isHeaderKeysig(s) && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart))
     .sort((a, b) => a.x - b.x);
   const out = [];
   let cur = { syms: [] };
@@ -30,6 +31,8 @@ function measuresOf(doc, si) {
     if (s.type === 'bar') { cur.end = s.x + 0.6; out.push(cur); cur = { syms: [] }; }
   }
   if (cur.syms.some(s => !MARKS.has(s.type))) { cur.end = Math.max(...cur.syms.map(s => s.x)) + 2; out.push(cur); }
+  // ölçünün başında geçerli anahtar (satır ortasındaki anahtar değişikliklerine göre)
+  for (const m of out) m.clefIn = clefAt(doc, si, (m.syms.length ? Math.min(...m.syms.map(s => s.x)) : 0) - 1e-3);
   return out;
 }
 
@@ -51,6 +54,12 @@ function spaceMeasure(m, courtesy = new Map()) {
       cursor += adv;
     } else if (s.type === 'timesig') {
       items.push({ sym: s, x: cursor + 1.0 }); cursor += 2.8; prevNote = null;
+    } else if (s.type === 'clef') {
+      // satır ortasında anahtar değişikliği
+      items.push({ sym: s, x: cursor + 0.2, adv: 2.2 }); cursor += 2.2; prevNote = null;
+    } else if (s.type === 'keysig') {
+      const w = s.accs.reduce((a, k) => a + (ACCS[k.acc] || { w: 1 }).w + 0.15, 0) + 0.7;
+      items.push({ sym: s, x: cursor + 0.1, adv: w }); cursor += w; prevNote = null;
     } else if (s.type === 'bar') {
       cursor += 0.2; items.push({ sym: s, x: cursor });
       cursor += s.kind === 'repStart' || s.kind === 'repBoth' ? 1.6 : 0.8; prevNote = null;
@@ -132,7 +141,7 @@ export function buildPrintDoc(doc) {
   const segments = [];
   let seg = null, measNo = 0, keyNow = [];
   doc.staves.forEach((st, si) => {
-    const own = doc.symbols.find(s => s.type === 'keysig' && s.staff === si);
+    const own = doc.symbols.find(s => isHeaderKeysig(s) && s.staff === si);
     const clef = st.clef || 'treble';
     if (!seg || (own && si > 0) || seg.clef !== clef) {
       if (own) keyNow = own.accs.map(a => ({ ...a }));
@@ -149,18 +158,36 @@ export function buildPrintDoc(doc) {
 
   // 2) satırlara dağıt ve yerleştir
   let li = -1;
+  let runClef = 'treble';
   segments.forEach((sg, gi) => {
     const availFirst = W - 0.6 - headerWidth(sg.key, gi === 0 ? headerTs : null);
     const availRest = W - 0.6 - headerWidth(sg.key, null);
     const lines = sg.measures.length ? breakLines(sg.measures, availFirst, availRest, gi === segments.length - 1) : [[]];
     lines.forEach((lm, k) => {
       li++;
-      out.staves.push({ clef: sg.clef });
-      if (k === 0 && sg.ownKey && sg.key.length) out.symbols.push({ id: id(), type: 'keysig', staff: li, x: CLEF_END + 0.4, accs: sg.key.map(a => ({ ...a })) });
+      // satır başındaki anahtar: satırın ilk ölçüsünde geçerli olan; ölçü anahtar/donanım değişikliğiyle
+      // başlıyorsa değişiklik satır başına alınır
+      const first = lm[0];
+      let lineClef = first && !first.cont ? first.src.clefIn : k === 0 ? sg.clef : runClef;
+      let leadKey = null, cut = 0;
+      const skip = new Set();
+      if (first && !first.cont) {
+        for (const it of first.items) {
+          if (it.mark) continue;
+          if (it.sym.type === 'clef' && !leadKey) { lineClef = it.sym.clef; skip.add(it); cut += it.adv; }
+          else if (it.sym.type === 'keysig' && !leadKey) { leadKey = it.sym; skip.add(it); cut += it.adv; }
+          else break;
+        }
+      }
+      out.staves.push({ clef: lineClef });
+      if (leadKey) {
+        const accs = moveKeyAccs(leadKey.accs.filter(a => a.acc !== 'natural'), clefAt(doc, leadKey.staff, leadKey.x), lineClef);
+        out.symbols.push({ id: id(), type: 'keysig', staff: li, x: CLEF_END + 0.4, accs });
+      } else if (k === 0 && sg.ownKey && sg.key.length) out.symbols.push({ id: id(), type: 'keysig', staff: li, x: CLEF_END + 0.4, accs: moveKeyAccs(sg.key, sg.clef, lineClef) });
       if (li === 0 && headerTs) out.symbols.push({ ...headerTs, id: id(), staff: 0, x: 1 });
       out.measureNos[li] = lm.length ? lm[0].no : null;
       const start = zonesFor(out, li).musicStart + 1.4; // anahtar/donanım/ölçüden sonra nefes payı
-      const natural = lm.reduce((a, m) => a + m.width, 0);
+      const natural = lm.reduce((a, m) => a + m.width, 0) - cut;
       const docLast = gi === segments.length - 1 && k === lines.length - 1;
       // satırın son öğesi ölçü çizgisiyse, çizgi tam sağ kenara gelsin (sonrasındaki boşluk sayılmaz)
       const lastM = lm[lm.length - 1];
@@ -169,16 +196,19 @@ export function buildPrintDoc(doc) {
       let r = (W - 0.6 - start) / Math.max(1, natural - tail);
       if (docLast) r = Math.min(1, r);
       r = Math.max(0.6, Math.min(r, 2.2));
-      let cursor = start;
+      let cursor = start - cut * r;
+      runClef = lineClef;
       for (const m of lm) {
         for (const it of m.items) {
+          if (skip.has(it)) continue;
           const s = it.sym;
+          if (s.type === 'clef') runClef = s.clef;
           const c = JSON.parse(JSON.stringify(s));
           delete c.ink;
           c.id = id();
           idMap.set(s.id, c.id);
           c.staff = li;
-          c.x = cursor + it.x * r;
+          c.x = it.mark && m === first && cut ? Math.max(start, cursor + it.x * r) : cursor + it.x * r;
           if (c.type === 'volta') c.endX = s.endX != null && m.src && s.endX <= m.src.end + 0.01 ? cursor + m.width * r - 0.4 : null;
           out.symbols.push(c);
         }

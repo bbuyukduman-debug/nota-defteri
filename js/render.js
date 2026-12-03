@@ -4,6 +4,7 @@ import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
+import { isHeaderKeysig, clefAt } from './model.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -30,16 +31,17 @@ export function keysigLayout(sym) { return layoutAccs(sym.accs, CLEF_END + 0.4);
 
 /** Satırın alan sınırları ve (kendi ya da üst satırdan gelen) donanımı */
 export function zonesFor(doc, si) {
-  const own = doc.symbols.find(s => s.type === 'keysig' && s.staff === si);
+  const own = doc.symbols.find(s => isHeaderKeysig(s) && s.staff === si);
   let accs = own ? own.accs : [];
   let inherited = false;
   if (!own) {
     for (let k = si - 1; k >= 0; k--) {
-      const ks = doc.symbols.find(s => s.type === 'keysig' && s.staff === k);
+      // üst satırdaki son donanım (satır ortasındaki değişiklik de sayılır)
+      const ks = doc.symbols.filter(s => s.type === 'keysig' && s.staff === k).sort((a, b) => b.x - a.x)[0];
       if (ks) {
         // aynı harfler; anahtar farklıysa porte içine düşecek oktava taşı
-        const shift = CLEF_BASE[(doc.staves[k] || {}).clef || 'treble'] - CLEF_BASE[(doc.staves[si] || {}).clef || 'treble'];
-        accs = ks.accs.map(a => { let p = a.p + shift; while (p > 9) p -= 7; while (p < 0) p += 7; return { p, acc: a.acc }; });
+        const shift = CLEF_BASE[clefAt(doc, k, ks.x)] - CLEF_BASE[(doc.staves[si] || {}).clef || 'treble'];
+        accs = ks.accs.filter(a => a.acc !== 'natural').map(a => { let p = a.p + shift; while (p > 9) p -= 7; while (p < 0) p += 7; return { p, acc: a.acc }; });
         inherited = accs.length > 0;
         break;
       }
@@ -176,11 +178,15 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       box = { minX: s.x - 0.6, maxX: s.x + 0.4, minY: 0, maxY: 4 };
       geoms.set(s.id, { type: 'bar', sym: s });
     } else if (s.type === 'keysig') {
-      const items = keysigLayout(s);
+      const items = isHeaderKeysig(s) ? keysigLayout(s) : layoutAccs(s.accs, s.x);
       const ys = items.map(a => yFromPos(a.p));
       const last = items[items.length - 1];
       box = { minX: s.x - 0.1, maxX: last ? last.x + (ACCS[last.acc] || { w: 1 }).w : s.x + 0.5, minY: Math.min(0, ...ys.map(y => y - 1.6)), maxY: Math.max(4, ...ys.map(y => y + 1.0)) };
       geoms.set(s.id, { type: 'keysig', sym: s, items });
+    } else if (s.type === 'clef') {
+      // satır ortasında anahtar değişikliği (küçük boy)
+      box = s.clef === 'bass' ? { minX: s.x - 0.2, maxX: s.x + 2.0, minY: -0.2, maxY: 3.4 } : { minX: s.x - 0.2, maxX: s.x + 1.5, minY: -0.6, maxY: 4.8 };
+      geoms.set(s.id, { type: 'clef', sym: s });
     } else if (s.type === 'timesig') {
       const w = Math.max(String(s.num || '?').length, String(s.den || '?').length) * 1.25;
       const z0 = staffIndex === 0 ? zonesFor(doc, 0) : null;
@@ -425,7 +431,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
 
     for (const [id, geo] of lay.geoms) {
       const s = geo.sym;
-      if (geo.type === 'keysig' || (geo.type === 'timesig' && si === 0 && s.x < z.musicStart)) continue; // satır başında çizilir
+      if ((geo.type === 'keysig' && isHeaderKeysig(s)) || (geo.type === 'timesig' && si === 0 && s.x < z.musicStart)) continue; // satır başında çizilir
       const cls = `sym${isSel(id) ? ' selected' : ''}`;
       let body = '';
       if (geo.type === 'note') {
@@ -477,6 +483,10 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         if (s.dots) body += `<circle cx="${f(s.x + 1.0)}" cy="1.5" r="0.18" fill="currentColor"/>`;
       } else if (geo.type === 'keysig') {
         for (const a of geo.items) body += glyphSvg(a.acc, a.x, yFromPos(a.p));
+      } else if (geo.type === 'clef') {
+        // küçük anahtar: sol anahtarı Sol çizgisinde (y=3), fa anahtarı Fa çizgisinde (y=1) sabit kalır
+        const k = 0.75, ty = s.clef === 'bass' ? 1 - k : 3 - 3 * k;
+        body += `<g transform="translate(${f(s.x)} ${f(ty)}) scale(${k})">${clefSvg(s.clef, 0)}</g>`;
       } else if (geo.type === 'timesig') {
         body += `<text class="timesig" x="${f(s.x)}" y="1.85" text-anchor="middle">${s.num || '?'}</text>` +
           `<text class="timesig" x="${f(s.x)}" y="3.85" text-anchor="middle">${s.den || '?'}</text>`;

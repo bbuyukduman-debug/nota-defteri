@@ -127,7 +127,7 @@ export function courtesyAccs(doc, events = buildEvents(doc)) {
 // `auto: true` taşır ve her değişiklikte yeniden hesaplanır; elle çizilen çizgiler sabittir ve sayımı sıfırlar
 // (ölçünün ortasına çizilen elle çizgi eksik ölçü olarak işaretlenir). Elle çizilen çizgi otomatik çizginin
 // yerine geçer (aynı iki nota arasındaysa otomatik olan kalkar).
-const isSlot = s => ['note', 'rest', 'bar', 'timesig'].includes(s.type);
+const isSlot = s => ['note', 'rest', 'bar', 'timesig', 'clef'].includes(s.type) || (s.type === 'keysig' && s.x >= 7);
 function rightOf(s) {
   if (s.type === 'note') return s.x + 0.75 + (s.dots ? 0.4 + 0.5 * s.dots : 0) + (!s.beam && ['8', '16', '32'].includes(s.dur) ? 0.7 : 0);
   if (s.type === 'rest') return s.x + 0.8 + (s.dots ? 0.5 * s.dots : 0);
@@ -137,6 +137,7 @@ function rightOf(s) {
 function leftOf(s) {
   if (s.type === 'note') return s.x - 0.62 - (s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0);
   if (s.type === 'timesig') return s.x - 1.0;
+  if (s.type === 'clef' || s.type === 'keysig') return s.x - 0.3;
   return s.x - 0.6;
 }
 
