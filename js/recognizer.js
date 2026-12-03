@@ -221,7 +221,9 @@ export function joinPenSkips(strokes, maxGap = 50, maxDist = 0.3) {
     const prev = out[out.length - 1];
     if (prev && s.pts.length && prev.pts.length && s.t0 - prev.t1 <= maxGap && s.t0 >= prev.t0) {
       const a = prev.pts[prev.pts.length - 1], b = s.pts[0];
-      if (Math.hypot(a.x - b.x, a.y - b.y) <= maxDist) { out[out.length - 1] = { ...prev, pts: prev.pts.concat(s.pts), t1: s.t1 }; continue; }
+      // hızlı çekilen çizgide kalem kopukluk süresince yol almıştır: izin verilen boşluk hızla büyür
+      const v = len(prev.pts) / Math.max(1, prev.t1 - prev.t0), lim = Math.min(0.8, Math.max(maxDist, 1.5 * v * Math.max(0, s.t0 - prev.t1)));
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= lim) { out[out.length - 1] = { ...prev, pts: prev.pts.concat(s.pts), t1: s.t1 }; continue; }
     }
     out.push(s);
   }

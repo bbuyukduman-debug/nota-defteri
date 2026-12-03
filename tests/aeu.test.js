@@ -84,6 +84,10 @@ for (let trial = 0; trial < 8; trial++) {
   const a = { pts: [{ x: 0, y: 0 }, { x: 0.2, y: 0 }], t0: 0, t1: 10 }, b = { pts: [{ x: 0.22, y: 0.01 }, { x: 0.5, y: 0.4 }], t0: 25, t1: 90 };
   const c = { pts: [{ x: 0.5, y: 0.4 }, { x: 1, y: 1 }], t0: 400, t1: 500 };
   check('kalem kayması birleşir', joinPenSkips([a, b, c]).map(s => s.pts.length), [4, 2]);
+  // hızlı çekilen çizgide kopukluk boyunca kalem yol alır: 0,4 aralık boşluk da birleşir; yavaş çizgide birleşmez
+  const f1 = { pts: [{ x: 0, y: 0 }, { x: 0, y: 2 }], t0: 0, t1: 70 }, f2 = { pts: [{ x: 0, y: 2.4 }, { x: 0, y: 4 }], t0: 83, t1: 140 };
+  const s1 = { pts: [{ x: 0, y: 0 }, { x: 0, y: 2 }], t0: 0, t1: 700 }, s2 = { pts: [{ x: 0, y: 2.4 }, { x: 0, y: 4 }], t0: 713, t1: 900 };
+  check('hızlı çizgide kalem kayması', [joinPenSkips([f1, f2]).length, joinPenSkips([s1, s2]).length], [1, 2]);
 }
 
 // ---- sonradan çizgi: ♭ → bakiye → büyük mücenneb, ♯ → büyük mücenneb ----
