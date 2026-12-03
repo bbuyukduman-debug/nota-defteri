@@ -121,3 +121,87 @@ export function courtesyAccs(doc, events = buildEvents(doc)) {
   }
   return out;
 }
+
+// ---------- otomatik ölçü çizgisi ----------
+// Ölçü işareti yazılmışsa ölçü dolunca çizgi kendiliğinden konur (MuseScore gibi). Otomatik çizgiler
+// `auto: true` taşır ve her değişiklikte yeniden hesaplanır; elle çizilen çizgiler sabittir ve sayımı sıfırlar
+// (ölçünün ortasına çizilen elle çizgi eksik ölçü olarak işaretlenir). Elle çizilen çizgi otomatik çizginin
+// yerine geçer (aynı iki nota arasındaysa otomatik olan kalkar).
+const isSlot = s => ['note', 'rest', 'bar', 'timesig'].includes(s.type);
+function rightOf(s) {
+  if (s.type === 'note') return s.x + 0.75 + (s.dots ? 0.4 + 0.5 * s.dots : 0) + (!s.beam && ['8', '16', '32'].includes(s.dur) ? 0.7 : 0);
+  if (s.type === 'rest') return s.x + 0.8 + (s.dots ? 0.5 * s.dots : 0);
+  if (s.type === 'timesig') return s.x + 1.0;
+  return s.x + 0.3;
+}
+function leftOf(s) {
+  if (s.type === 'note') return s.x - 0.62 - (s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0);
+  if (s.type === 'timesig') return s.x - 1.0;
+  return s.x - 0.6;
+}
+
+/**
+ * Otomatik ölçü çizgilerini belgeye uygula (belgeyi değiştirir).
+ * newId: yeni sembol kimliği üretir. start(staff): satırın nota alanının başı (çizgi bunun soluna konmaz).
+ * Döndürür: değişiklik olduysa true.
+ */
+export function autoBarlines(doc, newId) {
+  // türü değiştirilmiş (çift, tekrar, bitiş) otomatik çizgi artık elle çizilmiş sayılır: yeri sabitlenir
+  for (const s of doc.symbols) if (s.type === 'bar' && s.auto && s.kind !== 'single') delete s.auto;
+  const events = buildEvents(doc);
+  // her olaydan sonraki ilk elle çizilmiş çizgiye kadar kalan vuruş
+  const restToBar = new Array(events.length).fill(Infinity);
+  let acc = Infinity;
+  for (let i = events.length - 1; i >= 0; i--) {
+    restToBar[i] = acc;
+    const e = events[i];
+    if (e.kind === 'bar' && !e.syms[0].auto) acc = 0;
+    else if (acc !== Infinity && (e.kind === 'note' || e.kind === 'rest')) acc += e.beats;
+  }
+  let expected = null, beats = 0;
+  const after = []; // ölçüyü dolduran (son) semboller
+  events.forEach((ev, i) => {
+    const sym = ev.syms[0];
+    if (ev.kind === 'timesig') { if (ev.num && ev.den) expected = ev.num * 4 / ev.den; return; }
+    if (ev.kind === 'keysig') return;
+    if (ev.kind === 'bar') { if (!sym.auto) beats = 0; return; }
+    beats += ev.beats;
+    if (expected != null && beats >= expected - EPS) {
+      // elle çizilmiş çizgiye bir ölçüden az kaldıysa bölme: ölçü fazla vuruşlu (kırmızı) kalır
+      if (restToBar[i] >= expected - EPS) after.push(ev.syms.reduce((a, b) => (rightOf(b) > rightOf(a) ? b : a)));
+      beats = 0;
+    }
+  });
+  let changed = false;
+  const keep = new Set();
+  for (const a of after) {
+    const row = doc.symbols.filter(s => s.staff === a.staff && isSlot(s) && s !== a).sort((p, q) => p.x - q.x);
+    const next = row.find(s => s.x > a.x + 0.05 && !(s.type === 'bar' && s.auto) && !(s.type === 'note' && Math.abs(s.x - a.x) < 0.8));
+    const lim = next ? next.x : Infinity;
+    // arada elle çizilmiş çizgi varsa ölçü zaten kapalı
+    if (row.some(s => s.type === 'bar' && !s.auto && s.x > a.x && s.x <= lim)) continue;
+    let bar = row.find(s => s.type === 'bar' && s.auto && !keep.has(s) && s.x > a.x && s.x < lim);
+    const r = rightOf(a);
+    let want = next ? Math.max(r + 0.5, (r + leftOf(next)) / 2) : r + 0.6;
+    // sonraki sembol çok yakınsa satırın kalanını sağa kaydır
+    if (next && leftOf(next) < want + 0.9) {
+      const d = want + 0.9 - leftOf(next);
+      for (const s of doc.symbols) {
+        if (s.staff !== a.staff || s.type === 'keysig' || s.type === 'slur' || s.x < next.x - 0.01 || s === bar) continue;
+        s.x += d;
+        if (s.endX != null) s.endX += d;
+        if (s.ink) s.ink = s.ink.map(st => st.map(([px, py]) => [px + d, py]));
+      }
+      changed = true;
+    }
+    if (!bar) {
+      bar = { id: newId(), type: 'bar', staff: a.staff, x: want, kind: 'single', auto: true };
+      doc.symbols.push(bar);
+      changed = true;
+    } else if (Math.abs(bar.x - want) > 0.01) { bar.x = want; changed = true; }
+    keep.add(bar);
+  }
+  const before = doc.symbols.length;
+  doc.symbols = doc.symbols.filter(s => !(s.type === 'bar' && s.auto && !keep.has(s)));
+  return changed || doc.symbols.length !== before;
+}

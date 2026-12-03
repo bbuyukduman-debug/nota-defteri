@@ -101,6 +101,8 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 :is(#svg, .printsvg) .sym.selected, :is(#svg, .printsvg) .clef.selected { color: var(--select); }
 :is(#svg, .printsvg) .sym.playing { color: var(--play); }
 #svg .mcheck { pointer-events: none; }
+#svg .mguide { pointer-events: none; fill: none; stroke: var(--select); stroke-width: 0.08; stroke-dasharray: 0.35 0.3; opacity: .45; }
+.printsvg .mguide { display: none; }
 #svg .mcheck.over { fill: var(--bad); opacity: .16; }
 #svg .mcheck.under { fill: #e0b21e; opacity: .2; }
 .printsvg .mcheck { display: none; }

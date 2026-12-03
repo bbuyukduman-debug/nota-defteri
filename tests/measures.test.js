@@ -1,6 +1,6 @@
 // Ölçü süresi denetimi, hatırlatma arızaları ve sap yönü.
 import { newDoc } from '../js/model.js';
-import { checkMeasures, describeMeasure, courtesyAccs } from '../js/measures.js';
+import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from '../js/measures.js';
 import { layoutStaff, renderSheet } from '../js/render.js';
 import { toMusicXML } from '../js/musicxml.js';
 import { importMusicXML } from '../js/importxml.js';
@@ -111,6 +111,56 @@ const bd = newDoc();
 [[2, 'a'], [8, 'b'], [9, 'c']].forEach(([p, id], i) => bd.symbols.push({ id, type: 'note', staff: 0, x: 10 + i * 2.4, dur: '8', dots: 0, beam: 'B', heads: [{ p, acc: null }] }));
 const bl = layoutStaff(bd, 0);
 check('kirişli grupta ortak yön', ['a', 'b', 'c'].map(id => bl.geoms.get(id).dir), ['down', 'down', 'down']);
+
+// ---- otomatik ölçü çizgisi ----
+{
+  let k = 0;
+  const nid = () => 'a' + (k++);
+  const bars = d => d.symbols.filter(s => s.staff === 0 && s.type !== 'timesig').sort((a, b) => a.x - b.x).map(s => s.type === 'bar' ? (s.auto ? '¦' : '|') : 'n').join('');
+  const d = doc('4/4 q q q q q q');
+  autoBarlines(d, nid);
+  check('ölçü dolunca çizgi', bars(d), 'nnnn¦nn');
+  d.symbols.push(...doc('q q').symbols.map((s, i) => ({ ...s, id: 'x' + i, x: 30 + i * 2.4 })));
+  autoBarlines(d, nid);
+  check('ikinci ölçü dolunca ikinci çizgi', bars(d), 'nnnn¦nnnn¦');
+  const first = d.symbols.find(s => s.auto).id;
+  autoBarlines(d, nid);
+  check('yeniden hesaplamada kimlik korunur', d.symbols.find(s => s.auto).id, first);
+  check('sonraki notayla çakışmaz', (() => { const r = d.symbols.filter(s => s.staff === 0 && s.type !== 'timesig').sort((a, b) => a.x - b.x); return r.every((s, i) => i === 0 || s.x - r[i - 1].x > 0.9); })(), true);
+  d.symbols.push({ id: 'ins', type: 'note', staff: 0, x: 11.2, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }] });
+  autoBarlines(d, nid);
+  check('araya nota: çizgiler kayar', bars(d), 'nnnn¦nnnn¦n');
+  check('ölçü denetimi temiz', checkMeasures(d).map(m => m.status), ['ok', 'ok', 'open']);
+}
+{
+  const nid = (() => { let k = 0; return () => 'b' + (k++); })();
+  const bars = d => d.symbols.filter(s => s.staff === 0 && s.type !== 'timesig').sort((a, b) => a.x - b.x).map(s => s.type === 'bar' ? (s.auto ? '¦' : '|') : 'n').join('');
+  const p = doc('4/4 q | q q q q q q q q');
+  autoBarlines(p, nid);
+  check('anacrusis: elle çizgiden sonra sayım', bars(p), 'n|nnnn¦nnnn¦');
+  const o = doc('4/4 q q q q q | q q q q');
+  autoBarlines(o, nid);
+  check('fazla vuruşlu ölçü bölünmez (kırmızı kalır)', [bars(o), checkMeasures(o)[0].status], ['nnnnn|nnnn¦', 'over']);
+  const r = doc('4/4 q q q q q');
+  autoBarlines(r, nid);
+  const auto = r.symbols.find(s => s.auto);
+  r.symbols.push({ id: 'hand', type: 'bar', staff: 0, x: auto.x + 0.1, kind: 'double' });
+  autoBarlines(r, nid);
+  check('elle çizgi otomatik çizginin yerini alır', bars(r), 'nnnn|n');
+  const t = doc('4/4 q q q q q');
+  autoBarlines(t, nid);
+  t.symbols.find(s => s.auto).kind = 'repEnd';
+  autoBarlines(t, nid);
+  check('türü değişen çizgi sabit', t.symbols.filter(s => s.type === 'bar').map(s => [s.kind, !!s.auto]), [['repEnd', false]]);
+  const f = doc('q q q q q q');
+  check('ölçü işareti yoksa yok', autoBarlines(f, nid), false);
+  const u = doc('9/8 q q 8 q q q. q. q.');
+  autoBarlines(u, nid);
+  check('9/8', bars(u), 'nnnnn¦nnn¦');
+  const l = doc('4/4 q q / q q q');
+  autoBarlines(l, nid);
+  check('satır geçişi', l.symbols.filter(s => s.auto).map(s => s.staff), [1]);
+}
 
 console.log(`\nÖlçü denetimi: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

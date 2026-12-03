@@ -351,8 +351,21 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
   const isSel = id => id != null && (opts.selected === id || !!(opts.multi && opts.multi.has(id)));
   const courtesy = courtesyAccs(doc);
   // ölçü denetimi: fazla/eksik vuruşlu ölçüler (yalnız ekranda)
-  const badSegs = opts.checkMeasures ? checkMeasures(doc).filter(m => m.status === 'over' || m.status === 'under')
+  const measures = opts.checkMeasures || opts.guide ? checkMeasures(doc) : [];
+  const badSegs = opts.checkMeasures ? measures.filter(m => m.status === 'over' || m.status === 'under')
     .flatMap(m => m.segs.map(sg => ({ ...sg, status: m.status }))) : [];
+  // rehber: kapanmış son ölçünün ardında sonraki ölçünün yeri (soluk kesikli kutu)
+  let guide = null;
+  const lastM = measures[measures.length - 1];
+  if (opts.guide && lastM && lastM.closed && lastM.expected) {
+    const sg = lastM.segs[lastM.segs.length - 1];
+    guide = { staff: sg.staff, x: sg.toBar + 0.5, w: Math.max(7, Math.min(22, lastM.expected * 3.2)) };
+    if (guide.x + guide.w > widthSpaces - 1 && doc.staves.length > sg.staff + 1) {
+      const z1 = zonesFor(doc, sg.staff + 1);
+      if (!doc.symbols.some(s => s.staff === sg.staff + 1)) guide = { staff: sg.staff + 1, x: z1.musicStart + 0.5, w: guide.w };
+      else guide = null;
+    }
+  }
   const layouts = [], staffSvgs = [], staffHeads = [];
   let prevLast = null; // önceki satırın son notası (satırlar arası bağ için)
   doc.staves.forEach((staff, si) => {
@@ -371,6 +384,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       const x1 = sg.toBar != null ? sg.toBar - 0.25 : sg.x1 + 1.5;
       g += `<rect class="mcheck ${sg.status}" x="${f(x0)}" y="-0.9" width="${f(Math.max(0.5, x1 - x0))}" height="5.8" rx="0.4"/>`;
     }
+    if (guide && guide.staff === si) g += `<rect class="mguide" x="${f(guide.x)}" y="-0.3" width="${f(Math.min(guide.w, widthSpaces - 1 - guide.x))}" height="4.6" rx="0.4"/>`;
 
     // ---- satır başı (ayrı grup: sağa kaydırınca solda sabit kalır) ----
     let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;

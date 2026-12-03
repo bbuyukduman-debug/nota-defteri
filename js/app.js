@@ -17,12 +17,12 @@ import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from '
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { importMuseScore } from './importmscx.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
-import { checkMeasures, describeMeasure, courtesyAccs } from './measures.js';
+import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '58';
+const BUILD = '59';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -43,7 +43,7 @@ const store = {
 };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -101,6 +101,8 @@ function changed() {
   // notalarından biri silinmiş legato yaylarını temizle
   const ids = new Set(doc.symbols.map(s => s.id));
   doc.symbols = doc.symbols.filter(s => s.type !== 'slur' || (ids.has(s.from) && ids.has(s.to)));
+  // ölçü işareti varsa ölçü dolunca çizgi kendiliğinden (yazım kütüphanesi/öğret modlarında kapalı)
+  if (settings.autoBars && !(rhythm || calib || wlib)) autoBarlines(doc, newId);
   normalizeLayout();
   render();
   if (rhythm) rhythmStatus();
@@ -325,7 +327,7 @@ function render() {
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
   scaleG.setAttribute('transform', `scale(${s})`);
-  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, checkMeasures: !(rhythm || calib || wlib), multi });
+  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, checkMeasures: !(rhythm || calib || wlib), guide: settings.autoBars && !(rhythm || calib || wlib), multi });
   layouts = res.layouts;
   let extra = '';
   for (const pa of pendingAcc) {
@@ -1151,6 +1153,7 @@ function openEditor() {
     // bu çizginin kapattığı ölçünün süresi
     const m = checkMeasures(doc).find(m => m.closed && m.segs.some(sg => sg.staff === s.staff && sg.toBar === s.x));
     if (m) info += ' · ' + describeMeasure(m);
+    if (s.auto) info += ' · kendiliğinden konuldu';
   }
   else info = 'Ölçü çizgisi';
   $('edInfo').textContent = info;
@@ -1416,6 +1419,7 @@ function syncMenu() {
   $('delay').value = settings.delay;
   $('delayVal').textContent = settings.delay + ' ms';
   $('showInk').checked = settings.showInk;
+  $('autoBars').checked = settings.autoBars;
   $('sound').checked = settings.sound;
   $('finger').checked = settings.finger;
 }
@@ -1429,6 +1433,7 @@ $('tempo').onchange = () => { pushUndo(); doc.tempo = Math.max(20, Math.min(300,
 $('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(); };
 $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').textContent = settings.delay + ' ms'; saveSettings(); };
 $('showInk').onchange = () => { settings.showInk = $('showInk').checked; saveSettings(); render(); };
+$('autoBars').onchange = () => { settings.autoBars = $('autoBars').checked; saveSettings(); pushUndo(); changed(); };
 $('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };
 $('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };
 $('helpBtn').onclick = () => { $('menu').close(); $('help').showModal(); };
