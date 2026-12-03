@@ -20,7 +20,7 @@ import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './coll
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '53';
+const BUILD = '54';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -62,6 +62,8 @@ let layouts = [];
 let selected = null;      // sembol id
 let selectedHeadP = null;
 let stopPlayback = null;
+let graceMode = false;     // araç çubuğu: açıkken yazılan notalar çarpma olur
+let pendingGrace = [];    // {staff, x, xEnd, graces, t} asıl notasını bekleyen çarpmalar
 let pendingAcc = [];      // {staff, x, y, acc, t}
 let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol kimlikleri)
 let rhythm = null;        // ritim toplama modu (aşağıda)
@@ -125,7 +127,7 @@ function openPiece(id) {
   docId = id; Lib.setCurrentId(id);
   doc = Object.assign(newDoc(), migrate(d));
   ({ undo: undoStack, redo: redoStack } = Lib.loadUndo(id));
-  pendingAcc = []; selected = null; accButtonsFor = null;
+  pendingAcc = []; pendingGrace = []; selected = null; accButtonsFor = null;
   closeEditor(); updateUndoButtons();
   sheet.scrollTo({ left: 0, top: 0 });
   changed();
@@ -322,6 +324,13 @@ function render() {
   for (const pa of pendingAcc) {
     extra += `<g style="color:var(--pending)" transform="translate(0 ${pa.staff * SYS_H + STAFF_TOP})">${accidentalSvg(pa.acc, pa.x - 0.5, pa.y)}</g>`;
   }
+  for (const pg of pendingGrace) {
+    extra += `<g style="color:var(--pending)" fill="currentColor" stroke="currentColor" transform="translate(0 ${pg.staff * SYS_H + STAFF_TOP})">` + pg.graces.map((g, i) => {
+      const x = pg.x + i * 0.9, y = (8 - g.p) / 2;
+      return `<ellipse cx="${x}" cy="${y}" rx="0.42" ry="0.3" transform="rotate(-20 ${x} ${y})" stroke="none"/><line x1="${x + 0.38}" x2="${x + 0.38}" y1="${y - 0.1}" y2="${y - 2.4}" stroke-width="0.1"/>` +
+        `<line x1="${x - 0.1}" x2="${x + 0.9}" y1="${y - 0.9}" y2="${y - 1.6}" stroke-width="0.1"/>`;
+    }).join('') + '</g>';
+  }
   musicG.innerHTML = res.svg + extra + loopBandSvg();
   headsG.innerHTML = res.heads;
   updateHeads();
@@ -391,7 +400,7 @@ function contextFor(staff) {
   const music = syms.filter(s => s.type === 'note' || s.type === 'rest');
   const boxOf = id => (lay && lay.geoms.get(id) || {}).box;
   return {
-    notes, symbols, pd,
+    notes, symbols, pd, graceMode,
     system: doc.system || 'aeu',
     headerEnd: lay && lay.zones ? lay.zones.musicStart : CLEF_END,
     zones: lay && lay.zones,
@@ -765,7 +774,15 @@ function applyOp(op, staff, strokes) {
   const find = id => doc.symbols.find(s => s.id === id);
   switch (op.op) {
     case 'addNotes': {
-      const created = op.notes.map(n => ({ id: newId(), type: 'note', staff, x: n.x, heads: n.heads, dur: n.dur, dots: n.dots }));
+      const created = op.notes.map(n => ({ id: newId(), type: 'note', staff, x: n.x, heads: n.heads, dur: n.dur, dots: n.dots, ...(n.graces ? { graces: n.graces } : {}) }));
+      // asıl notasını bekleyen çarpmalar: sağlarına yazılan ilk notaya bağlanır
+      for (const pg of pendingGrace.filter(p => p.staff === staff)) {
+        const n = created.filter(c => c.x > pg.xEnd + 0.3 && c.x - pg.xEnd < 4.5).sort((a, b) => a.x - b.x)[0];
+        if (!n) continue;
+        n.graces = pg.graces.concat(n.graces || []);
+        n.ink = pg.ink;
+        pendingGrace = pendingGrace.filter(p => p !== pg);
+      }
       applyPending(created, pendingAcc.filter(p => p.staff === staff).map(p => Object.assign(p, {})));
       // uygulanan bekleyenleri listeden çıkar
       pendingAcc = pendingAcc.filter(p => !created.some(n => n.x > p.x - 0.3 && n.x - p.x < 3.5 && n.heads.some(h => h.acc === p.acc && Math.abs((8 - h.p) / 2 - p.y) < 1.2)));
@@ -788,6 +805,9 @@ function applyOp(op, staff, strokes) {
       if (s) { const { hasStem, ...rest } = op.changes; Object.assign(s, rest); s.ink = (s.ink || []).concat(roundInk(strokes)); }
       return s ? [s.id] : [];
     }
+    case 'pendingGrace':
+      pendingGrace.push({ staff, x: op.x, xEnd: op.xEnd, graces: op.graces.map(g => ({ ...g })), t: Date.now(), ink: roundInk(strokes) });
+      return [];
     case 'addGrace': {
       const s = find(op.id);
       if (!s || s.type !== 'note') return [];
@@ -1304,7 +1324,7 @@ function startRhythm() {
   finalizeGroup(); saveNow();
   rhythm = { stash: { doc, undo: undoStack, redo: redoStack }, strokes: [], erases: 0, undos: 0, target: null, queue: [] };
   const sys = doc.system;
-  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   let bar = byId('rhythmBar');
   if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
   bar.innerHTML = `<div class="rref" id="rRef"></div>
@@ -1322,7 +1342,7 @@ function startRhythm() {
 function rhythmClear() {
   finalizeGroup();
   const sys = doc.system;
-  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   rhythm.strokes = []; rhythm.erases = 0; rhythm.undos = 0;
   updateUndoButtons(); changed();
 }
@@ -1373,7 +1393,7 @@ function rhythmSave() {
 function stopRhythm() {
   if (!rhythm) return;
   finalizeGroup();
-  doc = rhythm.stash.doc; undoStack = rhythm.stash.undo; redoStack = rhythm.stash.redo; pendingAcc = [];
+  doc = rhythm.stash.doc; undoStack = rhythm.stash.undo; redoStack = rhythm.stash.redo; pendingAcc = []; pendingGrace = [];
   rhythm = null;
   document.body.classList.remove('rhythm');
   const bar = byId('rhythmBar'); if (bar) bar.remove();
@@ -1418,7 +1438,7 @@ function startCalib() {
   finalizeGroup(); saveNow();
   calib = { stash: { doc, undo: undoStack, redo: redoStack }, idx: 0, strokes: [], erases: 0, undos: 0, results: [], firstOk: {}, wrong: [], learned: [] };
   const sys = doc.system;
-  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   let bar = byId('rhythmBar');
   if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
   bar.innerHTML = `<div class="rref" id="kRef"></div>
@@ -1434,7 +1454,7 @@ function startCalib() {
 function calibClearStaff() {
   finalizeGroup();
   const sys = doc.system;
-  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   calib.strokes = []; calib.erases = 0; calib.undos = 0;
   updateUndoButtons(); changed();
 }
@@ -1540,7 +1560,7 @@ async function startWlib() {
   finalizeGroup(); saveNow();
   wlib = { stash: { doc, undo: undoStack, redo: redoStack }, strokes: [], erases: 0, undos: 0, cat: settings.wlibCat || 'grup', reps: settings.wlibReps || 8, item: null, counts: {}, recent: [] };
   const sys = doc.system;
-  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   let bar = byId('rhythmBar');
   if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
   bar.innerHTML = `<div class="rref" id="wRef"></div>
@@ -1600,7 +1620,7 @@ function wlibShowProgress() {
 function wlibClear() {
   finalizeGroup();
   const sys = doc.system;
-  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = [];
+  doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   wlib.strokes = []; wlib.erases = 0; wlib.undos = 0;
   updateUndoButtons(); changed();
 }
@@ -1656,7 +1676,7 @@ async function wlibExport() {
 function stopWlib() {
   if (!wlib) return;
   finalizeGroup();
-  doc = wlib.stash.doc; undoStack = wlib.stash.undo; redoStack = wlib.stash.redo; pendingAcc = [];
+  doc = wlib.stash.doc; undoStack = wlib.stash.undo; redoStack = wlib.stash.redo; pendingAcc = []; pendingGrace = [];
   wlib = null;
   document.body.classList.remove('rhythm', 'wlib');
   const bar = byId('rhythmBar'); if (bar) bar.remove();
@@ -1791,6 +1811,13 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0f131c' : '#2b3a55');
   $('theme').value = settings.theme;
 }
+$('graceBtn').onclick = () => {
+  finalizeGroup();
+  graceMode = !graceMode;
+  $('graceBtn').classList.toggle('active', graceMode);
+  if (graceMode && mode !== 'pen') setMode('pen');
+  toast(graceMode ? 'Çarpma açık: yazdığınız notalar çarpma olur. Asıl notayı yazmadan önce düğmeyi kapatın.' : 'Çarpma kapalı');
+};
 $('lockBtn').onclick = () => { setLock(!settings.lock); toast(settings.lock ? 'Ekran kilitli — dokunma kaydırmaz, yakınlaştırmaz. Kaydırmak için kilidi açın.' : 'Kilit açık — iki parmakla kaydırıp yakınlaştırabilirsiniz'); };
 setLock(!!settings.lock);
 $('themeBtn').onclick = () => {
@@ -1853,6 +1880,6 @@ window.__nd = {
       svg.dispatchEvent(new PointerEvent('pointerup', { ...opts, ...pts[pts.length - 1], buttons: 0 }));
     }
   },
-  reset() { doc = newDoc(); undoStack = []; redoStack = []; pendingAcc = []; changed(); },
+  reset() { doc = newDoc(); undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = []; changed(); },
   newPiece, openPiece, printPiece, get library() { return library; }, get docId() { return docId; },
 };

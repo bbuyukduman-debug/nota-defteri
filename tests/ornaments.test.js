@@ -68,6 +68,20 @@ for (let t = 0; t < 6; t++) {
   check('normal nota çarpma değil', sum(recognizeGroup([scr(11.5, gy), poly([[12.1, gy], [12.1, gy - 3.4]])], ctx)).startsWith('notes:'), true);
 }
 
+// küçük yazan kişi: asıl nota da sabit sınırın altında kalır; çarpma sağdaki notaya göre belirgin küçüklüğüyle seçilir
+for (let t = 0; t < 4; t++) {
+  const gy = yFromPos(5), my = yFromPos(4);
+  const g = [scr(12.6, gy, 0.27), poly([[12.88, gy - 0.1], [12.88, gy - 1.7]])], m = [scr(14, my, 0.3), poly([[14.36, my], [14.36, my - 2.5]])];
+  check('küçük yazılmış asıl nota + çarpma', sum(recognizeGroup([...g, ...m], { notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10 })), 'notes:q:4(g5)');
+}
+// çarpma kipi (düğme): normal boyda yazılan nota da çarpmadır; sağda nota yoksa asıl notayı bekler
+{
+  const gy = yFromPos(5), n = [scr(12, gy), poly([[12.6, gy], [12.6, gy - 3.4]])];
+  const main = note('m', 14, 4, 'up');
+  check('çarpma kipi: mevcut notaya', sum(recognizeGroup(n, { notes: [main], symbols: [], pd, system: 'aeu', headerEnd: -10, graceMode: true })), 'grace:5');
+  check('çarpma kipi: bekleyen', recognizeGroup(n, { notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10, graceMode: true }).ops.map(o => o.op + ':' + o.graces.map(g => g.p)).join(), 'pendingGrace:5');
+}
+
 // model: çarpma ve süsleme komşu sesleri
 const d = newDoc();
 d.symbols = [{ id: 'k', type: 'keysig', staff: 0, x: 3.8, accs: [{ p: 4, acc: 'b1' }] },
