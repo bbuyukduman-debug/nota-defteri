@@ -1,5 +1,5 @@
 // AEU arızaları, el yazısı donanım ve ölçü testleri.
-import { recognizeGroup, createPDollar, yFromPos } from '../js/recognizer.js';
+import { recognizeGroup, createPDollar, yFromPos, joinPenSkips } from '../js/recognizer.js';
 import { buildEvents, newDoc } from '../js/model.js';
 import { pitchMidi } from '../js/accidentals.js';
 
@@ -79,6 +79,12 @@ for (let trial = 0; trial < 8; trial++) {
   }
   check('ölçü yalnız pay', summary(recognizeGroup(T(DIG[9](), 4.2, 0), tz)), 'timesig:9/null');
 }
+// kalem kayması: kopup aynı noktadan süren çizgi tek çizgi olur
+{
+  const a = { pts: [{ x: 0, y: 0 }, { x: 0.2, y: 0 }], t0: 0, t1: 10 }, b = { pts: [{ x: 0.22, y: 0.01 }, { x: 0.5, y: 0.4 }], t0: 25, t1: 90 };
+  const c = { pts: [{ x: 0.5, y: 0.4 }, { x: 1, y: 1 }], t0: 400, t1: 500 };
+  check('kalem kayması birleşir', joinPenSkips([a, b, c]).map(s => s.pts.length), [4, 2]);
+}
 
 // ---- sonradan çizgi: ♭ → bakiye → büyük mücenneb, ♯ → büyük mücenneb ----
 for (let trial = 0; trial < 8; trial++) {
@@ -118,6 +124,12 @@ d.symbols = [
 ];
 const evs = buildEvents(d).filter(e => e.kind === 'note').map(e => e.pitches[0].acc);
 check('donanım + ölçü içi natürel', evs, ['b1', 'natural', 'natural', 'b1', 'b1']);
+
+// payda "8" iki ayrı halka (kardan adam): halkalar kesişmese de 8'dir (rastgele sırayı bozmamak için en sonda)
+for (let trial = 0; trial < 5; trial++) {
+  const tz = { notes: [], symbols: [], pd, system: 'aeu', headerEnd: 3.4, firstMusicX: Infinity, keysigs: [], timesigs: [], bars: [] };
+  check('ölçü 9/8 (iki halkalı 8)', summary(recognizeGroup([...T(DIG[9](), 4.2, 0), ellipse(4.7, 2.45, 0.32, 0.36), ellipse(4.7, 3.3, 0.45, 0.48)], tz)), 'timesig:9/8');
+}
 
 console.log(`\nAEU: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

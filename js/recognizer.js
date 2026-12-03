@@ -210,6 +210,24 @@ export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
   return [classifyPart(pts, strokeIndex)];
 }
 
+/**
+ * Kalem kayması: çizgi birkaç milisaniyeliğine kopup aynı noktadan sürerse iki çizgi gibi gelir
+ * (ör. rakamın tepesinde kopan parça "5"in çizgisi, susun ucundaki noktacık kanca sanılır). Tek çizgi yap.
+ * strokes: [{ pts: [{x,y}], t0, t1 }] (yazılış sırasıyla) — porte-yerel koordinat; aynı biçimde döner.
+ */
+export function joinPenSkips(strokes, maxGap = 50, maxDist = 0.3) {
+  const out = [];
+  for (const s of strokes) {
+    const prev = out[out.length - 1];
+    if (prev && s.pts.length && prev.pts.length && s.t0 - prev.t1 <= maxGap && s.t0 >= prev.t0) {
+      const a = prev.pts[prev.pts.length - 1], b = s.pts[0];
+      if (Math.hypot(a.x - b.x, a.y - b.y) <= maxDist) { out[out.length - 1] = { ...prev, pts: prev.pts.concat(s.pts), t1: s.t1 }; continue; }
+    }
+    out.push(s);
+  }
+  return out;
+}
+
 export function posFromY(y) { return Math.round(8 - 2 * y); }
 export function yFromPos(p) { return (8 - p) / 2; }
 
@@ -846,14 +864,18 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
     const digits = denominator && parts.length === 1 ? ['n1', 'n2', 'n4', 'n8'] : DIGIT_CLASSES;
     let res = ctx.pd.recognize(part.strokes, ctx.zones ? digits : [...digits, ...accClasses(ctx), ...REST_CLASSES]);
     // "8" kendini keser (ya da iki halka birbirine değer); kesişmesiz çizim 8 olamaz
-    if (res && res.name === 'n8' && crossings(part.strokes) === 0) {
+    // iki ayrı halka üst üste (kardan adam) de "8"dir: halkalar kesişmez
+    const loops = part.strokes.length === 2 && part.strokes.every(st => { const b = bbox(st), a = st[0], z = st[st.length - 1]; return Math.hypot(a.x - z.x, a.y - z.y) < 0.6 * Math.max(b.w, b.h) && b.h > 0.25 * part.box.h && len(st) > 2.6 * Math.max(b.w, b.h); });
+    const snowman = loops && (() => { const [b1, b2] = part.strokes.map(st => bbox(st)).sort((a, c) => a.cy - c.cy); return b1.cy < b2.minY + 0.15 && Math.min(b1.maxX, b2.maxX) - Math.max(b1.minX, b2.minX) > 0.4 * Math.min(b1.w, b2.w); })();
+    if (snowman && digits.includes('n8') && (!res || res.name !== 'n8')) { const alt = ctx.pd.recognize(part.strokes, ['n8']); if (alt && alt.score < PD_THRESHOLD * 1.3) res = alt; }
+    if (res && res.name === 'n8' && !snowman && crossings(part.strokes) === 0) {
       const alt = ctx.pd.recognize(part.strokes, digits.filter(d => d !== 'n8'));
       if (alt) res = alt;
     }
     // ayrı hamlede çekilmiş yatay çizgi: tepede ise "5", ortada ise "7" ya da "4"
     if (res && part.strokes.length >= 2) {
       const pb = part.box;
-      const flat = part.strokes.map(st => bbox(st)).filter(b => b.h < 0.3 * pb.h && b.w >= 0.3 * pb.w);
+      const flat = part.strokes.map(st => bbox(st)).filter(b => b.h < 0.3 * pb.h && b.w >= 0.45 * pb.w);
       const top = flat.some(b => b.cy < pb.minY + 0.28 * pb.h), mid = flat.some(b => b.cy > pb.minY + 0.3 * pb.h && b.cy < pb.minY + 0.7 * pb.h);
       const want = top && !mid ? ['n5'] : mid && !top ? ['n7', 'n4'] : null;
       if (want && !want.includes(res.name) && want.some(w => digits.includes(w))) {
@@ -881,7 +903,9 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
       const pts = part.strokes.flatMap(st => resample(st, 0.08)), b = bbox(pts);
       const low = pts.filter(q => q.y > b.maxY - 0.18 * b.h), lb = low.length ? bbox(low) : null;
       const span = lb ? lb.w / Math.max(0.01, b.w) : 0;
-      const want = res.name === 'n4' && span >= 0.55 ? 'n2' : res.name === 'n2' && span < 0.25 ? 'n4' : null;
+      // "2"nin tepesi geniş bir yaydır; tepesi yalnız ince dikey kol olan çizim "4"tür (kolu uzun, çaprazı alçak yazılmış)
+      const tp = pts.filter(q => q.y < b.minY + 0.4 * b.h), tw = tp.length ? bbox(tp).w : b.w;
+      const want = res.name === 'n4' && span >= 0.55 && tw >= 0.35 * b.w ? 'n2' : res.name === 'n2' && (span < 0.25 || (tw < 0.3 * b.w && part.strokes.length >= 2)) ? 'n4' : null;
       if (want && digits.includes(want)) { const alt = ctx.pd.recognize(part.strokes, [want]); if (alt && alt.score < PD_THRESHOLD) res = alt; }
     }
     if (!res || !DIGIT_CLASSES.includes(res.name) || res.score > PD_THRESHOLD * 1.1) return null;

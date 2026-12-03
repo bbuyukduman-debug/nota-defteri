@@ -3,7 +3,7 @@
 import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS } from './model.js';
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
-import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile } from './recognizer.js';
+import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips } from './recognizer.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
 import { CATEGORIES, LIB_ITEMS, libRef, libMatches, libTemplates } from './writelib.js';
 import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, removeLast as dbRemoveLast } from './sampledb.js';
@@ -20,7 +20,7 @@ import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './coll
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '51';
+const BUILD = '52';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -634,6 +634,7 @@ function strokeBox(pts) {
 }
 
 function addStrokeToGroup(st) {
+  st.t1 = Date.now();
   const box = strokeBox(st.pts);
   const staff = staffOfY((box.minY + box.maxY) / 2);
   if (rhythm || calib || wlib) (rhythm || calib || wlib).strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
@@ -656,7 +657,8 @@ function finalizeGroup() {
   if (!group) return;
   const g = group;
   group = null;
-  let strokes = g.strokes.map(s => s.pts.map(p => toLocal(p, g.staff)));
+  // kalem kaymasıyla kopan çizgileri birleştir
+  let strokes = joinPenSkips(g.strokes.map(s => ({ pts: s.pts.map(p => toLocal(p, g.staff)), t0: s.t0, t1: s.t1 }))).map(s => s.pts);
   {
     const z = layouts[g.staff] && layouts[g.staff].zones, off = scrollOffset();
     if (z && off > 0 && (g.box.minX + g.box.maxX) / 2 - off < z.musicStart) strokes = strokes.map(s => s.map(p => ({ x: p.x - off, y: p.y })));
@@ -1646,7 +1648,9 @@ async function wlibExport() {
   const all = (await dbAll()).filter(s => s.kind === 'lib' || s.kind === 'libfail');
   if (!all.length) { toast('Henüz örnek yok'); return; }
   const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  download(`yazim-kutuphanesi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'writelib', version: 1, ua: navigator.userAgent, samples: all.map(({ k, ...s }) => s) }), 'application/json');
+  download(`yazim-kutuphanesi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'writelib', version: 1, ua: navigator.userAgent, samples: all.map(({ k, ...s }) => s),
+    // kişisel şablonlar ve profil: tanımayı uygulamadaki gibi yeniden oynatabilmek için
+    templates, profile: store.get('nd.profile', null) }), 'application/json');
   toast(`${all.length} örnek dışa aktarıldı`);
 }
 function stopWlib() {

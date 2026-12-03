@@ -1,19 +1,22 @@
 // Yazım kütüphanesi örnekleriyle ölçüm (Menü > Yazım kütüphanesi > Dışa aktar).
-// Kullanım: node tools/lib-eval.mjs yazim-kutuphanesi-*.json [--recheck]
+// Kullanım: node tools/lib-eval.mjs yazim-kutuphanesi-*.json [--recheck] [--tpl | --mytpl] [--dump=<regex>]
 //   Kayıttaki sonuç: örnek yazılırken uygulamanın canlı tanıması (✓/✗).
 //   --recheck: mürekkep güncel tanıyıcıdan, yazılış sırası ve duraklamalarıyla gruplara bölünerek yeniden geçirilir
 //   (uygulamadaki dizgi geometrisi yerine el yazısı geometrisi kullanılır: yaklaşık bir yeniden deneme).
 import fs from 'node:fs';
-import { recognizeGroup, createPDollar, applyPending } from '../js/recognizer.js';
+import { recognizeGroup, createPDollar, applyPending, joinPenSkips, setProfile } from '../js/recognizer.js';
 import { LIB_ITEMS, libMatches, libTemplates } from '../js/writelib.js';
 
 const file = process.argv[2];
 if (!file) { console.error('Dosyayı verin (yazim-kutuphanesi-*.json)'); process.exit(1); }
-const raw = JSON.parse(fs.readFileSync(file, 'utf8')).samples;
+const data = JSON.parse(fs.readFileSync(file, 'utf8')), raw = data.samples;
 const samples = raw.filter(s => s.kind === 'lib');
 const fails = raw.filter(s => s.kind === 'libfail'); // Temizle/Atla ile silinmiş yanlış denemeler
 const RECHECK = process.argv.includes('--recheck');
-const pd0 = createPDollar();
+// --mytpl: dışa aktarılan dosyadaki gerçek kişisel şablonlar ve profil (v52+) ile, uygulamadaki gibi
+const MYTPL = process.argv.includes('--mytpl') && Array.isArray(data.templates);
+if (MYTPL && data.profile) setProfile(data.profile);
+const pd0 = createPDollar(MYTPL ? data.templates : []);
 // --tpl: uygulamadaki gibi, o ana kadar kaydedilmiş örneklerden öğrenilen kişisel şablonlarla (biçim başına en yeni 12)
 const TPL = process.argv.includes('--tpl');
 const learned = TPL ? raw.filter(s => s.kind === 'lib').sort((a, b) => a.t - b.t).flatMap(s => {
@@ -33,7 +36,9 @@ let pd = pd0;
 
 /** Uygulamadaki gibi grupla: duraklama > delay ya da yatay boşluk > 2,5 → yeni grup */
 function groupsOf(s) {
-  const st = s.strokes.slice().sort((a, b) => a.t0 - b.t0), out = [];
+  // uygulamadaki gibi: kalem kaymasıyla kopan çizgiler birleştirilir (NOJOIN=1 ile kapatılır)
+  const st0 = s.strokes.slice().sort((a, b) => a.t0 - b.t0).map(k => ({ ...k, pts: k.pts.map(([x, y]) => ({ x, y })) }));
+  const st = (process.env.NOJOIN ? st0 : joinPenSkips(st0)).map(k => ({ ...k, pts: k.pts.map(q => [q.x, q.y]) })), out = [];
   let cur = null;
   for (const k of st) {
     const xs = k.pts.map(p => p[0]), box = { minX: Math.min(...xs), maxX: Math.max(...xs) };
@@ -78,7 +83,8 @@ function replay(s) {
       } else lastBar = null;
     }
     const notes = syms.filter(x => x.type === 'note').map(n => ({ ...n, heads: n.heads.map(h => ({ x: n.x, y: (8 - parseInt(h.p)) / 2, p: parseInt(h.p) })) }));
-    const r = recognizeGroup(g.strokes, { notes, symbols: [], pd, system: s.system || 'aeu', headerEnd: -10, zones: g.minX < 11 ? { keyStart: 3.4, keyEnd: 7.5, timeEnd: 11, musicStart: 11 } : undefined });
+    const timesigs = syms.filter(x => x.type === 'timesig').map(x => ({ id: x.id, x: x.x, num: x.num, den: x.den, box: x.box }));
+    const r = recognizeGroup(g.strokes, { notes, timesigs, symbols: [], pd, system: s.system || 'aeu', headerEnd: -10, zones: g.minX < 11 ? { keyStart: 3.4, keyEnd: 7.5, timeEnd: 11, musicStart: 11 } : undefined });
     for (const o of r.ops) {
       if (o.op === 'pendingAcc' || o.op === 'setAcc' || o.op === 'keysig') syms.accSeen.push(o.acc);
       if (o.op === 'pendingAcc') pending.push({ x: o.x, y: o.y, acc: o.acc });
@@ -86,7 +92,7 @@ function replay(s) {
       if (o.op === 'addNotes') applyPending(o.notes, pending);
       if (o.op === 'addNotes') for (const n of o.notes) syms.push({ type: 'note', id: 'n' + syms.length, x: n.x, dur: n.dur, dots: n.dots, heads: n.heads.map(h => ({ p: h.p, acc: h.acc })), beam: null, hasStem: n.hasStem, stemDir: 'up', tip: null });
       if (o.op === 'addNotes' && o.beams.length) { const ids = syms.slice(-o.notes.length); const b = 'b' + syms.length; ids.forEach(n => { n.beam = b; }); }
-      if (o.op === 'addSymbol') { const sym = { ...o.symbol, id: 's' + syms.length }; syms.push(sym); if (sym.type === 'bar' && sym.kind === 'single' && r.ops.length === 1) lastBar = { x: sym.x, strokes: g.strokes, sym };
+      if (o.op === 'addSymbol') { const all = g.strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y); const sym = { ...o.symbol, id: 's' + syms.length, box: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } }; syms.push(sym); if (sym.type === 'bar' && sym.kind === 'single' && r.ops.length === 1) lastBar = { x: sym.x, strokes: g.strokes, sym };
         if (sym.type === 'rest' && ['8', '16'].includes(sym.dur) && r.ops.length === 1) { const all = g.strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y); lastRest = { sym, strokes: g.strokes, box: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } }; } }
       if (o.op === 'modify') { const x = syms.find(q => q.id === o.id); if (x) Object.assign(x, o.changes); }
       if (o.op === 'beam') { const xs = o.ids.map(id => syms.find(q => q.id === id)).filter(Boolean); const b = 'b' + syms.length; xs.forEach(n => { n.beam = b; n.dur = DUR[Math.min(3, (o.levels && o.levels[n.id]) || 1)]; }); }
@@ -100,7 +106,7 @@ function replay(s) {
 const DUMP = (process.argv.find(a => a.startsWith('--dump=')) || '').slice(7);
 if (DUMP) {
   const re = new RegExp(DUMP);
-  const desc = syms => syms.filter(x => x.type).map(x => x.type === 'note' ? (x.hasStem === false ? 'n' : 'n') + x.dur + (x.dots ? '.' : '') + x.heads.map(h => h.p + (h.acc || '')).join('/') : x.type === 'rest' ? 'r' + x.dur : x.type === 'keysig' ? 'k' + x.accs.map(a => a.p + a.acc).join(',') : x.type + (x.kind ? ':' + x.kind : '')).join(' ');
+  const desc = syms => syms.filter(x => x.type).map(x => x.type === 'note' ? (x.hasStem === false ? 'n' : 'n') + x.dur + (x.dots ? '.' : '') + x.heads.map(h => h.p + (h.acc || '')).join('/') : x.type === 'rest' ? 'r' + x.dur : x.type === 'timesig' ? 't' + x.num + '/' + x.den : x.type === 'keysig' ? 'k' + x.accs.map(a => a.p + a.acc).join(',') : x.type + (x.kind ? ':' + x.kind : '')).join(' ');
   raw.forEach((s, i) => {
     if (!re.test(s.label)) return;
     const it = LIB_ITEMS.find(q => q.id === s.label), r = replay(s);
