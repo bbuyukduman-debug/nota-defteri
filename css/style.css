@@ -96,6 +96,7 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 :is(#svg, .printsvg) .tupletnum, :is(#svg, .printsvg) .voltanum { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.5px; fill: currentColor; }
 :is(#svg, .printsvg) .lyric { font-family: Georgia, "Times New Roman", serif; font-size: 1.3px; fill: currentColor; }
 :is(#svg, .printsvg) .lyricline { stroke: currentColor; stroke-width: 0.09; }
+:is(#svg, .printsvg) .navtext { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.35px; fill: currentColor; }
 :is(#svg, .printsvg) .timesig { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.6px; fill: currentColor; }
 :is(#svg, .printsvg) .sym.selected, :is(#svg, .printsvg) .clef.selected { color: var(--select); }
 :is(#svg, .printsvg) .sym.playing { color: var(--play); }

@@ -58,9 +58,9 @@ export function calibMatches(item, syms) {
 export function describeResult(syms) {
   const DN = { w: '1', h: '1/2', q: '1/4', '8': '1/8', '16': '1/16', '32': '1/32' };
   const parts = syms.slice().sort((a, b) => a.x - b.x).map(s =>
-    s.type === 'note' ? DN[s.dur] + (s.dots ? '.' : '') + (s.tuplet ? '³' : '') + (s.heads.some(h => h.acc) ? ' ' + s.heads.map(h => h.acc).filter(Boolean).join('/') : '') + (s.graces && s.graces.length ? ' +çarpma' : '')
+    s.type === 'note' ? DN[s.dur] + (s.dots ? '.' : '') + (s.tuplet ? '³' : '') + (s.heads.some(h => h.acc) ? ' ' + s.heads.map(h => h.acc).filter(Boolean).join('/') : '') + (s.graces && s.graces.length ? ' +çarpma' : '') + (s.orn ? ' ' + s.orn : '') + (s.tie ? ' bağ' : '')
       : s.type === 'rest' ? DN[s.dur] + ' sus' : s.type === 'timesig' ? `${s.num}/${s.den}` : s.type === 'bar' ? 'çizgi ' + s.kind
-      : s.type === 'keysig' ? 'donanım ' + s.accs.map(a => a.p + ':' + a.acc).join(',') : s.type === 'slur' ? 'legato' : s.type === 'volta' ? `${s.n}. son` : s.type);
+      : s.type === 'keysig' ? 'donanım ' + s.accs.map(a => a.p + ':' + a.acc).join(',') : s.type === 'slur' ? 'legato' : s.type === 'volta' ? `${s.n}. son` : s.type === 'nav' ? (s.kind === 'segno' ? 'senyö' : s.kind === 'coda' ? 'coda' : s.kind === 'dc' ? 'D.C.' : (s.text || 'Son')) : s.type);
   const beams = new Set(syms.filter(s => s.type === 'note' && s.beam).map(s => s.beam)).size;
   if (beams) parts.push(`(${beams} kiriş grubu)`);
   return parts.join(' ') || '—';

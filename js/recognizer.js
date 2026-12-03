@@ -3,7 +3,7 @@
 // y = 0 üst çizgi, y = 4 alt çizgi. Porte konumu p = 8 - 2y (0 = alt çizgi, 8 = üst çizgi).
 
 import { PDollar } from './pdollar.js';
-import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS } from './templates.js';
+import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW } from './templates.js';
 import { accsFor, accLabel } from './accidentals.js';
 
 export const HEAD_RX = 0.62;
@@ -283,6 +283,8 @@ export function recognizeGroup(strokes, ctx) {
 
   // 3) portenin üstünde/altında: üçleme rakamı "3", 1./2. son ("1", "2" ve parantez çizgisi)
   if (gbox.maxY < -0.3 || gbox.minY > 4.3) {
+    const nav = recognizeNav(strokes, gbox, ctx);
+    if (nav) return nav;
     const ab = recognizeAboveBelow(strokes, gbox, ctx);
     if (ab) return ab;
   }
@@ -680,6 +682,37 @@ export function recognizeAccUpgrade(strokes, gbox, ctx) {
   }
   if (!best) return null;
   return { ops: [{ op: 'upgradeAcc', target: best.m.target, acc: best.next }], label: accLabel(best.next, 'aeu') };
+}
+
+// ---------- dönüş işaretleri ----------
+// Senyö (𝄋) ve coda (𝄌) portenin üstüne, yazıldığı notanın hizasına; D.C. ve Fin/Son portenin altına, ölçü sonuna yazılır.
+const NAV_NAMES = { segno: 'Senyö', coda: 'Coda', navDC: 'D.C.', navFin: 'Fin', navSon: 'Son' };
+function recognizeNav(strokes, gbox, ctx) {
+  const above = gbox.maxY < -0.3;
+  if (above) {
+    if (gbox.h < 0.9 || gbox.h > 4.2 || gbox.w < 0.5 || gbox.w > 3.2 || strokes.length > 6) return null;
+    const res = ctx.pd.recognize(strokes, [...NAV_ABOVE, ...ORN_CLASSES, ...DIGIT_CLASSES.slice(0, 3)]);
+    if (!res || !NAV_ABOVE.includes(res.name) || res.score > PD_THRESHOLD * 0.95) return null;
+    // senyö de coda da en az iki hamledir (S + eğik çizgi; halka + artı)
+    if (strokes.length < 2) return null;
+    if (res.name === 'coda') {
+      // halkanın dışına taşan dikey ve yatay çizgi
+      const lines = strokes.map(st => bbox(st)).filter(b => b.h >= 0.75 * gbox.h || b.w >= 0.75 * gbox.w);
+      if (!lines.length) return null;
+    }
+    const near = (ctx.notes || []).slice().sort((a, b) => Math.abs(a.x - gbox.cx) - Math.abs(b.x - gbox.cx))[0];
+    const x = near && Math.abs(near.x - gbox.cx) < 1.5 ? near.x : gbox.cx;
+    return { ops: [{ op: 'addSymbol', symbol: { type: 'nav', kind: res.name, x } }], label: NAV_NAMES[res.name] };
+  }
+  // portenin altında yazı: D.C., Fin, Son (alçak nota değil: geniş, kısa)
+  if (gbox.w < 1.0 || gbox.h < 0.4 || gbox.h > 2.6 || gbox.w > 6 || gbox.w < 0.8 * gbox.h) return null;
+  const res = ctx.pd.recognize(strokes, [...NAV_BELOW, 'n3']);
+  if (!res || !NAV_BELOW.includes(res.name) || res.score > PD_THRESHOLD * 0.95) return null;
+  // ölçü sonuna: yazının sağ ucuna en yakın ölçü çizgisi
+  const bar = (ctx.bars || []).slice().sort((a, b) => Math.abs(a - gbox.maxX) - Math.abs(b - gbox.maxX))[0];
+  const x = bar != null && Math.abs(bar - gbox.maxX) < 3 ? bar - 0.3 : gbox.maxX;
+  const symbol = res.name === 'navDC' ? { type: 'nav', kind: 'dc', x } : { type: 'nav', kind: 'fine', text: res.name === 'navFin' ? 'Fin' : 'Son', x };
+  return { ops: [{ op: 'addSymbol', symbol }], label: NAV_NAMES[res.name] };
 }
 
 // ---------- porte üstü / altı işaretler ----------

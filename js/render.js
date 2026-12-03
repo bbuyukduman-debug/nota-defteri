@@ -196,10 +196,43 @@ export function layoutStaff(doc, staffIndex) {
       }
       box = { minX: s.x - 0.2, maxX: end + 0.2, minY: -2.9, maxY: -0.9 };
       geoms.set(s.id, { type: 'volta', sym: s, end });
+    } else if (s.type === 'nav') {
+      if (s.kind === 'segno' || s.kind === 'coda') {
+        // portenin üstünde, yazıldığı notanın hizasında (yüksek notanın üstüne çıkar)
+        const near = [...geoms.values()].filter(g => g.type === 'note' && Math.abs(g.sym.x - s.x) < 1.2);
+        const top = Math.min(-1.0, ...near.map(g => (g.hasStem && g.dir === 'up' ? g.tip : g.top) - 0.6));
+        box = { minX: s.x - 0.8, maxX: s.x + 0.8, minY: top - 2.0, maxY: top };
+        geoms.set(s.id, { type: 'nav', sym: s, y: top - 1.0 });
+      } else {
+        // D.C., Fin/Son: portenin altında, ölçü sonundaki çizgiye yaslı
+        const bar = syms.filter(b => b.type === 'bar' && b.x >= s.x - 0.8).sort((p, q) => p.x - q.x)[0];
+        const right = bar ? bar.x - 0.2 : s.x;
+        const text = s.kind === 'dc' ? 'D.C.' : (s.text || 'Son');
+        const w = text.length * 0.85;
+        const low = Math.max(5.6, ...[...geoms.values()].filter(g => g.type === 'note' && g.sym.x > right - w - 1 && g.sym.x < right + 0.5).map(g => (g.hasStem && g.dir === 'down' ? g.tip : g.bot) + 1.4));
+        box = { minX: right - w, maxX: right + 0.2, minY: low - 1.2, maxY: low + 0.3 };
+        geoms.set(s.id, { type: 'nav', sym: s, right, y: low, text });
+      }
     }
     if (geoms.get(s.id)) geoms.get(s.id).box = box;
   }
   return { geoms, beams };
+}
+
+/** Dönüş işareti: senyö (𝄋) ve coda (𝄌) ortası (x, y) verilir; D.C./Fin/Son yazısı sağ ucu x'te, taban çizgisi y'de */
+export function navSvg(kind, x, y, text) {
+  const f = v => Math.round(v * 1000) / 1000;
+  if (kind === 'coda') {
+    return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="0.55" ry="0.72" fill="none" stroke="currentColor" stroke-width="0.2"/>` +
+      `<line x1="${f(x)}" x2="${f(x)}" y1="${f(y - 1.05)}" y2="${f(y + 1.05)}" stroke="currentColor" stroke-width="0.13"/>` +
+      `<line x1="${f(x - 0.95)}" x2="${f(x + 0.95)}" y1="${f(y)}" y2="${f(y)}" stroke="currentColor" stroke-width="0.13"/>`;
+  }
+  if (kind === 'segno') {
+    return `<path d="M${f(x + 0.42)} ${f(y - 0.55)} C${f(x + 0.3)} ${f(y - 0.9)} ${f(x - 0.55)} ${f(y - 0.85)} ${f(x - 0.45)} ${f(y - 0.3)} C${f(x - 0.35)} ${f(y + 0.05)} ${f(x + 0.45)} ${f(y - 0.05)} ${f(x + 0.45)} ${f(y + 0.35)} C${f(x + 0.45)} ${f(y + 0.85)} ${f(x - 0.35)} ${f(y + 0.9)} ${f(x - 0.45)} ${f(y + 0.55)}" fill="none" stroke="currentColor" stroke-width="0.2" stroke-linecap="round"/>` +
+      `<line x1="${f(x - 0.6)}" x2="${f(x + 0.6)}" y1="${f(y + 0.8)}" y2="${f(y - 0.8)}" stroke="currentColor" stroke-width="0.12"/>` +
+      `<circle cx="${f(x - 0.55)}" cy="${f(y - 0.05)}" r="0.15" fill="currentColor"/><circle cx="${f(x + 0.55)}" cy="${f(y + 0.05)}" r="0.15" fill="currentColor"/>`;
+  }
+  return `<text class="navtext" x="${f(x)}" y="${f(y)}" text-anchor="end">${text || (kind === 'dc' ? 'D.C.' : 'Son')}</text>`;
 }
 
 /** Süsleme işaretinin taban çizgisi (portenin ve notanın üstünde) */
@@ -424,6 +457,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (geo.type === 'slur') {
         const a = geo.arc;
         body += arcPath(a.x1, a.y1, a.x2, a.y2, a.cx, a.cy, a.s);
+      } else if (geo.type === 'nav') {
+        body += navSvg(s.kind, s.kind === 'segno' || s.kind === 'coda' ? s.x : geo.right, geo.y, geo.text);
       } else if (geo.type === 'volta') {
         body += `<path d="M${f(s.x)} -1.2 L${f(s.x)} -2.5 L${f(geo.end)} -2.5 L${f(geo.end)} -1.2" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
           `<text class="voltanum" x="${f(s.x + 0.3)}" y="-1.45">${s.n}.</text>`;

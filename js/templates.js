@@ -17,6 +17,9 @@ function poly(points, step = 0.08) {
 export const DIGIT_CLASSES = ['n1', 'n2', 'n3', 'n4', 'n5', 'n6', 'n7', 'n8', 'n9', 'n0'];
 export const ORN_CLASSES = ['trill', 'mordent', 'mordentLower', 'turn'];
 export const ORN_LABELS = { trill: 'Tril', mordent: 'Mordan', mordentLower: 'Ters mordan', turn: 'Grupetto' };
+// dönüş işaretleri: senyö ve coda portenin üstüne, D.C./Fin/Son portenin altına yazılır
+export const NAV_ABOVE = ['segno', 'coda'];
+export const NAV_BELOW = ['navDC', 'navFin', 'navSon'];
 
 // Öğret listesindeki adlar (AEU'da düz ♭ = küçük mücenneb, düz ♯ = bakiye)
 export const SYMBOL_LABELS = {
@@ -34,6 +37,7 @@ export const SYMBOL_LABELS = {
   srest: 'Onaltılık sus',
   trest: 'Otuzikilik sus',
   trill: 'Tril (tr)', mordent: 'Mordan', mordentLower: 'Ters mordan (çizgili)', turn: 'Grupetto (∽)',
+  segno: 'Senyö (𝄋)', coda: 'Coda (𝄌)', navDC: 'D.C.', navFin: 'Fin', navSon: 'Son',
   n1: 'Rakam 1', n2: 'Rakam 2', n3: 'Rakam 3', n4: 'Rakam 4', n5: 'Rakam 5',
   n6: 'Rakam 6', n7: 'Rakam 7', n8: 'Rakam 8', n9: 'Rakam 9', n0: 'Rakam 0',
 };
@@ -174,6 +178,9 @@ const BASE_TEMPLATES = [
   ['turn', [poly([[0.15, 0.55], [0.0, 0.35], [0.15, 0.1], [0.4, 0.15], [0.6, 0.35], [0.8, 0.55], [1.05, 0.5], [1.15, 0.25], [1.0, 0.05]])]],
   ['turn', [poly([[0.0, 0.5], [0.1, 0.15], [0.35, 0.05], [0.6, 0.3], [0.85, 0.55], [1.1, 0.45], [1.2, 0.1]])]],
 
+  // ---- dönüş işaretleri ----
+  ...navTemplates(),
+
   // ---- rakamlar (ölçü için); yükseklik ≈ 2 aralık ----
   ['n0', [poly([[0.5, 0], [0.1, 0.4], [0.05, 1.0], [0.15, 1.65], [0.5, 2.0], [0.85, 1.65], [0.95, 1.0], [0.9, 0.4], [0.5, 0], [0.4, 0.1]])]],
   ['n0', [poly([[0.5, 0], [0.9, 0.4], [0.95, 1.0], [0.85, 1.65], [0.5, 2.0], [0.15, 1.65], [0.05, 1.0], [0.1, 0.4], [0.5, 0], [0.6, 0.1]])]],
@@ -210,6 +217,41 @@ const BASE_TEMPLATES = [
   ['n9', [poly([[0.85, 0.5], [0.5, 0.05], [0.1, 0.45], [0.45, 0.9], [0.85, 0.55], [0.85, 1.2], [0.6, 2.0]])]],
   ['n9', [poly([[0.85, 0.4], [0.45, 0.0], [0.1, 0.45], [0.5, 0.85], [0.85, 0.4], [0.85, 2.0]])]],
 ];
+
+/** Senyö, coda ve D.C./Fin/Son el yazısı şablonları (elle çizildi; kişisel yazım kütüphaneden öğrenilir) */
+function navTemplates() {
+  const dot = (x, y) => poly([[x, y], [x + 0.05, y + 0.05]], 0.02);
+  const loop = (cx, cy, rx, ry, turns = 1.05, a0 = -Math.PI / 2) => { const pts = []; for (let i = 0; i <= 30; i++) { const a = a0 + 2 * Math.PI * turns * i / 30; pts.push([cx + rx * Math.cos(a), cy + ry * Math.sin(a)]); } return poly(pts); };
+  const S = (x, h = 2, w = 1) => poly([[x + 0.9 * w, 0.18 * h], [x + 0.65 * w, 0.02 * h], [x + 0.3 * w, 0.02 * h], [x + 0.08 * w, 0.18 * h], [x + 0.2 * w, 0.38 * h], [x + 0.65 * w, 0.5 * h], [x + 0.92 * w, 0.68 * h], [x + 0.78 * w, 0.92 * h], [x + 0.35 * w, 0.98 * h], [x + 0.05 * w, 0.82 * h]]);
+  const n = x => poly([[x, 0.45], [x, 1], [x, 0.65], [x + 0.2, 0.45], [x + 0.42, 0.5], [x + 0.47, 0.75], [x + 0.47, 1]]);
+  const N = x => poly([[x, 1], [x, 0], [x + 0.6, 1], [x + 0.6, 0]]);
+  const F = x => [poly([[x, 1], [x, 0], [x + 0.55, 0]]), poly([[x, 0.48], [x + 0.42, 0.48]])];
+  const D = x => poly([[x, 1], [x, 0], [x + 0.35, 0.04], [x + 0.58, 0.3], [x + 0.58, 0.7], [x + 0.35, 0.96], [x, 1]]);
+  const C = x => poly([[x + 0.55, 0.15], [x + 0.32, 0], [x + 0.08, 0.12], [x, 0.5], [x + 0.08, 0.88], [x + 0.32, 1], [x + 0.55, 0.85]]);
+  return [
+    // senyö: S + eğik çizgi + iki nokta (yükseklik ≈ 2)
+    ['segno', [S(0.1), poly([[0, 1.85], [1.1, 0.15]]), dot(0.0, 0.95), dot(1.05, 1.0)]],
+    ['segno', [S(0.15, 2, 0.9), poly([[0.05, 1.9], [1.05, 0.1]]), dot(0.05, 1.05), dot(1.0, 0.9)]],
+    ['segno', [S(0.1), poly([[0, 1.85], [1.1, 0.15]])]],
+    ['segno', [poly([[1.1, 0.15], [0, 1.85]]), S(0.1), dot(1.05, 1.0), dot(0.0, 0.95)]],
+    // coda: halka + dikey ve yatay çizgi (halkanın dışına taşar)
+    ['coda', [loop(0.75, 1.0, 0.45, 0.6), poly([[0.75, 0], [0.75, 2]]), poly([[0, 1.0], [1.5, 1.0]])]],
+    ['coda', [poly([[0.7, 0], [0.75, 2]]), poly([[0, 1.05], [1.5, 0.95]]), loop(0.72, 1.0, 0.5, 0.62, 1.0, Math.PI)]],
+    ['coda', [loop(0.7, 0.95, 0.42, 0.55), poly([[0, 0.95], [1.4, 0.95]]), poly([[0.7, 0.05], [0.7, 1.85]])]],
+    // D.C.
+    ['navDC', [D(0), dot(0.75, 0.98), C(1.0), dot(1.72, 0.98)]],
+    ['navDC', [poly([[0, 0], [0, 1]]), poly([[0, 0], [0.35, 0.04], [0.58, 0.3], [0.58, 0.7], [0.35, 0.96], [0, 1]]), dot(0.75, 0.98), C(1.0), dot(1.72, 0.98)]],
+    ['navDC', [D(0), C(0.85)]],
+    // Fin / FIN
+    ['navFin', [...F(0), poly([[0.8, 0.45], [0.8, 1]]), dot(0.8, 0.2), n(1.05)]],
+    ['navFin', [...F(0), poly([[0.85, 0], [0.85, 1]]), N(1.15)]],
+    ['navFin', [...F(0), poly([[0.8, 0.45], [0.8, 1], [0.8, 0.65], [1.0, 0.45], [1.22, 0.5], [1.27, 0.75], [1.27, 1]]), dot(0.8, 0.2)]],
+    // Son / SON
+    ['navSon', [S(0, 1, 0.55), loop(0.88, 0.73, 0.2, 0.26), n(1.25)]],
+    ['navSon', [S(0, 1, 0.65), loop(1.05, 0.5, 0.33, 0.5), N(1.6)]],
+    ['navSon', [S(0, 1, 0.55), poly([[0.88, 0.47], [0.7, 0.6], [0.7, 0.9], [0.88, 1.0], [1.06, 0.88], [1.06, 0.6], [0.88, 0.47], [1.25, 0.45], [1.25, 1], [1.25, 0.65], [1.45, 0.45], [1.67, 0.5], [1.72, 1]])]],
+  ];
+}
 
 // Rakamlar el yazısında sağa/sola yatık yazılır: her rakam şablonunun eğik kopyaları
 const stretch = (strokes, k) => strokes.map(st => st.map(p => ({ x: p.x * k, y: p.y })));

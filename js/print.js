@@ -34,7 +34,7 @@ function measuresOf(doc, si) {
 
 /** Ölçünün sembollerini süreye göre aralıkla. Döndürür: { items: [{ sym, x }], width } */
 function spaceMeasure(m) {
-  const syms = m.syms.filter(s => !MARKS.has(s.type)).sort((a, b) => a.x - b.x);
+  const syms = m.syms.filter(s => !MARKS.has(s.type) && s.type !== 'nav').sort((a, b) => a.x - b.x);
   const items = [];
   let cursor = 0.6, prevNote = null;
   for (const s of syms) {
@@ -56,6 +56,13 @@ function spaceMeasure(m) {
     } else items.push({ sym: s, x: cursor });
   }
   for (const s of m.syms.filter(s => MARKS.has(s.type))) items.push({ sym: s, x: 0.3, mark: true });
+  // dönüş işaretleri: senyö/coda yazıldığı notanın hizasında, D.C./Fin/Son ölçünün sonunda
+  for (const s of m.syms.filter(s => s.type === 'nav')) {
+    if (s.kind === 'segno' || s.kind === 'coda') {
+      const near = items.filter(it => it.sym.type === 'note' || it.sym.type === 'rest').sort((a, b) => Math.abs(a.sym.x - s.x) - Math.abs(b.sym.x - s.x))[0];
+      items.push({ sym: s, x: near && Math.abs(near.sym.x - s.x) < 2 ? near.x : (s.x < (items[0] ? items[0].sym.x : 0) ? 0.3 : cursor - 0.4), mark: true });
+    } else { const barIt = items.find(it => it.sym.type === 'bar'); items.push({ sym: s, x: barIt ? barIt.x - 0.3 : cursor - 0.4, mark: true }); }
+  }
   return { items, width: cursor };
 }
 

@@ -20,7 +20,7 @@ import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './coll
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '54';
+const BUILD = '55';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -976,7 +976,7 @@ function openEditor() {
   const ed = $('editor');
   ed.hidden = false;
   const isNote = s.type === 'note', isRest = s.type === 'rest';
-  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta'].includes(s.type);
+  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta', 'nav'].includes(s.type);
   $('edTie').style.display = isNote ? '' : 'none';
   $('edLyric').style.display = isNote ? '' : 'none';
   $('edOrn').style.display = isNote ? '' : 'none';
@@ -1015,6 +1015,7 @@ function openEditor() {
   else if (s.type === 'timesig') info = `Ölçü ${s.num || '?'}/${s.den || '?'}`;
   else if (s.type === 'slur') info = 'Legato bağı';
   else if (s.type === 'volta') info = `${s.n}. son`;
+  else if (s.type === 'nav') info = s.kind === 'segno' ? 'Senyö' : s.kind === 'coda' ? 'Coda' : s.kind === 'dc' ? 'D.C. (başa dön)' : `${s.text || 'Son'} (dönüşten sonra burada biter)`;
   else if (s.type === 'bar') info = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı', final: 'Bitiş çizgisi' }[s.kind] || 'Ölçü çizgisi';
   else info = 'Ölçü çizgisi';
   $('edInfo').textContent = info;

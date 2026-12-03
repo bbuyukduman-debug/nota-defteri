@@ -1,7 +1,7 @@
 // MusicXML 3.1 dışa aktarma (MuseScore 4 AEU koma arızalarını SMuFL adlarıyla doğru okur).
 // Duyulan yükseklik <alter> ile (yarım ton cinsinden ondalık), görünen işaret <accidental smufl="…"> ile taşınır.
 
-import { buildEvents, letterOf, octaveOf, diatonic } from './model.js';
+import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex } from './model.js';
 import { ACCS, accCents } from './accidentals.js';
 
 const DIV = 96; // dörtlük başına bölüm (üçlemeler ve otuzikilikler tam sayı olsun)
@@ -57,9 +57,11 @@ export function toMusicXML(doc) {
   const measures = [{ evs: [], attrs: [] }];
   let fill = 0, capacity = time[0] * 4 / time[1];
   const cur = () => measures[measures.length - 1];
+  const evMeasure = new Map(); // olay → ölçü sırası (dönüş işaretleri için)
   for (const ev of events) {
     if (ev.kind === 'bar') {
       const k = ev.barKind;
+      evMeasure.set(ev, cur().evs.length ? measures.length - 1 : Math.max(0, measures.length - 2));
       if (cur().evs.length) {
         cur().barKind = k;
         measures.push({ evs: [], attrs: [] }); fill = 0;
@@ -73,6 +75,7 @@ export function toMusicXML(doc) {
       continue;
     }
     if (!hasBars && fill >= capacity - 1e-6) { measures.push({ evs: [], attrs: [] }); fill = 0; }
+    evMeasure.set(ev, measures.length - 1);
     cur().evs.push(ev);
     fill += ev.beats;
   }
@@ -94,6 +97,35 @@ export function toMusicXML(doc) {
     return v ? v.n : null;
   };
   measures.forEach(m => { m.volta = voltaOfEv(m.evs[0]); });
+
+  // dönüş işaretleri: ölçü başı (senyö, coda bölümü) ve ölçü sonu (senyöye dön, coda'ya atla, D.C., Fin/Son)
+  const NAV_XML = {
+    segno: '<direction placement="above"><direction-type><segno/></direction-type><sound segno="segno"/></direction>',
+    coda: '<direction placement="above"><direction-type><coda/></direction-type><sound coda="coda"/></direction>',
+    dalsegno: '<direction placement="above"><direction-type><segno/></direction-type><sound dalsegno="segno"/></direction>',
+    tocoda: '<direction placement="above"><direction-type><coda/></direction-type><sound tocoda="coda"/></direction>',
+    dacapo: '<direction placement="below"><direction-type><words>D.C.</words></direction-type><sound dacapo="yes"/></direction>',
+  };
+  measures.forEach(m => { m.navStart = []; m.navEnd = []; });
+  const roled = new Set();
+  const measureOfNav = r => {
+    let i = navEventIndex(doc, events, r);
+    if (i < 0) return null;
+    while (i < events.length && !evMeasure.has(events[i])) i++; // donanım/ölçü sayısı olayları atlanır
+    return i < events.length ? measures[evMeasure.get(events[i])] : null;
+  };
+  for (const r of navRoles(doc)) {
+    roled.add(r.sym);
+    const m = measureOfNav(r);
+    if (!m) continue;
+    const x = r.role === 'fine' ? `<direction placement="below"><direction-type><words>${esc(r.sym.text || 'Son')}</words></direction-type><sound fine="yes"/></direction>` : NAV_XML[r.role];
+    (r.at === 'start' ? m.navStart : m.navEnd).push(x);
+  }
+  // eşi olmayan coda: yalnız işaret
+  for (const n of doc.symbols.filter(s => s.type === 'nav' && !roled.has(s))) {
+    const m = measureOfNav({ sym: n, at: 'start' });
+    if (m) m.navStart.push(`<direction placement="above"><direction-type><${n.kind === 'segno' ? 'segno' : 'coda'}/></direction-type></direction>`);
+  }
 
   // legato yayları: başlangıç/bitiş notaları
   const slurStart = new Map(), slurStop = new Map();
@@ -179,6 +211,8 @@ export function toMusicXML(doc) {
     } else if (keyEv || tsEv) {
       xml += `      <attributes>${keyEv ? keyXml(keyEv.keyMap, system) : ''}${tsEv ? `<time><beats>${tsEv.num}</beats><beat-type>${tsEv.den}</beat-type></time>` : ''}</attributes>\n`;
     }
+    for (const d of m.navStart) xml += `      ${d}
+`;
     for (const ev of m.evs) {
       const clef = (doc.staves[ev.staff] || {}).clef || 'treble';
       if (clef !== currentClef) { currentClef = clef; xml += `      <attributes>${clefXml(clef)}</attributes>\n`; }
@@ -218,6 +252,8 @@ export function toMusicXML(doc) {
           `<duration>${dur}</duration>${tieEl}<voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${beams}${notations}${lyric}</note>\n`;
       });
     }
+    for (const d of m.navEnd) xml += `      ${d}
+`;
     const repEnd = m.barKind === 'repEnd' || m.barKind === 'repBoth';
     const stopType = voltaStops ? (m.volta === 1 || repEnd ? 'stop' : 'discontinue') : null;
     if (repEnd || stopType || mi === measures.length - 1 || m.barKind === 'double') {

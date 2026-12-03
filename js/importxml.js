@@ -283,6 +283,28 @@ export function importMusicXML(xmlText, lineWidth = 60) {
       }
     }
 
+    // dönüş işaretleri (senyö, coda, D.C., Fin/Son): ölçü başında mı sonunda mı
+    const mStart = cursor, navHere = [];
+    {
+      let seenNote = false;
+      for (const el of meas.children) {
+        if (el.name === 'note') { seenNote = true; continue; }
+        if (el.name !== 'direction') continue;
+        const snd = kid(el, 'sound'), sa = snd ? snd.attrs : {};
+        for (const dt of kids(el, 'direction-type')) {
+          const atPos = seenNote ? 'end' : 'start';
+          if (kid(dt, 'segno')) navHere.push({ kind: 'segno', at: sa.dalsegno ? 'end' : sa.segno ? 'start' : atPos });
+          else if (kid(dt, 'coda')) navHere.push({ kind: 'coda', at: sa.tocoda ? 'end' : sa.coda ? 'start' : atPos });
+          else if (kid(dt, 'words')) {
+            const w = (kid(dt, 'words').text || '').trim();
+            if (/^(d\.?\s*c\.?|da\s*capo)/i.test(w) || sa.dacapo) navHere.push({ kind: 'dc', at: 'end' });
+            else if (/^(fine|fin|son)\.?$/i.test(w) || sa.fine) navHere.push({ kind: 'fine', at: 'end', text: /^son/i.test(w) ? 'Son' : /^fin/i.test(w) ? 'Fin' : 'Son' });
+          }
+        }
+      }
+    }
+    for (const n of navHere.filter(n => n.at === 'start')) place({ id: nid(), type: 'nav', staff: line, x: mStart + 0.3, kind: n.kind });
+
     // notalar
     for (const el of meas.children) {
       if (el.name !== 'note') continue;
@@ -391,6 +413,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
     }
     if (mi === measures.length - 1 && kind === 'single') kind = 'final';
     place({ id: nid(), type: 'bar', staff: line, x: cursor + 0.2, kind });
+    for (const n of navHere.filter(n => n.at === 'end')) place({ id: nid(), type: 'nav', staff: line, x: cursor - 0.1, kind: n.kind, ...(n.text ? { text: n.text } : {}) });
     cursor += 1.0;
     const snd = kids(meas, 'direction').map(d => kid(d, 'sound')).find(s => s && s.attrs.tempo) || kids(meas, 'sound').find(s => s.attrs.tempo);
     if (snd && mi === 0) doc.tempo = Math.round(parseFloat(snd.attrs.tempo));

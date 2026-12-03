@@ -111,7 +111,33 @@ export function mscxToMusicXML(mscxText) {
   let multiVoice = false;
   const measures = kids(staff, 'Measure');
 
+  // dönüş işaretleri: sıraları görevlerini belirler (1. senyö başta, 2. senyö sonda; 1. coda sonda, 2. coda başta)
+  const navEls = meas => [...meas.children, ...kids(meas, 'voice').flatMap(v => v.children)].filter(e => e.name === 'Marker' || e.name === 'Jump');
+  const markerText = el => { const t = kid(el, 'text'); return t ? t.text.trim() : ''; };
+  const totalSegno = measures.flatMap(navEls).filter(e => e.name === 'Marker' && /segno/i.test(txt(e, 'label') || '')).length;
+  let segnoN = 0, codaN = 0;
+  const NAV_DIR = {
+    segno: { start: '<direction placement="above"><direction-type><segno/></direction-type><sound segno="segno"/></direction>', end: '<direction placement="above"><direction-type><segno/></direction-type><sound dalsegno="segno"/></direction>' },
+    coda: { start: '<direction placement="above"><direction-type><coda/></direction-type><sound coda="coda"/></direction>', end: '<direction placement="above"><direction-type><coda/></direction-type><sound tocoda="coda"/></direction>' },
+  };
+
   measures.forEach((meas, mi) => {
+    let navStart = '', navEnd = '';
+    for (const el of navEls(meas)) {
+      const label = (txt(el, 'label') || '').toLowerCase();
+      if (el.name === 'Marker') {
+        if (/segno/.test(label)) { navStart += segnoN === 0 ? NAV_DIR.segno.start : ''; navEnd += segnoN === 0 ? '' : NAV_DIR.segno.end; segnoN++; }
+        else if (/coda/.test(label)) { if (codaN === 0) navEnd += NAV_DIR.coda.end; else navStart += NAV_DIR.coda.start; codaN++; }
+        else if (label === 'fine') {
+          const w = markerText(el);
+          navEnd += `<direction placement="below"><direction-type><words>${/^fin/i.test(w) ? 'Fin' : 'Son'}</words></direction-type><sound fine="yes"/></direction>`;
+        }
+      } else {
+        const to = (txt(el, 'jumpTo') || '').toLowerCase();
+        if (to === 'start') navEnd += '<direction placement="below"><direction-type><words>D.C.</words></direction-type><sound dacapo="yes"/></direction>';
+        else if (/segno/.test(to) && totalSegno < 2) navEnd += NAV_DIR.segno.end;
+      }
+    }
     const voices = kids(meas, 'voice');
     if (voices.length > 1 && voices.slice(1).some(v => kids(v, 'Chord').length)) multiVoice = true;
     const voice = voices[0] || meas; // MuseScore 3'te öğeler doğrudan ölçü altında olabilir
@@ -261,7 +287,7 @@ export function mscxToMusicXML(mscxText) {
       (left ? `<barline location="left">${left.includes('forward') ? '<bar-style>heavy-light</bar-style>' : ''}${left}</barline>` : '') +
       (attrs ? `<attributes>${mi === 0 ? '<divisions>1</divisions>' : ''}${attrs}</attributes>` : '') +
       (mi === 0 && tempo ? `<direction><sound tempo="${tempo}"/></direction>` : '') +
-      notes +
+      navStart + notes + navEnd +
       (right || barStyle ? `<barline location="right">${barStyle ? `<bar-style>${barStyle}</bar-style>` : ''}${right}</barline>` : '') +
       '</measure>');
   });

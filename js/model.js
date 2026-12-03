@@ -60,7 +60,44 @@ export function beatsOf(sym) {
 }
 
 // Zamanı olmayan işaretler (bağ yayı, 1./2. son parantezi): çalma sırasına girmez
-const MARK_TYPES = new Set(['slur', 'volta']);
+const MARK_TYPES = new Set(['slur', 'volta', 'nav']);
+
+// ---------- dönüş işaretleri (senyö, coda, D.C., Fin/Son) ----------
+// Görevleri sıradan çıkar (eserlerdeki MuseScore yazımı gibi):
+// 1. senyö = dönülecek yer (ölçü başı), 2. senyö = senyöye dön (ölçü sonu);
+// 1. coda = dönüşten sonra coda'ya atla (ölçü sonu), 2. coda = coda bölümü (ölçü başı);
+// D.C. = başa dön (ölçü sonu); Fin/Son = dönüşten sonra burada bitir (ölçü sonu).
+export const NAV_LABELS = { segno: 'Senyö', coda: 'Coda', dc: 'D.C.', fine: 'Son' };
+export function navRoles(doc) {
+  const navs = doc.symbols.filter(s => s.type === 'nav').sort((a, b) => a.staff - b.staff || a.x - b.x);
+  const segnos = navs.filter(n => n.kind === 'segno'), codas = navs.filter(n => n.kind === 'coda');
+  const out = [];
+  if (segnos[0]) out.push({ sym: segnos[0], role: 'segno', at: 'start' });
+  for (const sg of segnos.slice(1)) out.push({ sym: sg, role: 'dalsegno', at: 'end' }); // saz semaisi/peşrev: her hane teslime döner
+  if (codas[0] && codas[1]) { out.push({ sym: codas[0], role: 'tocoda', at: 'end' }); out.push({ sym: codas[1], role: 'coda', at: 'start' }); }
+  for (const n of navs) if (n.kind === 'dc') out.push({ sym: n, role: 'dacapo', at: 'end' });
+  for (const n of navs) if (n.kind === 'fine') out.push({ sym: n, role: 'fine', at: 'end' });
+  return out;
+}
+/**
+ * İşaretin ölçüsü: 'start' → işaretin (ya da 0,8 içindeki) solundaki ölçü çizgisinden sonraki ilk olay;
+ * 'end' → işaretin sağındaki (ya da 0,8 içindeki) ölçü çizgisi olayı (yoksa satırın son olayı). Olay sırası döner.
+ */
+export function navEventIndex(doc, events, nav) {
+  const { sym, at } = nav, st = sym.staff;
+  const bars = doc.symbols.filter(b => b.type === 'bar' && b.staff === st).sort((a, b) => a.x - b.x);
+  const after = (s, x) => (e => e.syms[0].staff > s || (e.syms[0].staff === s && e.syms[0].x > x));
+  if (at === 'start') {
+    const bar = bars.filter(b => b.x <= sym.x + 0.8).pop();
+    const i = events.findIndex(bar ? after(st, bar.x) : (e => e.syms[0].staff >= st));
+    return i;
+  }
+  const bar = bars.find(b => b.x >= sym.x - 0.8);
+  if (bar) { const i = events.findIndex(e => e.kind === 'bar' && e.syms[0].id === bar.id); if (i >= 0) return i; }
+  let last = -1;
+  events.forEach((e, i) => { if (e.syms[0].staff === st) last = i; });
+  return last;
+}
 
 /** Sembolleri satır ve x'e göre sırala */
 export function ordered(doc) {
@@ -210,6 +247,25 @@ export function expandRepeats(doc, events = buildEvents(doc)) {
     const v = voltas.find(v => v.staff === staff && x > (ev.kind === 'bar' ? v.x0 + 0.5 + 0.05 : v.x0) && x <= v.x1);
     return v ? v.n : null;
   };
+  // dönüş işaretleri: olay sırasındaki yerleri
+  const nav = {}, dsAt = new Set();
+  const roles = navRoles(doc);
+  for (const r of roles) {
+    const i = navEventIndex(doc, events, r);
+    if (i < 0) continue;
+    if (r.role === 'dalsegno') dsAt.add(i);
+    else if (!(r.role in nav)) nav[r.role] = i;
+  }
+  const fineAt = new Set(roles.filter(r => r.role === 'fine').map(r => navEventIndex(doc, events, r)).filter(i => i >= 0));
+  // Birden çok "senyöye dön" varsa (saz semaisi, peşrev, longa) dönüş teslim gibidir: senyönün bölümü
+  // (ilk tekrar sonu / çift çizgi / yeni tekrar başı) bitince dönülen yerin ardından devam edilir.
+  // Tek dönüşte MuseScore gibi Son'a ya da eserin sonuna kadar çalınır.
+  const teslimMode = dsAt.size >= 2 && !fineAt.size && nav.tocoda == null;
+  // bölüm sonu: tekrar sonu, çift/bitiş çizgisi ya da yeni tekrar başı (1. son parantezi içindekiler sayılmaz; dönüşte 2. son çalınır)
+  const sectionEndAfter = from => events.findIndex((e, k) => k >= from && e.kind === 'bar' && ['repEnd', 'repBoth', 'double', 'final', 'repStart'].includes(e.barKind) && (voltaOf(e) || 2) === 2);
+  let returnTo = null, returnAt = -1;
+  let afterJump = false; // D.C./senyöye dönüldü: tekrarlar yapılmaz, son ölçüler (2. son) çalınır, Fin/Son ve coda geçerli
+  const usedNav = new Set();
   const out = [];
   const jumped = new Set();
   let start = 0, pass = 1, time = 0, guard = 0;
@@ -220,11 +276,27 @@ export function expandRepeats(doc, events = buildEvents(doc)) {
     const vn = voltaOf(ev);
     if (tail && !vn && prevInVolta) { pass = 1; tail = false; } // 2. son bitti
     prevInVolta = !!vn;
-    if (vn && vn !== pass) continue; // bu geçişte çalınmayan son
+    if (vn && vn !== (afterJump ? 2 : pass)) continue; // bu geçişte çalınmayan son (dönüşten sonra son parantez)
     out.push({ ...ev, time });
     time += ev.beats;
+    // dönüş işaretleri (ölçü sonundaki olaydan sonra)
+    // tekrar sonundaki işaret: önce tekrar yapılır, ikinci geçişte dönülür
+    const repFirst = ev.kind === 'bar' && !afterJump && (ev.barKind === 'repEnd' || ev.barKind === 'repBoth') && !jumped.has(i);
+    if (afterJump && fineAt.has(i)) break;
+    if (afterJump && returnTo != null && i === returnAt) { i = returnTo - 1; returnTo = null; afterJump = false; pass = 1; tail = false; continue; }
+    if (!repFirst) {
+      if (afterJump && nav.tocoda === i && nav.coda != null && !usedNav.has('coda')) { usedNav.add('coda'); i = nav.coda - 1; continue; }
+      if (dsAt.has(i) && nav.segno != null && !usedNav.has('ds' + i)) {
+        usedNav.add('ds' + i); afterJump = true; pass = 1; tail = false;
+        const end = teslimMode ? sectionEndAfter(nav.segno) : -1;
+        if (end >= 0 && end < i) { returnTo = i + 1; returnAt = end; } else returnTo = null;
+        i = nav.segno - 1; continue;
+      }
+      if (nav.dacapo === i && !usedNav.has('dc')) { usedNav.add('dc'); afterJump = true; pass = 1; tail = false; start = 0; i = -1; continue; }
+    }
     if (ev.kind === 'bar') {
       const k = ev.barKind;
+      if (afterJump) continue; // dönüşten sonra tekrarlar yapılmaz
       if ((k === 'repEnd' || k === 'repBoth') && !jumped.has(i)) {
         jumped.add(i); pass = 2; tail = false; i = start - 1; continue;
       }
