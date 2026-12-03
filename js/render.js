@@ -348,6 +348,7 @@ function parenSvg(xl, xr, y) {
 
 export function renderSheet(doc, widthSpaces, opts = {}) {
   let out = '', heads = '';
+  const isSel = id => id != null && (opts.selected === id || !!(opts.multi && opts.multi.has(id)));
   const courtesy = courtesyAccs(doc);
   // ölçü denetimi: fazla/eksik vuruşlu ölçüler (yalnız ekranda)
   const badSegs = opts.checkMeasures ? checkMeasures(doc).filter(m => m.status === 'over' || m.status === 'under')
@@ -381,7 +382,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       h += `<line class="headerline" x1="${f(x)}" y1="-1.5" x2="${f(x)}" y2="5.5"/>`;
     }
     // donanım (kendi ya da üst satırdan gelen)
-    const kcls = z.inherited && !doc.print ? 'sym inherited' : `sym${opts.selected && opts.selected === z.keysigId ? ' selected' : ''}`;
+    const kcls = z.inherited && !doc.print ? 'sym inherited' : `sym${isSel(z.keysigId) ? ' selected' : ''}`;
     let kb = '';
     for (const a of z.items) kb += glyphSvg(a.acc, a.x, yFromPos(a.p));
     if (kb) h += `<g class="${kcls}"${z.keysigId ? ` data-id="${z.keysigId}"` : ''}>${kb}</g>`;
@@ -391,7 +392,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       const ts = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < z.musicStart);
       if (ts) {
         const tx = (z.timeStart + z.timeEnd) / 2;
-        h += `<g class="sym${opts.selected === ts.id ? ' selected' : ''}" data-id="${ts.id}"><text class="timesig" x="${f(tx)}" y="1.85" text-anchor="middle">${ts.num || '?'}</text>` +
+        h += `<g class="sym${isSel(ts.id) ? ' selected' : ''}" data-id="${ts.id}"><text class="timesig" x="${f(tx)}" y="1.85" text-anchor="middle">${ts.num || '?'}</text>` +
           `<text class="timesig" x="${f(tx)}" y="3.85" text-anchor="middle">${ts.den || '?'}</text></g>`;
       } else if (!doc.print) h += `<text class="zonelabel" x="${f((z.timeStart + z.timeEnd) / 2)}" y="-0.6" text-anchor="middle">ölçü</text>`;
     }
@@ -411,7 +412,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     for (const [id, geo] of lay.geoms) {
       const s = geo.sym;
       if (geo.type === 'keysig' || (geo.type === 'timesig' && si === 0 && s.x < z.musicStart)) continue; // satır başında çizilir
-      const cls = `sym${opts.selected === id ? ' selected' : ''}`;
+      const cls = `sym${isSel(id) ? ' selected' : ''}`;
       let body = '';
       if (geo.type === 'note') {
         for (const h of geo.heads) {
@@ -494,7 +495,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       const t = 0.48, s = b.dir === 'up' ? 1 : -1;
       const levels = b.gs.map(g => BEAM_COUNT[g.sym.dur] || 1);
       const max = Math.max(...levels);
-      const sel = b.gs.some(g => g.sym.id === opts.selected) ? ' selected' : '';
+      const sel = b.gs.some(g => isSel(g.sym.id)) ? ' selected' : '';
       let body = '';
       for (let lv = 0; lv < max; lv++) {
         let i = 0;
@@ -525,7 +526,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         if (b && !k) continue;
         const x1 = h.x + 0.55, x2 = k ? k.x - 0.55 : widthSpaces - 0.8;
         const y = h.y + sgn * 0.55;
-        const sel = a.sym.id === opts.selected ? ' selected' : '';
+        const sel = isSel(a.sym.id) ? ' selected' : '';
         g += `<g class="sym${sel}">${arcPath(x1, y, x2, y, (x1 + x2) / 2, y + sgn * Math.min(1.2, 0.45 + (x2 - x1) * 0.08), sgn, 0.13)}</g>`;
       }
     });
@@ -552,7 +553,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       const ys = grp.map(q => q.hasStem ? q.tip : (up ? q.top : q.bot));
       const y = up ? Math.min(-0.3, ...ys) - 0.9 : Math.max(4.3, ...ys) + 1.6;
       const beamed = grp.every(q => q.beamed);
-      const sel = grp.some(q => q.sym.id === opts.selected) ? ' selected' : '';
+      const sel = grp.some(q => isSel(q.sym.id)) ? ' selected' : '';
       let body = `<text class="tupletnum" x="${f((x1 + x2) / 2)}" y="${f(y + 0.5)}" text-anchor="middle">3</text>`;
       if (!beamed) {
         const hy = y + (up ? 0.35 : -0.35), m = (x1 + x2) / 2;

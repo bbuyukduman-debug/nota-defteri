@@ -18,10 +18,11 @@ import { importMusicXML, unzipMxl } from './importxml.js';
 import { importMuseScore } from './importmscx.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import { checkMeasures, describeMeasure, courtesyAccs } from './measures.js';
+import { lassoTest, copySymbols, pasteSymbols, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '56';
+const BUILD = '57';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -61,6 +62,8 @@ let { undo: undoStack, redo: redoStack } = Lib.loadUndo(docId);
 const UNDO_MAX = 60;
 let layouts = [];
 let selected = null;      // sembol id
+let multi = new Set();    // kementle seçilen semboller
+let pasteArmed = false;   // Yapıştır'a basıldı: porteye dokunulan yere yapıştırılacak
 let selectedHeadP = null;
 let stopPlayback = null;
 let graceMode = false;     // araç çubuğu: açıkken yazılan notalar çarpma olur
@@ -103,6 +106,8 @@ function changed() {
   if (rhythm) rhythmStatus();
   if (calib) calibStatus();
   if (wlib) wlibStatus();
+  if (multi.size) { const ids = new Set(doc.symbols.map(s => s.id)); multi = new Set([...multi].filter(id => ids.has(id))); }
+  updateMultiBar();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
     saveNow();
@@ -128,7 +133,7 @@ function openPiece(id) {
   docId = id; Lib.setCurrentId(id);
   doc = Object.assign(newDoc(), migrate(d));
   ({ undo: undoStack, redo: redoStack } = Lib.loadUndo(id));
-  pendingAcc = []; pendingGrace = []; selected = null; accButtonsFor = null;
+  pendingAcc = []; pendingGrace = []; selected = null; accButtonsFor = null; multi = new Set(); pasteArmed = false;
   closeEditor(); updateUndoButtons();
   sheet.scrollTo({ left: 0, top: 0 });
   changed();
@@ -320,7 +325,7 @@ function render() {
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
   scaleG.setAttribute('transform', `scale(${s})`);
-  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, checkMeasures: !(rhythm || calib || wlib) });
+  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, checkMeasures: !(rhythm || calib || wlib), multi });
   layouts = res.layouts;
   let extra = '';
   for (const pa of pendingAcc) {
@@ -555,7 +560,17 @@ svg.addEventListener('pointerdown', e => {
   const rect = svg.getBoundingClientRect();
   const pt = eventPoint(e, rect);
 
-  if (mode === 'select') { handleSelectTap(pt); return; }
+  if (mode === 'select') {
+    if (pasteArmed) { pasteAt(pt); return; }
+    // dokunuş ya da kement: kalkışta karar verilir
+    try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+    const el = document.createElementNS(NS, 'polyline');
+    el.setAttribute('class', 'lassoline');
+    inkG.appendChild(el);
+    el.setAttribute('points', `${pt.x},${pt.y}`);
+    current = { id: e.pointerId, pts: [pt], el, lasso: true, rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
+    return;
+  }
 
   const erasing = mode === 'erase' || isEraserEvent(e);
   clearTimeout(groupTimer);
@@ -610,6 +625,7 @@ function finishCurrent() {
   const st = current;
   current = null;
   if (!st) return;
+  if (st.lasso) { finishLasso(st); return; }
   if (st.erasing) { st.el.remove(); commitErase(); return; }
   if (st.pts.length < 2) { st.el.remove(); return; }
   addStrokeToGroup(st);
@@ -623,6 +639,7 @@ function endPointer(e) {
   if (e.pointerType === 'pen') penSeenAt = Date.now();
   const st = current;
   current = null;
+  if (st.lasso) { finishLasso(st); return; }
   if (st.erasing) {
     st.el.remove();
     commitErase();
@@ -948,6 +965,7 @@ function hitTest(pt) {
 }
 
 function handleSelectTap(pt) {
+  if (multi.size) { multi = new Set(); render(); updateMultiBar(); }
   const { staff, lp, hit } = hitTest(pt);
   if (!hit && lp.x < CLEF_END && lp.y > -1.5 && lp.y < 5.5) {
     pushUndo();
@@ -971,6 +989,115 @@ function handleSelectTap(pt) {
 }
 
 function selSym() { return doc.symbols.find(s => s.id === selected); }
+
+// ---------- çoklu seçim ve toplu düzenleme ----------
+let clip = store.get('nd.clip', null); // pano: başka esere de yapıştırılabilir
+function selIds() { return multi.size ? [...multi] : selected ? [selected] : []; }
+function pathLen(pts) { let l = 0; for (let i = 1; i < pts.length; i++) l += Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y); return l; }
+
+function finishLasso(st) {
+  st.el.remove();
+  if (pathLen(st.pts) < 0.8) { handleSelectTap(st.pts[0]); return; }
+  const inside = lassoTest(st.pts);
+  const ids = new Set();
+  layouts.forEach((lay, si) => {
+    if (!lay) return;
+    const z = lay.zones;
+    for (const [id, g] of lay.geoms) {
+      const s = g.sym, b = g.box;
+      if (!b || !s || s.type === 'keysig' || (s.type === 'timesig' && si === 0 && z && s.x < z.musicStart)) continue;
+      const oy = si * SYS_H + STAFF_TOP;
+      // notada baş(lar), diğerlerinde kutunun ortası
+      const pts = g.type === 'note' ? g.heads.map(h => ({ x: h.x, y: h.y + oy })) : [{ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 + oy }];
+      if (pts.some(inside)) ids.add(id);
+    }
+  });
+  closeEditor();
+  if (!ids.size) { multi = new Set(); render(); updateMultiBar(); toast('Kementin içinde sembol yok'); return; }
+  if (ids.size === 1) { // tek sembol: her zamanki düzenleyici
+    multi = new Set();
+    selected = [...ids][0];
+    const s = selSym();
+    if (s && s.type === 'note') selectedHeadP = s.heads[0].p;
+    render(); openEditor(); updateMultiBar();
+    return;
+  }
+  multi = expandSelection(doc, ids);
+  render(); updateMultiBar();
+}
+
+function updateMultiBar() {
+  const bar = $('multiEd');
+  if (!bar) return;
+  const show = mode === 'select' && (multi.size > 0 || pasteArmed);
+  bar.hidden = !show;
+  if (!show) return;
+  const has = multi.size > 0;
+  for (const id of ['mCopy', 'mCut', 'mDelete', 'mDiaUp', 'mDiaDown', 'mChrUp', 'mChrDown', 'mChrN']) $(id).disabled = !has;
+  $('mPaste').disabled = !clip;
+  $('mPaste').classList.toggle('on', pasteArmed);
+  const unit = doc.system === 'west' ? 'yarım ses' : 'koma';
+  if ($('mChrUnit').textContent !== unit) { $('mChrUnit').textContent = unit; $('mChrN').value = doc.system === 'west' ? 1 : 9; $('mChrN').max = doc.system === 'west' ? 12 : 53; }
+  const notes = doc.symbols.filter(s => multi.has(s.id) && s.type === 'note').length;
+  $('mInfo').textContent = pasteArmed ? `Yapıştırılacak yere dokunun (${clip ? clip.syms.length : 0} sembol)` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}`;
+}
+function setClip(c) { clip = c; store.set('nd.clip', c); }
+function copySel() {
+  const c = copySymbols(doc, selIds());
+  if (!c) return null;
+  setClip(c);
+  toast(`${c.syms.length} sembol kopyalandı — Yapıştır'a basıp yere dokunun`);
+  updateMultiBar();
+  return c;
+}
+function cutSel() {
+  const ids = [...expandSelection(doc, selIds())];
+  if (!copySel()) return;
+  pushUndo();
+  deleteSymbols(doc, ids);
+  multi = new Set(); closeEditor();
+  changed();
+  toast(`${ids.length} sembol kesildi — Yapıştır'a basıp yere dokunun`);
+}
+function armPaste() {
+  if (!clip) return;
+  if (mode !== 'select') setMode('select');
+  closeEditor();
+  pasteArmed = !pasteArmed;
+  updateMultiBar();
+  if (pasteArmed) toast('Yapıştırılacak yere dokunun');
+}
+function pasteAt(pt) {
+  pasteArmed = false;
+  const staff = staffOfY(pt.y);
+  const lp = headerPoint(toLocal(pt, staff), staff);
+  const x = Math.max(lp.x, zonesFor(doc, staff).musicStart + 0.2);
+  pushUndo();
+  const ids = pasteSymbols(doc, clip, staff, x);
+  multi = new Set(ids); selected = null;
+  changed();
+  toast(`${ids.length} sembol yapıştırıldı`);
+}
+function multiEdit(fn) {
+  const ids = selIds();
+  if (!ids.length) return;
+  pushUndo();
+  fn(ids);
+  changed();
+  if (selected && !multi.size) openEditor();
+}
+$('mCopy').onclick = () => copySel();
+$('mCut').onclick = () => cutSel();
+$('mPaste').onclick = () => armPaste();
+$('mDelete').onclick = () => { const n = multi.size; multiEdit(ids => deleteSymbols(doc, ids)); multi = new Set(); render(); updateMultiBar(); toast(`${n} sembol silindi`); };
+$('mClose').onclick = () => { multi = new Set(); pasteArmed = false; render(); updateMultiBar(); };
+$('mDiaUp').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, 1));
+$('mDiaDown').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, -1));
+const chrN = () => Math.max(1, Math.min(53, parseInt($('mChrN').value, 10) || 1));
+$('mChrUp').onclick = () => multiEdit(ids => transposeChromatic(doc, ids, chrN()));
+$('mChrDown').onclick = () => multiEdit(ids => transposeChromatic(doc, ids, -chrN()));
+$('edCopy').onclick = () => copySel();
+$('edPaste').onclick = () => armPaste();
 
 function openEditor() {
   const s = selSym();
@@ -1253,7 +1380,7 @@ function setMode(m) {
   finalizeGroup();
   mode = m;
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
-  if (m !== 'select') closeEditor();
+  if (m !== 'select') { closeEditor(); multi = new Set(); pasteArmed = false; render(); updateMultiBar(); }
   const hints = { pen: 'Kalem: porteye yazın', erase: 'Silgi: silmek istediğinizin üstünden geçin', select: 'Seç: düzenlemek için sembole dokunun', teach: 'Öğret: bir sembol çizin, ne olduğunu söyleyin' };
   toast(hints[m]);
 }
@@ -1862,7 +1989,13 @@ document.addEventListener('keydown', e => {
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); $('undo').click(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 'y') { e.preventDefault(); $('redo').click(); }
   if (e.key === ' ' && e.target === document.body) { e.preventDefault(); startPlayback(null); }
-  if ((e.key === 'Delete' || e.key === 'Backspace') && selected && e.target === document.body) $('edDelete').click();
+  if ((e.key === 'Delete' || e.key === 'Backspace') && e.target === document.body) { if (multi.size) $('mDelete').click(); else if (selected) $('edDelete').click(); }
+  if ((e.ctrlKey || e.metaKey) && e.target === document.body && mode === 'select') {
+    const k = e.key.toLowerCase();
+    if (k === 'c' && selIds().length) { e.preventDefault(); copySel(); }
+    if (k === 'x' && selIds().length) { e.preventDefault(); cutSel(); }
+    if (k === 'v' && clip) { e.preventDefault(); armPaste(); }
+  }
 });
 updateUndoButtons();
 normalizeLayout();

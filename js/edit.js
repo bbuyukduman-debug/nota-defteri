@@ -1,0 +1,209 @@
+// Toplu düzenleme: kement seçimi, kopyala/yapıştır, toplu silme, transpoze.
+// Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
+import { buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered } from './model.js';
+import { ACCS } from './accidentals.js';
+
+const GAP = 1.0; // yapıştırılan parçanın sağına bırakılan boşluk (aralık)
+
+/** Nokta çokgenin içinde mi (çift-tek kuralı) */
+export function pointInPolygon(pt, poly) {
+  let inside = false;
+  for (let i = 0, j = poly.length - 1; i < poly.length; j = i++) {
+    const a = poly[i], b = poly[j];
+    if ((a.y > pt.y) !== (b.y > pt.y) && pt.x < (b.x - a.x) * (pt.y - a.y) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
+/**
+ * Kement çizgisinden seçim alanı: çizgi kapanıyorsa (uçlar yakın) çokgen, değilse uçların
+ * çizdiği dikdörtgen. Döndürür: nokta → içinde mi.
+ */
+export function lassoTest(pts) {
+  const a = pts[0], b = pts[pts.length - 1];
+  const xs = pts.map(p => p.x), ys = pts.map(p => p.y);
+  const w = Math.max(...xs) - Math.min(...xs), h = Math.max(...ys) - Math.min(...ys);
+  const closed = Math.hypot(a.x - b.x, a.y - b.y) < Math.max(1.5, 0.35 * Math.max(w, h));
+  if (closed && pts.length >= 3) return p => pointInPolygon(p, pts);
+  const x0 = Math.min(a.x, b.x), x1 = Math.max(a.x, b.x), y0 = Math.min(a.y, b.y), y1 = Math.max(a.y, b.y);
+  return p => p.x >= x0 && p.x <= x1 && p.y >= y0 && p.y <= y1;
+}
+
+/** Seçime eşlik eden semboller: iki ucu da seçili legato yayları */
+export function expandSelection(doc, ids) {
+  const set = new Set(ids);
+  for (const s of doc.symbols) if (s.type === 'slur' && set.has(s.from) && set.has(s.to)) set.add(s.id);
+  return set;
+}
+
+const clean = s => { const { ink, ...rest } = s; return JSON.parse(JSON.stringify(rest)); };
+const isPlaced = s => s.type !== 'slur'; // legato yayı x taşımaz (notalarına bağlı)
+
+/**
+ * Seçili sembolleri panoya kopyala. Donanım kopyalanmaz.
+ * Döndürür: { syms (x ve satır göreli), width, staves } ya da null
+ */
+export function copySymbols(doc, ids) {
+  const set = expandSelection(doc, ids);
+  const syms = doc.symbols.filter(s => set.has(s.id) && s.type !== 'keysig');
+  const placed = syms.filter(isPlaced);
+  if (!placed.length) return null;
+  const minX = Math.min(...placed.map(leftOf)), maxX = Math.max(...placed.map(s => s.endX != null ? s.endX : s.x));
+  const minStaff = Math.min(...placed.map(s => s.staff));
+  const out = syms.map(s => {
+    const c = clean(s);
+    if (isPlaced(c)) { c.x -= minX; if (c.endX != null) c.endX -= minX; c.staff -= minStaff; }
+    return c;
+  });
+  // yayın satırı notasından gelir
+  for (const c of out) if (c.type === 'slur') { const f = out.find(o => o.id === c.from); c.staff = f ? f.staff : 0; c.x = 0; }
+  return { syms: out, width: maxX - minX, staves: Math.max(...placed.map(s => s.staff)) - minStaff + 1 };
+}
+
+/** Sembolün sol ucu (arıza ve çarpmalar dahil) */
+function leftOf(s) {
+  if (s.type !== 'note') return s.x - 0.6;
+  return s.x - 0.62 - (s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0);
+}
+
+/**
+ * Panoyu satıra ve x konumuna yapıştır: o noktanın sağındaki semboller parça genişliği kadar sağa kayar.
+ * Kimlikler, kiriş/üçleme grupları ve legato uçları yenilenir. Döndürür: yeni sembol kimlikleri.
+ */
+export function pasteSymbols(doc, clip, staff, x) {
+  if (!clip || !clip.syms.length) return [];
+  while (doc.staves.length < staff + clip.staves) doc.staves.push({ clef: (doc.staves[doc.staves.length - 1] || { clef: 'treble' }).clef });
+  const shift = clip.width + GAP + 0.6;
+  // yer aç: hedef satırlarda x'in sağındakiler kayar
+  for (const s of doc.symbols) {
+    if (!isPlaced(s) || s.staff < staff || s.staff >= staff + clip.staves || s.type === 'keysig') continue;
+    if (s.x >= x - 0.1) {
+      s.x += shift;
+      if (s.endX != null) s.endX += shift;
+      if (s.ink) s.ink = s.ink.map(st => st.map(([px, py]) => [px + shift, py]));
+    } else if (s.endX != null && s.endX >= x) s.endX += shift; // içinden geçilen 1./2. son parantezi uzar
+  }
+  const idMap = new Map(), groupMap = new Map();
+  const fresh = p => p + (doc.nextId++);
+  const group = (kind, g) => { const k = kind + ':' + g; if (!groupMap.has(k)) groupMap.set(k, fresh(kind === 'beam' ? 'b' : 't')); return groupMap.get(k); };
+  const added = clip.syms.map(c => {
+    const s = JSON.parse(JSON.stringify(c));
+    const nid = fresh('s');
+    idMap.set(s.id, nid);
+    s.id = nid;
+    s.staff += staff;
+    if (isPlaced(s)) { s.x += x + 0.6; if (s.endX != null) s.endX += x + 0.6; }
+    if (s.beam) s.beam = group('beam', s.beam);
+    if (s.tuplet) s.tuplet = group('tuplet', s.tuplet);
+    return s;
+  });
+  for (const s of added) if (s.type === 'slur') { s.from = idMap.get(s.from); s.to = idMap.get(s.to); }
+  doc.symbols.push(...added.filter(s => s.type !== 'slur' || (s.from && s.to)));
+  return added.map(s => s.id);
+}
+
+/** Toplu sil (uçlarından biri silinen legato yayları da gider) */
+export function deleteSymbols(doc, ids) {
+  const set = new Set(ids);
+  doc.symbols = doc.symbols.filter(s => !set.has(s.id) && !(s.type === 'slur' && (set.has(s.from) || set.has(s.to))));
+  return doc;
+}
+
+/** Diyatonik transpoze: başlar ve çarpmalar n basamak; yazılı arızalar korunur */
+export function transposeDiatonic(doc, ids, n) {
+  const set = new Set(ids);
+  for (const s of doc.symbols) {
+    if (!set.has(s.id) || s.type !== 'note') continue;
+    for (const h of s.heads) h.p += n;
+    for (const g of s.graces || []) g.p += n;
+  }
+  return doc;
+}
+
+// ---------- kromatik transpoze: AEU komayla (oktav 53 koma), Batı yarım sesle (oktav 12) ----------
+const AEU_BASE = [0, 9, 18, 22, 31, 40, 49];           // Do Re Mi Fa Sol La Si (koma)
+const WEST_BASE = [0, 2, 4, 5, 7, 9, 11];              // yarım ses
+const AEU_BY_KOMA = { '-8': 'b8', '-5': 'flat', '-4': 'b4', '-1': 'b1', '0': 'natural', '1': 'd1', '4': 'sharp', '5': 'd5', '8': 'd8' };
+const WEST_BY_STEP = { '-1': 'flat', '0': 'natural', '1': 'sharp' };
+const norm = a => a || 'natural';
+
+function unitOf(acc, system) {
+  const a = ACCS[norm(acc)];
+  if (!a) return 0;
+  return system === 'west' ? Math.round(a.west / 100) : a.koma;
+}
+
+/** Sesin konumu (koma ya da yarım ses) */
+export function pitchUnits(d, acc, system) {
+  const west = system === 'west';
+  const oct = west ? 12 : 53, base = west ? WEST_BASE : AEU_BASE;
+  return octaveOf(d) * oct + base[letterOf(d)] + unitOf(acc, system);
+}
+
+/**
+ * Konumu en sade yazımla perdeye çevir: arızası en küçük olan harf; eşitlikte çıkışta diyez, inişte bemol.
+ * Döndürür: { d, acc }
+ */
+export function spell(units, system, dir = 1) {
+  const west = system === 'west';
+  const oct = west ? 12 : 53, base = west ? WEST_BASE : AEU_BASE, table = west ? WEST_BY_STEP : AEU_BY_KOMA;
+  const o = Math.floor(units / oct);
+  let best = null;
+  for (let oo = o - 1; oo <= o + 1; oo++) for (let l = 0; l < 7; l++) {
+    const k = units - (oo * oct + base[l]);
+    const acc = table[String(k)];
+    if (!acc) continue;
+    const score = Math.abs(k) * 10 + (k !== 0 && Math.sign(k) !== Math.sign(dir) ? 1 : 0);
+    if (!best || score < best.score) best = { d: oo * 7 + l, acc, score };
+  }
+  return { d: best.d, acc: best.acc };
+}
+
+/**
+ * Kromatik transpoze: AEU'da n koma (9 = tanini), Batı'da n yarım ses.
+ * Seçili seslerin yeni perdesi en sade yazımla bulunur; arıza yalnız donanımdan ve ölçüdeki önceki
+ * arızalardan farklıysa yazılır. Seçili olmayan notaların sesi korunur (gerekirse arıza eklenir).
+ */
+export function transposeChromatic(doc, ids, n) {
+  const system = doc.system || 'aeu';
+  const set = new Set(ids);
+  const events = buildEvents(doc);
+  // her sesin istenen (duyulan) perdesi: seçililer kaydırılır, diğerleri olduğu gibi
+  const want = new Map(); // head/grace nesnesi → { d, acc }
+  for (const ev of events) {
+    if (ev.kind !== 'note') continue;
+    const s0 = ev.syms[0];
+    if (ev.graces) ev.graces.forEach((g, i) => {
+      const obj = s0.graces[i];
+      want.set(obj, set.has(s0.id) ? spell(pitchUnits(g.d, g.acc, system) + n, system, n) : { d: g.d, acc: norm(g.acc) });
+    });
+    let k = 0;
+    for (const sym of ev.syms) for (const h of sym.heads) {
+      const pe = ev.pitches[k++];
+      if (!pe) continue;
+      want.set(h, set.has(sym.id) ? spell(pitchUnits(pe.d, pe.acc, system) + n, system, n) : { d: pe.d, acc: norm(pe.acc), keep: true, tieCont: pe.tieCont });
+    }
+  }
+  // yazımı yeniden kur (buildEvents'teki arıza kurallarıyla aynı sırada)
+  let keyMap = {}, keyRaw = null, measureAcc = {}, lastStaff = -1;
+  for (const s of ordered(doc)) {
+    const clef = (doc.staves[s.staff] || { clef: 'treble' }).clef;
+    if (s.staff !== lastStaff) { measureAcc = {}; lastStaff = s.staff; if (keyRaw) keyMap = keyMapOf(keyRaw.sym, keyRaw.clef); }
+    if (s.type === 'bar') { measureAcc = {}; continue; }
+    if (s.type === 'keysig') { keyRaw = { sym: s, clef }; keyMap = keyMapOf(s, clef); measureAcc = {}; continue; }
+    if (s.type !== 'note') continue;
+    const ctx = d => norm(measureAcc[d] !== undefined ? measureAcc[d] : keyMap[letterOf(d)]);
+    const write = (obj, w, selected) => {
+      if (!w) return;
+      if (selected) {
+        obj.p = w.d - diatonic(clef, 0);
+        obj.acc = ctx(w.d) === w.acc ? null : w.acc;
+      } else if (!obj.acc && !w.tieCont && ctx(w.d) !== w.acc) obj.acc = w.acc; // komşu değişikliği sesini bozmasın
+      if (obj.acc) measureAcc[w.d] = obj.acc;
+    };
+    const sel = set.has(s.id);
+    for (const g of s.graces || []) write(g, want.get(g), sel);
+    for (const h of s.heads) write(h, want.get(h), sel);
+  }
+  return doc;
+}
