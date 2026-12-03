@@ -3,6 +3,7 @@
 import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
+import { checkMeasures, courtesyAccs } from './measures.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -69,7 +70,7 @@ function stemDirFor(ps) {
 }
 
 /** Bir satırdaki tüm sembollerin geometrisi (kirişler dahil). */
-export function layoutStaff(doc, staffIndex) {
+export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
   const geoms = new Map();
   const syms = doc.symbols.filter(s => s.staff === staffIndex);
   const notes = syms.filter(s => s.type === 'note');
@@ -101,14 +102,18 @@ export function layoutStaff(doc, staffIndex) {
       }
     }
     // arıza glif konumları (sol kenar x, perde y)
+    // hatırlatma arızası (parantez içinde): yazılı arızası olmayan baş
+    const cour = courtesy.get(n.id) || [];
+    const accHeads = heads.map(h => h.acc ? { h, acc: h.acc, paren: false } : (c => c ? { h, acc: c.acc, paren: true } : null)(cour.find(c => c.p === h.p))).filter(Boolean);
     const accPos = [];
     const shiftL = heads.some(k => k.shift && k.x < n.x) ? 1.2 : 0;
     let lastP = null, col = 0;
-    for (const h of heads.filter(h => h.acc).sort((a, b) => b.p - a.p)) {
+    for (const { h, acc, paren } of accHeads.sort((a, b) => b.h.p - a.h.p)) {
       col = lastP !== null && lastP - h.p < 6 ? col + 1 : 0;
       lastP = h.p;
-      const aw = (ACCS[h.acc] || { w: 1 }).w;
-      accPos.push({ p: h.p, acc: h.acc, x: n.x - HEAD_RX - 0.25 - aw - col * 1.3 - shiftL, y: h.y });
+      const aw = (ACCS[acc] || { w: 1 }).w;
+      const pad = paren ? 0.4 : 0;
+      accPos.push({ p: h.p, acc, paren, w: aw, x: n.x - HEAD_RX - 0.25 - pad - aw - col * 1.3 - shiftL, y: h.y });
     }
     geoms.set(n.id, { type: 'note', sym: n, heads, dir, hasStem, stemX, stemBase, tip, top, bot, accPos });
   }
@@ -335,8 +340,18 @@ function clefSvg(clef, x) {
 /**
  * @returns {{ svg: string, layouts: Array }}
  */
+/** Hatırlatma arızasının parantezleri */
+function parenSvg(xl, xr, y) {
+  const arc = (x, s) => `<path d="M${f(x + s * 0.2)} ${f(y - 1.1)} Q${f(x - s * 0.15)} ${f(y - 0.1)} ${f(x + s * 0.2)} ${f(y + 0.9)}" fill="none" stroke="currentColor" stroke-width="0.09" stroke-linecap="round"/>`;
+  return arc(xl, 1) + arc(xr, -1);
+}
+
 export function renderSheet(doc, widthSpaces, opts = {}) {
   let out = '', heads = '';
+  const courtesy = courtesyAccs(doc);
+  // ölçü denetimi: fazla/eksik vuruşlu ölçüler (yalnız ekranda)
+  const badSegs = opts.checkMeasures ? checkMeasures(doc).filter(m => m.status === 'over' || m.status === 'under')
+    .flatMap(m => m.segs.map(sg => ({ ...sg, status: m.status }))) : [];
   const layouts = [], staffSvgs = [], staffHeads = [];
   let prevLast = null; // önceki satırın son notası (satırlar arası bağ için)
   doc.staves.forEach((staff, si) => {
@@ -347,9 +362,14 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     const lineEnd = doc.staffEnds && doc.staffEnds[si] ? doc.staffEnds[si] : widthSpaces - 0.5; // yazdırmada son satır bitiş çizgisinde biter
     for (let l = 0; l < 5; l++) g += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(lineEnd)}" y2="${l}"/>`;
 
-    const lay = layoutStaff(doc, si);
+    const lay = layoutStaff(doc, si, courtesy);
     lay.zones = z;
     layouts[si] = lay;
+    for (const sg of badSegs.filter(b => b.staff === si)) {
+      const x0 = sg.fromBar != null ? sg.fromBar + 0.25 : Math.max(z.musicStart + 0.2, sg.x0 - 1.8);
+      const x1 = sg.toBar != null ? sg.toBar - 0.25 : sg.x1 + 1.5;
+      g += `<rect class="mcheck ${sg.status}" x="${f(x0)}" y="-0.9" width="${f(Math.max(0.5, x1 - x0))}" height="5.8" rx="0.4"/>`;
+    }
 
     // ---- satır başı (ayrı grup: sağa kaydırınca solda sabit kalır) ----
     let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
@@ -401,7 +421,10 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           body += noteheadSvg(h.x, h.y, s.dur);
         }
         // arızalar
-        for (const a of geo.accPos) body += glyphSvg(a.acc, a.x, a.y);
+        for (const a of geo.accPos) {
+          body += glyphSvg(a.acc, a.x, a.y);
+          if (a.paren) body += parenSvg(a.x - 0.18, a.x + a.w + 0.18, a.y);
+        }
         if (geo.hasStem) {
           body += `<line x1="${f(geo.stemX)}" y1="${f(geo.stemBase)}" x2="${f(geo.stemX)}" y2="${f(geo.tip)}" stroke="currentColor" stroke-width="0.12"/>`;
           if (!geo.beamed && BEAM_COUNT[s.dur]) body += flagSvg(geo.stemX, geo.tip, geo.dir, BEAM_COUNT[s.dur]);

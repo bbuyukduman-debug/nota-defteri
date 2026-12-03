@@ -6,6 +6,7 @@
 
 import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END } from './render.js';
 import { ACCS } from './accidentals.js';
+import { courtesyAccs } from './measures.js';
 
 const PAGE_H = 297;                        // A4 (mm)
 const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
@@ -33,14 +34,14 @@ function measuresOf(doc, si) {
 }
 
 /** Ölçünün sembollerini süreye göre aralıkla. Döndürür: { items: [{ sym, x }], width } */
-function spaceMeasure(m) {
+function spaceMeasure(m, courtesy = new Map()) {
   const syms = m.syms.filter(s => !MARKS.has(s.type) && s.type !== 'nav').sort((a, b) => a.x - b.x);
   const items = [];
   let cursor = 0.6, prevNote = null;
   for (const s of syms) {
     if (s.type === 'note' && prevNote && Math.abs(s.x - prevNote.sym.x) < 0.8) { items.push({ sym: s, x: prevNote.x }); continue; }
     if (s.type === 'note' || s.type === 'rest') {
-      const pre = (s.heads && s.heads.some(h => h.acc) ? 1.3 : 0) + (s.graces ? s.graces.length * 1.35 + 0.3 : 0);
+      const pre = (courtesy.has(s.id) ? 2.1 : s.heads && s.heads.some(h => h.acc) ? 1.3 : 0) + (s.graces ? s.graces.length * 1.35 + 0.3 : 0);
       const lyric = s.lyric && s.lyric.text ? [...s.lyric.text].length * 0.75 + 0.9 : 0;
       const adv = Math.max(2.2 + 1.7 * Math.sqrt(beatsOf(s)), lyric);
       cursor += pre;
@@ -124,6 +125,7 @@ export function buildPrintDoc(doc) {
   let nextId = 1;
   const id = () => 'p' + (nextId++);
   const idMap = new Map();
+  const courtesy = courtesyAccs(doc);
   const headerTs = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < zonesFor(doc, 0).musicStart);
 
   // 1) bölümler: donanımı ya da anahtarı değişen satır yeni bölüm başlatır
@@ -139,7 +141,7 @@ export function buildPrintDoc(doc) {
     }
     for (const m of measuresOf(doc, si)) {
       measNo++;
-      const parts = splitSpaced(spaceMeasure(m), W - headerWidth(keyNow, null) - 1);
+      const parts = splitSpaced(spaceMeasure(m, courtesy), W - headerWidth(keyNow, null) - 1);
       parts.forEach((sp, k) => { sp.src = m; sp.no = measNo; sp.cont = k > 0; seg.measures.push(sp); });
     }
   });

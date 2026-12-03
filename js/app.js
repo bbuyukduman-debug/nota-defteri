@@ -17,10 +17,11 @@ import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from '
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { importMuseScore } from './importmscx.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
+import { checkMeasures, describeMeasure, courtesyAccs } from './measures.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '55';
+const BUILD = '56';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -254,6 +255,7 @@ function logFix(s, action, before, after, extra = {}) {
 
 // Nota alanı satır başı alanlarının (donanım genişledikçe) sağında kalsın: gerekirse satırın notalarını sağa kaydır.
 function normalizeLayout() {
+  const courtesy = courtesyAccs(doc);
   doc.staves.forEach((_, si) => {
     const z = zonesFor(doc, si);
     const syms = doc.symbols.filter(s => s.staff === si);
@@ -264,7 +266,7 @@ function normalizeLayout() {
     }
     const music = syms.filter(s => s.type !== 'keysig' && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart));
     if (!music.length) return;
-    const left = s => s.type === 'note' ? s.x - 0.62 - (s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0) : s.type === 'slur' ? Infinity : s.x - 0.6;
+    const left = s => s.type === 'note' ? s.x - 0.62 - (courtesy.has(s.id) ? 2.3 : s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0) : s.type === 'slur' ? Infinity : s.x - 0.6;
     const need = z.musicStart + 0.4 - Math.min(...music.map(left));
     if (need > 0.01) {
       for (const s of music) {
@@ -318,7 +320,7 @@ function render() {
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
   scaleG.setAttribute('transform', `scale(${s})`);
-  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk });
+  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, checkMeasures: !(rhythm || calib || wlib) });
   layouts = res.layouts;
   let extra = '';
   for (const pa of pendingAcc) {
@@ -1016,7 +1018,12 @@ function openEditor() {
   else if (s.type === 'slur') info = 'Legato bağı';
   else if (s.type === 'volta') info = `${s.n}. son`;
   else if (s.type === 'nav') info = s.kind === 'segno' ? 'Senyö' : s.kind === 'coda' ? 'Coda' : s.kind === 'dc' ? 'D.C. (başa dön)' : `${s.text || 'Son'} (dönüşten sonra burada biter)`;
-  else if (s.type === 'bar') info = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı', final: 'Bitiş çizgisi' }[s.kind] || 'Ölçü çizgisi';
+  else if (s.type === 'bar') {
+    info = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı', final: 'Bitiş çizgisi' }[s.kind] || 'Ölçü çizgisi';
+    // bu çizginin kapattığı ölçünün süresi
+    const m = checkMeasures(doc).find(m => m.closed && m.segs.some(sg => sg.staff === s.staff && sg.toBar === s.x));
+    if (m) info += ' · ' + describeMeasure(m);
+  }
   else info = 'Ölçü çizgisi';
   $('edInfo').textContent = info;
 }

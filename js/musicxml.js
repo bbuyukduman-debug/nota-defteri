@@ -3,6 +3,7 @@
 
 import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex } from './model.js';
 import { ACCS, accCents } from './accidentals.js';
+import { courtesyAccs } from './measures.js';
 
 const DIV = 96; // dörtlük başına bölüm (üçlemeler ve otuzikilikler tam sayı olsun)
 const TYPE = { w: 'whole', h: 'half', q: 'quarter', '8': 'eighth', '16': '16th', '32': '32nd' };
@@ -16,11 +17,12 @@ const round = n => Math.round(n * 10000) / 10000;
 
 function alterOf(acc, system) { return acc ? round(accCents(acc, system) / 100) : 0; }
 
-function accidentalXml(acc, system) {
+function accidentalXml(acc, system, courtesy = false) {
   if (!acc) return '';
-  if (system === 'west' && ['flat', 'sharp', 'natural'].includes(acc)) return `<accidental>${acc}</accidental>`;
-  if (acc === 'natural') return '<accidental>natural</accidental>';
-  return `<accidental smufl="${ACCS[acc].smufl}">other</accidental>`;
+  const c = courtesy ? ' cautionary="yes" parentheses="yes"' : '';
+  if (system === 'west' && ['flat', 'sharp', 'natural'].includes(acc)) return `<accidental${c}>${acc}</accidental>`;
+  if (acc === 'natural') return `<accidental${c}>natural</accidental>`;
+  return `<accidental${c} smufl="${ACCS[acc].smufl}">other</accidental>`;
 }
 
 /** Donanım → <key>. Batı düzenine uyan donanım "fifths" ile, diğerleri (AEU) arıza arıza yazılır. */
@@ -48,6 +50,7 @@ function clefXml(clef) {
 export function toMusicXML(doc) {
   const system = doc.system || 'aeu';
   const events = buildEvents(doc);
+  const courtesy = courtesyAccs(doc, events);
   const hasBars = events.some(e => e.kind === 'bar');
   let time = [4, 4];
   const firstTs = events.find(e => e.kind === 'timesig' && e.num && e.den);
@@ -245,7 +248,8 @@ export function toMusicXML(doc) {
         const notations = nota ? `<notations>${nota}</notations>` : '';
         const lyric = k === 0 ? lyricXml(first) : '';
         const head = sym.heads.find(h => diatonic(clef, h.p) === p.d);
-        const shown = head && head.acc ? accidentalXml(head.acc, system) : '';
+        const cour = head && !head.acc && !p.tieCont ? (courtesy.get(sym.id) || []).find(c => c.p === head.p) : null;
+        const shown = head && head.acc ? accidentalXml(head.acc, system) : cour ? accidentalXml(cour.acc, system, true) : '';
         const alter = alterOf(p.acc, system);
         const beams = k === 0 ? (beamState.get(first.id) || []).map(b => `<beam number="${b.num}">${b.val}</beam>`).join('') : '';
         xml += `      <note>${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letterOf(p.d)]}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octaveOf(p.d)}</octave></pitch>` +

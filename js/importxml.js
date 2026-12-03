@@ -320,7 +320,9 @@ export function importMusicXML(xmlText, lineWidth = 60) {
         const d = parseInt(txt(pitch, 'octave'), 10) * 7 + STEPS[txt(pitch, 'step')];
         p = d - CLEFS[clef].base;
         const alter = num(pitch, 'alter');
-        acc = accFromElement(kid(el, 'accidental'), alter, system);
+        const accEl = kid(el, 'accidental');
+        // hatırlatma (parantezli) arızası yazılı arıza sayılmaz: uygulama kendisi gösterir
+        acc = accEl && (accEl.attrs.cautionary === 'yes' || accEl.attrs.parentheses === 'yes') ? null : accFromElement(accEl, alter, system);
       }
       if (isGrace) { if (p !== null) pendingGraces.push({ p, acc }); continue; }
       let dur = TYPES[txt(el, 'type')];

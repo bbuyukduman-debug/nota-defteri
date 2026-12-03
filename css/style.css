@@ -100,6 +100,10 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 :is(#svg, .printsvg) .timesig { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.6px; fill: currentColor; }
 :is(#svg, .printsvg) .sym.selected, :is(#svg, .printsvg) .clef.selected { color: var(--select); }
 :is(#svg, .printsvg) .sym.playing { color: var(--play); }
+#svg .mcheck { pointer-events: none; }
+#svg .mcheck.over { fill: var(--bad); opacity: .16; }
+#svg .mcheck.under { fill: #e0b21e; opacity: .2; }
+.printsvg .mcheck { display: none; }
 :is(#svg, .printsvg) .ghostink { fill: none; stroke: var(--ghost); stroke-width: 0.1; stroke-linecap: round; stroke-linejoin: round; }
 :is(#svg, .printsvg) .inkline { fill: none; stroke: var(--pending); stroke-width: 0.13; stroke-linecap: round; stroke-linejoin: round; }
 :is(#svg, .printsvg) .inkline.bad { stroke: var(--bad); transition: opacity .6s; }
