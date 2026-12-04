@@ -418,7 +418,8 @@ function markFlatBowls(prims, aeu) {
 function promoteStemBlobs(prims) {
   // kısa saplı el yazısı da olur (≈ 1,5 aralık). Her sap ayrı ele alınır (kirişli notalar).
   const stemMin = (PROFILE && PROFILE.stemMin) || 1.4;
-  const stems = prims.filter(p => (p.kind === 'vline' && p.box.h >= stemMin || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w)) && !p.stem);
+  const stems = prims.filter(p => (p.kind === 'vline' && p.box.h >= stemMin || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w) ||
+    (p.kind === 'curve' && p.box.h >= Math.max(1.4, stemMin) && p.box.w <= 0.45 && p.box.w <= 0.22 * p.box.h)) && !p.stem);
   if (stems.length > 12) return; // (sekiz 32'lik gibi gruplar)
   for (const v of stems) {
     // zaten başı olan sap atlanır

@@ -279,6 +279,18 @@ for (let trial = 0; trial < 4; trial++) {
   check('alt do (bir ek çizgi)', sum(recognizeGroup([led(5, 5), scribble(5, 5), line(5.58, 5, 5.58, 1.7)], ctxEmpty)), 'q:-2');
 }
 
+// aşağı saplı dört 16'lık: biri küçük (nokta gibi) yazılmış başın sapı iki kez çekilmiş — yine dört nota
+for (let trial = 0; trial < 4; trial++) {
+  const y = yFromPos(5), xs = [10, 11.4, 12.8, 14.2];
+  const small = (cx, cy) => ellipse(cx, cy, 0.18, 0.16, 1.6);
+  const st = [scribble(xs[0], y), small(xs[1], y), scribble(xs[2], y), scribble(xs[3], y),
+    line(xs[0] - 0.58, y, xs[0] - 0.58, y + 3.2), poly([[xs[1] - 0.2, y + 0.2], [xs[1] - 0.17, y + 3.2], [xs[1] - 0.25, y + 1.6]]),
+    line(xs[2] - 0.58, y, xs[2] - 0.58, y + 3.2), line(xs[3] - 0.58, y, xs[3] - 0.58, y + 3.2),
+    line(xs[0] - 0.58, y + 3.2, xs[3] - 0.58, y + 3.2), line(xs[0] - 0.58, y + 2.5, xs[3] - 0.58, y + 2.5)];
+  const r = recognizeGroup(st, ctxEmpty), o = r.ops[0];
+  check('dört 16\'lık (küçük baş, iki kez çekilmiş sap)', o && o.op === 'addNotes' ? o.notes.map(n => n.dur).join(' ') : r.label, '16 16 16 16');
+}
+
 // önce başlar, sonra saplar: yalnız başlar (ve ek çizgileri) yazılmışken tanıma daha uzun bekler
 {
   const y5 = yFromPos(5);
