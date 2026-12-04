@@ -24,7 +24,7 @@ import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandS
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '65';
+const BUILD = '66';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -2117,7 +2117,9 @@ function updateFullBtn() {
   $('fullBtn').textContent = inFullscreen() ? '🗗' : '⛶';
   $('fullBtn').title = inFullscreen() ? 'Tam ekrandan çık' : 'Tam ekran';
 }
-if (!fsSupported) $('fullBtn').hidden = true;
+// ana ekrana eklenmiş uygulama zaten tam ekran açılır: düğmeye gerek yok
+const appFullscreen = !!(window.matchMedia && matchMedia('(display-mode: fullscreen)').matches);
+if (!fsSupported || appFullscreen) $('fullBtn').hidden = true;
 $('fullBtn').onclick = () => {
   if (inFullscreen()) { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); return; }
   const fail = why => { if (!inFullscreen()) toast('Tam ekran açılamadı' + (why ? ' (' + why + ')' : '') + '. Menüden "Ana ekrana ekle" ile kurulan uygulama da tam ekrana yakın açılır.', true); };
