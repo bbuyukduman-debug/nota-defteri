@@ -2,6 +2,7 @@
 // Okunanlar: ilk bölümün ilk portesi ve ilk sesi; perde ve AEU koma arızaları, donanım, ölçü, anahtar,
 // süre/nokta/akor, bağ, legato, üçleme, kiriş, çarpma, süsleme, tekrar, 1./2. son, güfte, tempo.
 
+import { parseCredits } from './kunye.js';
 import { newDoc, CLEFS } from './model.js';
 import { ACCS } from './accidentals.js';
 import { zonesFor, CLEF_END } from './render.js';
@@ -210,6 +211,26 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   const doc = newDoc();
   doc.staves = [];
   doc.title = txt(kid(score, 'work'), 'work-title') || txt(score, 'movement-title') || 'İçe aktarılan eser';
+  // künye: sayfa başı yazıları (credit) ve identification/creator
+  {
+    const k = {};
+    const words = c => kids(c, 'credit-words').map(w => w.text).join('\n');
+    for (const c of kids(score, 'credit')) {
+      const type = (txt(c, 'credit-type') || '').toLowerCase(), w = words(c);
+      if (type === 'title') { if (!kid(score, 'work')) doc.title = w.trim() || doc.title; }
+      else if (type === 'subtitle') k.subtitle = k.subtitle || w.trim().replace(/^\((.*)\)$/, '$1');
+      else if (type === 'composer') parseCredits(w, 'composer', k);
+      else if (type === 'lyricist' || type === 'poet') parseCredits(w, 'lyricist', k);
+      else if (type === 'usul') parseCredits(w, 'usul', k);
+      else parseCredits(w, null, k); // türü belirsiz yazı: yalnız önekiyle (Usûl:, Beste:, Güfte:)
+    }
+    for (const c of kids(kid(score, 'identification'), 'creator')) {
+      const t = (c.attrs.type || '').toLowerCase();
+      if (t === 'composer') k.composer = k.composer || c.text.trim();
+      if (t === 'lyricist' || t === 'poet') k.lyricist = k.lyricist || c.text.trim();
+    }
+    for (const f of ['subtitle', 'usul', 'composer', 'lyricist']) if (k[f]) doc[f] = k[f];
+  }
 
   // yazım sistemi: mikrotonal alter ya da AEU SMuFL arızası varsa AEU
   const aeu = /<(key-)?alter>\s*-?\d*\.\d*[1-9]|smufl="accidental(Koma|Bakiye|KucukMucenneb|BuyukMucenneb)|>(double-)?slash-|>quarter-(flat|sharp)</.test(xmlText);

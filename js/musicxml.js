@@ -1,6 +1,7 @@
 // MusicXML 3.1 dışa aktarma (MuseScore 4 AEU koma arızalarını SMuFL adlarıyla doğru okur).
 // Duyulan yükseklik <alter> ile (yarım ton cinsinden ondalık), görünen işaret <accidental smufl="…"> ile taşınır.
 
+import { kunyeOf, creditsXml } from './kunye.js';
 import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex } from './model.js';
 import { ACCS, accCents } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
@@ -183,11 +184,13 @@ export function toMusicXML(doc) {
 
   let currentClef = (doc.staves[0] || {}).clef || 'treble';
   let lastKey = null, lastTime = firstTs ? `${firstTs.num}/${firstTs.den}` : null;
+  const cx = creditsXml(doc);
   let xml = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="3.1">
-  <work><work-title>${esc(doc.title)}</work-title></work>
-  <identification><encoding><software>Nota Defteri</software></encoding></identification>
+  <work><work-title>${esc(kunyeOf(doc).title)}</work-title></work>
+  <identification>${cx.creators}<encoding><software>Nota Defteri</software></encoding></identification>
+  ${cx.credits}
   <part-list><score-part id="P1"><part-name>Melodi</part-name></score-part></part-list>
   <part id="P1">
 `;

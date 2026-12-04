@@ -17,6 +17,7 @@ import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from '
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
+import { kunyeOf, hasKunye, setKunye, kunyeHtml } from './kunye.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
@@ -44,7 +45,7 @@ const store = {
 };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -375,8 +376,32 @@ function render() {
   updateHeads();
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
+  updateKunyeBar();
   if ($('systemBtn')) updateSystemBtn();
 }
+
+// ---------- künye ----------
+let kunyeShown = null;
+function updateKunyeBar() {
+  const on = settings.showKunye !== false && hasKunye(doc);
+  const html = on ? kunyeHtml(doc, 'kunye') : '';
+  if (html !== kunyeShown) { kunyeShown = html; $('kunyeBar').innerHTML = html; }
+  if (document.body.classList.contains('kunye-on') !== on) { document.body.classList.toggle('kunye-on', on); requestAnimationFrame(() => render()); }
+}
+function openKunye() {
+  const k = kunyeOf(doc);
+  for (const f of ['title', 'subtitle', 'usul', 'composer', 'lyricist']) $('k_' + f).value = f === 'title' && k.title === 'Adsız' ? '' : k[f];
+  $('menu').close();
+  $('kunyeDlg').showModal();
+}
+$('kunyeBtn').onclick = openKunye;
+$('kunyeBar').onclick = openKunye;
+$('kunyeApply').onclick = () => {
+  const f = {};
+  for (const k of ['title', 'subtitle', 'usul', 'composer', 'lyricist']) f[k] = $('k_' + k).value;
+  pushUndo(); setKunye(doc, f); changed();
+  $('kunyeDlg').close();
+};
 
 /** Döngü bölümünü portenin üstünde renkli bantla göster */
 function loopBandSvg() {
@@ -1528,6 +1553,7 @@ function syncMenu() {
   $('delay').value = settings.delay;
   $('delayVal').textContent = settings.delay + ' ms';
   $('showInk').checked = settings.showInk;
+  $('showKunye').checked = settings.showKunye !== false;
   $('autoBars').checked = settings.autoBars;
   $('sound').checked = settings.sound;
   $('finger').checked = settings.finger;
@@ -1541,6 +1567,7 @@ $('system').onchange = () => {
 $('tempo').onchange = () => { pushUndo(); doc.tempo = Math.max(20, Math.min(300, +$('tempo').value || 90)); changed(); };
 $('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(); };
 $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').textContent = settings.delay + ' ms'; saveSettings(); };
+$('showKunye').onchange = () => { settings.showKunye = $('showKunye').checked; saveSettings(); render(); };
 $('showInk').onchange = () => { settings.showInk = $('showInk').checked; saveSettings(); render(); };
 $('autoBars').onchange = () => { settings.autoBars = $('autoBars').checked; saveSettings(); pushUndo(); changed(); };
 $('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };

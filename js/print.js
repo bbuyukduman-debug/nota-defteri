@@ -4,6 +4,7 @@
 //   tarayıcının kendi üst/alt bilgisi basılmaz (@page kenarı 0). Satırlar sayfaya dikeyde dengeli yayılır.
 // Tarayıcının yazdırma penceresinden "PDF olarak kaydet" seçilir.
 
+import { kunyeHtml, kunyeHeightMm } from './kunye.js';
 import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END } from './render.js';
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
@@ -240,7 +241,6 @@ function lineExtent(lay, hasLyric) {
 export function printDoc(doc, container) {
   const pdoc = buildPrintDoc(doc);
   const res = renderSheet(pdoc, W, { showInk: false });
-  const [title, subtitle] = String(doc.title || 'Adsız').split(/\s+[—–]\s+/);
 
   // satırlar: görünüm + yükseklik
   const lines = pdoc.staves.map((_, i) => {
@@ -254,7 +254,7 @@ export function printDoc(doc, container) {
 
   // sayfalara böl
   const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
-  const titleBlock = 14 + (subtitle ? 7 : 0) + 4;
+  const titleBlock = kunyeHeightMm(doc);
   const minGap = 3; // satırlar arası en az boşluk (mm)
   const pages = [];
   let page = { lines: [], used: titleBlock, first: true };
@@ -275,7 +275,7 @@ export function printDoc(doc, container) {
     let gap = minGap;
     if (pg.lines.length > 1 && !(isLast && content / avail < 0.6)) gap = Math.max(minGap, Math.min(14, (avail - content) / (pg.lines.length - 1)));
     html += `<section class="page">`;
-    if (pg.first) html += `<header class="printhead"><h1>${esc(title)}</h1>${subtitle ? `<h2>${esc(subtitle)}</h2>` : ''}</header>`;
+    if (pg.first) html += kunyeHtml(doc, 'printhead kunye');
     pg.lines.forEach((l, k) => {
       html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="0 ${l.y0.toFixed(3)} ${W} ${l.h.toFixed(3)}" width="${PAGE_W_MM}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
     });
@@ -286,4 +286,3 @@ export function printDoc(doc, container) {
   return pdoc;
 }
 
-const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));

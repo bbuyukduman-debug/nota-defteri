@@ -53,7 +53,7 @@ check('AEU algılandı', conv.aeu, true);
 check('uyarı: Bendir atlandı', conv.warnings.some(w => w.includes('Bendir')), true);
 const { doc, warnings } = await importMuseScore('ornek.mscx', mscx, 60);
 const notes = doc.symbols.filter(s => s.type === 'note').sort((a, b) => a.staff - b.staff || a.x - b.x);
-check('başlık / tempo / sistem', [doc.title, doc.tempo, doc.system], ['RAST ŞARKI — Deneme', 90, 'aeu']);
+check('başlık / alt başlık / tempo / sistem', [doc.title, doc.subtitle, doc.tempo, doc.system], ['RAST ŞARKI', 'Deneme', 90, 'aeu']);
 check('donanım (si koma bemolü, fa diyez)', doc.symbols.find(s => s.type === 'keysig').accs.map(a => a.acc).sort(), ['b1', 'sharp']);
 check('ölçü', doc.symbols.filter(s => s.type === 'timesig').map(s => s.num + '/' + s.den), ['3/4']);
 check('notalar', notes.map(n => n.dur + '.'.repeat(n.dots) + ':' + n.heads.map(h => h.p + (h.acc ? '/' + h.acc : '')).join('+')),
