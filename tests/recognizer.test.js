@@ -1,5 +1,5 @@
 // Tanıyıcı testi: gürültülü sentetik "el yazısı" çizgileriyle.
-import { recognizeGroup, createPDollar, yFromPos } from '../js/recognizer.js';
+import { recognizeGroup, createPDollar, yFromPos, awaitingStems } from '../js/recognizer.js';
 
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -277,6 +277,15 @@ for (let trial = 0; trial < 4; trial++) {
   check('iki kez çekilmiş sap', sum(recognizeGroup([scribble(5, 2.0), retraced], ctxEmpty)), 'q:4');
   // portenin altı: do (p = -2) bir ek çizgiyle
   check('alt do (bir ek çizgi)', sum(recognizeGroup([led(5, 5), scribble(5, 5), line(5.58, 5, 5.58, 1.7)], ctxEmpty)), 'q:-2');
+}
+
+// önce başlar, sonra saplar: yalnız başlar (ve ek çizgileri) yazılmışken tanıma daha uzun bekler
+{
+  const y5 = yFromPos(5);
+  check('yalnız başlar: sap bekleniyor', awaitingStems([scribble(5, y5), scribble(6.5, y5 + 0.5), scribble(8, y5 + 0.5)]), true);
+  check('ek çizgili başlar: sap bekleniyor', awaitingStems([line(4.3, -1, 5.7, -1), scribble(5, -1), scribble(6.8, -0.5)]), true);
+  check('saplı nota: beklemez', awaitingStems([scribble(5, y5), line(5.6, y5, 5.6, y5 - 3.4), scribble(7, y5)]), false);
+  check('tek baş (birlik): beklemez', awaitingStems([ellipse(5, y5)]), false);
 }
 
 console.log(`\n${pass} geçti, ${fail} kaldı`);

@@ -3,7 +3,7 @@
 import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf } from './model.js';
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
-import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips } from './recognizer.js';
+import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
 import { CATEGORIES, LIB_ITEMS, libRef, libMatches, libTemplates } from './writelib.js';
 import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, removeLast as dbRemoveLast } from './sampledb.js';
@@ -734,7 +734,8 @@ function addStrokeToGroup(st) {
     minY: Math.min(group.box.minY, box.minY), maxY: Math.max(group.box.maxY, box.maxY),
   };
   clearTimeout(groupTimer);
-  groupTimer = setTimeout(finalizeGroup, settings.delay);
+  // yalnız başlar yazılmışsa (saplar sonra gelecek) daha uzun bekle
+  groupTimer = setTimeout(finalizeGroup, awaitingStems(group.strokes.map(s => s.pts)) ? Math.max(1400, 2 * settings.delay) : settings.delay);
 }
 
 function finalizeGroup() {

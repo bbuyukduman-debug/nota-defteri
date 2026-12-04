@@ -257,6 +257,23 @@ function accRefY(cls, box) {
  * ctx: { notes: [{id, x, heads:[{x,y,acc}], hasStem, stemDir, tip:{x,y}|null, dur, beam}], symbols: [{id, box}], pd }
  * Döndürür: { ops: [...], label }
  */
+/**
+ * Grup yalnız sapsız başlardan (ve ek çizgilerden) mı oluşuyor? Kirişli notaları önce baş baş, sonra sap sap yazan
+ * kişi araya duraklama koyar; bu durumda tanıma biraz daha beklemeli (yoksa saplar gelmeden dörtlük/birlik sanılır).
+ * strokes: aralık biriminde noktalar.
+ */
+export function awaitingStems(strokes) {
+  const fs = strokes.map(s => strokeFeatures(s));
+  if (fs.some(f => f.h > 1.4)) return false; // sap ya da uzun çizgi var
+  const heads = fs.filter(f => f.maxDim >= 0.35 && f.maxDim <= 1.3 && f.h >= 0.3 && f.w / Math.max(0.05, f.h) <= 2.5);
+  const others = fs.filter(f => !heads.includes(f));
+  // diğerleri yalnız ek çizgi olabilir (kısa yatay)
+  if (others.some(f => !(f.h <= 0.4 && f.w <= 2.6))) return false;
+  if (heads.length < 2) return false;
+  const xs = heads.map(f => f.cx);
+  return Math.max(...xs) - Math.min(...xs) >= 1.0;
+}
+
 export function recognizeGroup(strokes, ctx) {
   const pd = ctx.pd;
   const all = strokes.flat();
