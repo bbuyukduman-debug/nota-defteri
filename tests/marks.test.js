@@ -60,6 +60,12 @@ for (let trial = 0; trial < 8; trial++) {
   check('1. son', sum(recognizeGroup(T(small(DIG[1]()), 16.6, -3.2), ctx)), 'volta:1');
   check('2. son', sum(recognizeGroup(T(small(DIG[2]()), 16.6, -3.2), ctx)), 'volta:2');
   check('2. son + parantez', sum(recognizeGroup([...T(small(DIG[2]()), 16.6, -2.6), poly([[16.3, -1.2], [16.3, -2.9], [21, -2.9]])], ctx)), 'volta:2');
+  // önce parantez, sonra altına porte üst çizgisine değen rakam ve nokta ("2.")
+  for (const k of [1, 2]) {
+    const dig = T(small(DIG[k]()), 16.6, -1.5); // rakamın alt ucu üst çizgiye değer
+    const g = [poly([[16.3, -1.0], [16.3, -2.4], [22, -2.4]]), ...dig, poly([[17.5, -0.05], [17.53, -0.03]])];
+    check(`parantez + üst çizgiye değen ${k}.`, sum(recognizeGroup(g, ctx)), 'volta:' + k);
+  }
 }
 
 // ---- akor: sonradan eklenen baş mevcut notaya eklenir ----

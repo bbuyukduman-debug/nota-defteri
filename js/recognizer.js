@@ -281,6 +281,12 @@ export function recognizeGroup(strokes, ctx) {
   const up = recognizeAccUpgrade(strokes, gbox, ctx);
   if (up) return up;
 
+  // 3a) 1./2. son: parantez çizgisi portenin üstünde; altına yazılan rakam ve noktası üst çizgiye değebilir
+  {
+    const v = recognizeVolta(strokes, gbox, ctx);
+    if (v) return v;
+  }
+
   // 3) portenin üstünde/altında: üçleme rakamı "3", 1./2. son ("1", "2" ve parantez çizgisi)
   if (gbox.maxY < -0.3 || gbox.minY > 4.3) {
     // ters mordanın dikey çizgisi coda'nın ya da "1. son"un çizgisi sanılmasın
@@ -731,7 +737,8 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
   // uzun yatay (ya da kancalı) çizgiler parantez, kalanlar rakam
   const isBracket = s => { const b = bbox(s); return b.w >= 1.4 && b.h <= Math.max(1.6, b.w * 0.5); };
   const bracket = strokes.filter(isBracket);
-  const digitStrokes = strokes.filter(s => !isBracket(s));
+  // rakamın ardındaki nokta ("1.") rakam değildir
+  const digitStrokes = strokes.filter(s => !isBracket(s)).filter((s, _, all) => { const b = bbox(s); return all.length === 1 || Math.max(b.w, b.h) >= 0.3; });
   const bb = bracket.length ? bbox(bracket.flat()) : null;
   const orn = recognizeOrnament(strokes, gbox, ctx);
   if (orn) return orn;
@@ -762,6 +769,28 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
     if (v) return { ops: [{ op: 'modify', id: v.id, changes: { endX: bb.maxX } }], label: `${v.n}. son` };
   }
   return null;
+}
+
+// ---------- 1./2. son ----------
+// Parantez (uzun yatay çizgi, solunda aşağı kanca) + altında "1"/"2" ve çoğu zaman nokta. Rakam ve nokta porte üst
+// çizgisine değebilir. Kancası ayrı çizilmiş olabilir; noktalar sayılmaz.
+function recognizeVolta(strokes, gbox, ctx) {
+  if (gbox.minY > -0.8 || gbox.maxY > 0.5 || strokes.length < 2 || strokes.length > 8) return null;
+  const items = strokes.map(s => ({ s, b: bbox(s) }));
+  const br = items.filter(it => it.b.w >= 2.5 && it.b.h <= Math.max(1.6, 0.5 * it.b.w) && it.b.minY < -0.8).sort((a, b) => b.b.w - a.b.w)[0];
+  if (!br) return null;
+  const B = br.b;
+  const rest = items.filter(it => it !== br);
+  const isDot = it => Math.max(it.b.w, it.b.h) < 0.3;
+  const isHook = it => it.b.w < 0.4 && it.b.h < 1.8 && Math.abs(it.b.cx - B.minX) < 0.5 && it.b.minY < B.minY + 0.5;
+  const digits = rest.filter(it => !isDot(it) && !isHook(it));
+  if (!digits.length) return null;
+  const db = unionBox(digits.map(d => d.b));
+  // rakam parantezin altında, sol yarısında
+  if (db.minY < B.minY - 0.3 || db.cx > B.minX + 0.5 * B.w || db.h < 0.5 || db.h > 2.4) return null;
+  const n = recognizeDigitParts(digits.map(d => d.s), ctx);
+  if (n !== 1 && n !== 2) return null;
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'volta', x: B.minX, endX: B.maxX, n } }], label: `${n}. son` };
 }
 
 // ---------- süsleme işaretleri (tril, mordan, ters mordan, grupetto) ----------
