@@ -70,6 +70,20 @@ check(`süsleme doğruluğu ≥ %95 (${accPct.toFixed(1)}%)`, accPct >= 95, true
   check('tek hamle zikzak mordan', sum(recognizeGroup(m, { ...ctx, pd: bad })), 'orn:mordent');
 }
 
+// aynı perdedeki iki notanın üstündeki kavis bağdır, mordan değil ("mordan" diye öğrenilmiş benzer şablon olsa da)
+{
+  const y = yFromPos(5);
+  const ctx = { notes: [note('a', 10, 5, 'down'), note('b', 13, 5, 'down')], symbols: [], pd, system: 'aeu', headerEnd: -10 };
+  const arc = [poly([[10.4, y - 0.9], [11.0, y - 1.5], [11.8, y - 1.75], [12.6, y - 1.45], [13.1, y - 0.85]])];
+  const bad = createPDollar([{ name: 'mordent', strokes: arc, lib: 1 }]);
+  const tieOf = r => r.ops.length === 1 && r.ops[0].op === 'modify' && r.ops[0].changes.tie ? 'bağ:' + r.ops[0].id : sum(r);
+  check('kavis bağ', tieOf(recognizeGroup(arc, { ...ctx, pd: bad })), 'bağ:a');
+  check('kavis bağ (kalem kayması noktasıyla)', tieOf(recognizeGroup([poly([[10.5, y - 1.2], [10.52, y - 1.21]]), ...arc], { ...ctx, pd: bad })), 'bağ:a');
+  // mordan tek notanın üstünde yine mordan
+  const mz = [poly([[9.3, y - 1.6], [9.6, y - 2.1], [9.9, y - 1.6], [10.2, y - 2.1], [10.5, y - 1.6], [10.8, y - 2.0]])];
+  check('notanın üstündeki zikzak mordan', sum(recognizeGroup(mz, ctx)), 'orn:mordent');
+}
+
 // çarpma: küçük baş + kısa sap + bayrak/eğik çizgi, asıl notanın solunda
 for (let t = 0; t < 6; t++) {
   const main = note('m', 14, 3, 'up');

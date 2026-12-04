@@ -1548,6 +1548,16 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     }
   }
 
+  // bağ / legato yayı süslemeden önce: tek kavis (y yönünde en çok bir dönüş; mordan zikzağı ve grupetto daha çok döner)
+  // iki notayı birleştiriyorsa süsleme sanılmasın. Kalem kaymasından kalan minik noktalar sayılmaz.
+  {
+    const main = strokes.filter(s => { const b = bbox(s); return Math.max(b.w, b.h) > 0.25; });
+    if (main.length === 1 && reversals(resample(main[0], 0.05), 'y', 0.12) <= 1) {
+      const arc = recognizeArc(main[0], bbox(main[0]), ctx);
+      if (arc) return arc;
+    }
+  }
+
   // süsleme işareti (notanın üstünde)
   {
     const orn = recognizeOrnament(strokes, gbox, ctx);
