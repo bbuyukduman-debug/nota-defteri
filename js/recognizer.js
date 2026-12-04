@@ -706,8 +706,14 @@ function recognizeNav(strokes, gbox, ctx) {
   }
   // portenin altında yazı: D.C., Fin, Son (alçak nota değil: geniş, kısa)
   if (gbox.w < 1.0 || gbox.h < 0.4 || gbox.h > 2.6 || gbox.w > 6 || gbox.w < 0.8 * gbox.h) return null;
-  const res = ctx.pd.recognize(strokes, [...NAV_BELOW, 'n3']);
-  if (!res || !NAV_BELOW.includes(res.name) || res.score > PD_THRESHOLD * 0.95) return null;
+  // Yapı: D.C.'nin iki noktası yazının alt kısmında; Fin'in i noktası üstte ve Fin çok hamlelidir (F, ı, nokta, n),
+  // Son ise 3-4 hamle. Nokta bulutu eşleşmesi hamle sayısını ve noktaların yerini ayırt edemez.
+  const dotYs = strokes.map(st => bbox(st)).filter(b => b.w < 0.35 && b.h < 0.35).map(b => (b.cy - gbox.minY) / gbox.h);
+  const low = dotYs.filter(y => y >= 0.65).length, high = dotYs.filter(y => y < 0.35).length;
+  const isDC = low >= 2 && low > high;
+  const classes = isDC ? ['navDC'] : strokes.length < 5 ? NAV_BELOW : high ? ['navFin'] : ['navFin', 'navDC'];
+  const res = ctx.pd.recognize(strokes, [...classes, 'n3']);
+  if (!res || !NAV_BELOW.includes(res.name) || res.score > PD_THRESHOLD * (isDC ? 1.15 : 0.95)) return null;
   // ölçü sonuna: yazının sağ ucuna en yakın ölçü çizgisi
   const bar = (ctx.bars || []).slice().sort((a, b) => Math.abs(a - gbox.maxX) - Math.abs(b - gbox.maxX))[0];
   const x = bar != null && Math.abs(bar - gbox.maxX) < 3 ? bar - 0.3 : gbox.maxX;

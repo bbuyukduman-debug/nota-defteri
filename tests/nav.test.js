@@ -40,6 +40,19 @@ for (const [name, kind, text] of [['navDC', 'dc'], ['navFin', 'fine', 'Fin'], ['
   check(`tanıma: ${name} ölçü sonunda`, xs, true);
 }
 
+// yanıltıcı kişisel şablon: Fin ve D.C. çizimleri "Son" diye öğrenilmiş olsa da yapı (hamle sayısı, noktaların yeri) kazanır
+{
+  const fin = place(tpl('navFin')[0], 1.0, 13.4, 5.6), dc = place(tpl('navDC')[0], 1.0, 13.4, 5.6);
+  const pdBad = createPDollar([{ name: 'navSon', strokes: fin, lib: 1 }, { name: 'navSon', strokes: dc, lib: 1 }]);
+  const c2 = { ...ctx, pd: pdBad };
+  const f = navOf(recognizeGroup(fin, c2));
+  check('çok hamleli, üstü noktalı yazı Son değil Fin', f && f.text, 'Fin');
+  const d = navOf(recognizeGroup(dc, c2));
+  check('altında iki nokta olan yazı D.C.', d && d.kind, 'dc');
+  const s = navOf(recognizeGroup(place(tpl('navSon')[0], 1.0, 13.4, 5.6), c2));
+  check('Son yine Son', s && s.text, 'Son');
+}
+
 // ---- çalma sırası ----
 // ölçüler: her ölçü bir dörtlük nota (perde = ölçü numarası), ölçü çizgileriyle
 function song(nMeasures, marks = [], bars = {}) {

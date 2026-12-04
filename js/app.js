@@ -731,8 +731,10 @@ function finalizeGroup() {
   // arızanın sapı çizildikten sonra duraklanınca sap tek başına ölçü çizgisi sanılır; hemen ardından o çizgiyi
   // kesen çizgiler gelirse ikisini birlikte arıza olarak yeniden dene
   if (lastBar && lastBar.staff === g.staff && Date.now() - lastBar.t < 3000 && doc.symbols.some(x => x.id === lastBar.id)) {
-    const xs = strokes.flat().map(q => q.x);
-    if (Math.min(...xs) < lastBar.x - 0.1 && Math.max(...xs) > lastBar.x + 0.1) {
+    const xs = strokes.flat().map(q => q.x), ys = strokes.flat().map(q => q.y), bys = lastBar.strokes.flat().map(q => q.y);
+    // yalnız sapla aynı yükseklikteki çizgiler (portenin altındaki D.C./Fin yazısı çizginin altından geçebilir)
+    const overlapY = Math.min(...ys) < Math.max(...bys) - 0.3 && Math.max(...ys) > Math.min(...bys) + 0.3;
+    if (overlapY && Math.min(...xs) < lastBar.x - 0.1 && Math.max(...xs) > lastBar.x + 0.1) {
       const both = lastBar.strokes.concat(strokes);
       const saved = doc.symbols;
       doc.symbols = doc.symbols.filter(x => x.id !== lastBar.id);

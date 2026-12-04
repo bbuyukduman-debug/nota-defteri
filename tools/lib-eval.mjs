@@ -21,7 +21,8 @@ const pd0 = createPDollar(MYTPL ? data.templates : []);
 const TPL = process.argv.includes('--tpl');
 const learned = TPL ? raw.filter(s => s.kind === 'lib').sort((a, b) => a.t - b.t).flatMap(s => {
   const it = LIB_ITEMS.find(i => i.id === s.label);
-  return it ? libTemplates(it, s.strokes, s.result || [], undefined).map(t => ({ ...t, t: s.t })) : [];
+  const res = (s.result || []).map(x => x.type === 'note' && !x.heads ? { ...x, heads: (x.p || []).map(q => ({ p: parseInt(q) })) } : x);
+  return it ? libTemplates(it, s.strokes, res, undefined).map(t => ({ ...t, t: s.t })) : [];
 }) : [];
 const pdCache = new Map();
 function pdAt(t) {
@@ -70,8 +71,9 @@ function replay(s) {
     }
     // uygulamadaki gibi: az önceki ölçü çizgisini kesen çizgiler gelirse birlikte arıza olarak dene
     if (lastBar) {
-      const xs = g.strokes.flat().map(q => q.x);
-      if (Math.min(...xs) < lastBar.x - 0.1 && Math.max(...xs) > lastBar.x + 0.1) {
+      const xs = g.strokes.flat().map(q => q.x), ys = g.strokes.flat().map(q => q.y), bys = lastBar.strokes.flat().map(q => q.y);
+      const overlapY = Math.min(...ys) < Math.max(...bys) - 0.3 && Math.max(...ys) > Math.min(...bys) + 0.3;
+      if (overlapY && Math.min(...xs) < lastBar.x - 0.1 && Math.max(...xs) > lastBar.x + 0.1) {
         const both = lastBar.strokes.concat(g.strokes);
         const r2 = recognizeGroup(both, { notes: [], symbols: [], pd, system: s.system || 'aeu', headerEnd: -10 });
         if (r2.ops.some(o => ['pendingAcc', 'setAcc', 'keysig'].includes(o.op))) { syms.splice(syms.indexOf(lastBar.sym), 1); g.strokes = both; lastBar = null; }
