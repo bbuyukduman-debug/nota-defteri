@@ -283,6 +283,8 @@ export function recognizeGroup(strokes, ctx) {
 
   // 3) portenin üstünde/altında: üçleme rakamı "3", 1./2. son ("1", "2" ve parantez çizgisi)
   if (gbox.maxY < -0.3 || gbox.minY > 4.3) {
+    // ters mordanın dikey çizgisi coda'nın ya da "1. son"un çizgisi sanılmasın
+    if (lowerMordentLine(strokes)) { const orn = recognizeOrnament(strokes, gbox, ctx); if (orn) return orn; }
     const nav = recognizeNav(strokes, gbox, ctx);
     if (nav) return nav;
     const ab = recognizeAboveBelow(strokes, gbox, ctx);
@@ -764,8 +766,18 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
 
 // ---------- süsleme işaretleri (tril, mordan, ters mordan, grupetto) ----------
 // Bir notanın üstüne (sap yukarıysa sap ucunun üstüne) yazılır.
+/** Ters mordan yapısı: bir zikzak (en geniş hamle, y yönünde en az 3 dönüş) ve onu ortasından boydan boya kesen dikey çizgi */
+function lowerMordentLine(strokes) {
+  if (strokes.length < 2 || strokes.length > 5) return false;
+  const bs = strokes.map(st => bbox(st));
+  const zi = bs.reduce((a, b, i) => b.w > bs[a].w ? i : a, 0), z = bs[zi];
+  if (z.w < 1.0 || z.h < 0.3 || reversals(resample(strokes[zi], 0.05), 'y', 0.12) < 3) return false;
+  return bs.some((b, i) => i !== zi && b.h >= 0.7 && b.w <= 0.45 * b.h && b.h >= 1.3 * z.h &&
+    b.cx > z.minX + 0.05 * z.w && b.cx < z.maxX - 0.05 * z.w && b.minY < z.minY + 0.15 && b.maxY > z.maxY - 0.15);
+}
 function recognizeOrnament(strokes, gbox, ctx) {
-  if (gbox.w > 3.4 || gbox.h > 2.2 || gbox.w < 0.6) return null;
+  const lower = lowerMordentLine(strokes);
+  if (gbox.w > 3.4 || gbox.h > (lower ? 3.2 : 2.2) || gbox.w < 0.6) return null;
   let best = null, bd = Infinity;
   for (const n of ctx.notes || []) {
     const top = Math.min(...n.heads.map(h => h.y), n.stemDir === 'up' && n.tip ? n.tip.y : Infinity);
@@ -773,7 +785,10 @@ function recognizeOrnament(strokes, gbox, ctx) {
     if (dx < 1.6 && gbox.maxY < top - 0.15 && gbox.minY > top - 6.5 && dx < bd) { bd = dx; best = n; }
   }
   if (!best) return null;
-  const res = ctx.pd.recognize(strokes, [...ORN_CLASSES, ...DIGIT_CLASSES.slice(0, 3), 'qrest', 'erest', ...accClasses(ctx)]);
+  if (lower) return { ops: [{ op: 'modify', id: best.id, changes: { orn: 'mordentLower' } }], label: ORN_LABELS.mordentLower };
+  // tek hamlelik zikzak (çizgisiz) ters mordan olamaz (kişisel ters mordan şablonu mordanı ezmesin)
+  const orns = strokes.length === 1 && reversals(resample(strokes[0], 0.05), 'y', 0.12) >= 3 ? ORN_CLASSES.filter(c => c !== 'mordentLower') : ORN_CLASSES;
+  const res = ctx.pd.recognize(strokes, [...orns, ...DIGIT_CLASSES.slice(0, 3), 'qrest', 'erest', ...accClasses(ctx)]);
   if (!res || !ORN_CLASSES.includes(res.name) || res.score > PD_THRESHOLD * 0.95) return null;
   return { ops: [{ op: 'modify', id: best.id, changes: { orn: res.name } }], label: ORN_LABELS[res.name] };
 }

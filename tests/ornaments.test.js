@@ -55,6 +55,21 @@ for (const SC of [0.8, 1.0, 1.3]) {
 const accPct = 100 * ok / total;
 check(`süsleme doğruluğu ≥ %95 (${accPct.toFixed(1)}%)`, accPct >= 95, true);
 
+// ters mordanın uzun dikey çizgisi: coda, "1. son" ya da mordan sanılmaz (kişisel şablonlar yanıltıcı olsa da)
+{
+  const zig = () => poly([[0, 0.9], [0.4, 0.2], [0.75, 0.9], [1.1, 0.2], [1.45, 0.9], [1.8, 0.3]]);
+  const lineAt = fx => poly([[fx, -0.6], [fx + 0.05, 1.6]]);
+  const ctx = { notes: [note('d', 10, 6, 'down')], symbols: [], pd, system: 'aeu', headerEnd: -10, voltas: [], bars: [], barsInfo: [] };
+  for (const fx of [0.9, 0.25]) {
+    const st = T([zig(), lineAt(fx)], 9.1, yFromPos(6) - 3.4);
+    check(`uzun çizgili ters mordan (çizgi ${fx})`, sum(recognizeGroup(st, ctx)), 'orn:mordentLower');
+  }
+  // tek hamlelik zikzak: "ters mordan" diye öğrenilmiş şablon mordanı ezmez
+  const m = T([zig()], 9.1, yFromPos(6) - 1.6);
+  const bad = createPDollar([{ name: 'mordentLower', strokes: m, lib: 1 }]);
+  check('tek hamle zikzak mordan', sum(recognizeGroup(m, { ...ctx, pd: bad })), 'orn:mordent');
+}
+
 // çarpma: küçük baş + kısa sap + bayrak/eğik çizgi, asıl notanın solunda
 for (let t = 0; t < 6; t++) {
   const main = note('m', 14, 3, 'up');
