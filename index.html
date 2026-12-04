@@ -2,7 +2,7 @@
 <html lang="tr">
 <head>
   <meta charset="utf-8">
-  <meta name="nd-build" content="60">
+  <meta name="nd-build" content="61">
   <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
   <meta name="theme-color" content="#2b3a55">
   <meta name="color-scheme" content="light dark">
@@ -51,6 +51,8 @@
     </svg>
     <div class="addrow"><button id="addStaff">+ Porte ekle</button></div>
   </main>
+  <div id="scrollNav"><button id="toStart" title="Eserin başına git">⇤ Başa</button><button id="toEnd" title="Eserin sonuna git">Sona ⇥</button></div>
+  <div id="portraitHint">Tek portede yazmak için tableti <b>yatay</b> çevirin. <button id="portraitOk" type="button">Tamam</button></div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
@@ -141,6 +143,7 @@
       <p class="hint">Donanımı ve ölçüyü porteye elle yazın: satır başındaki kesik çizgili <b>donanım</b> ve <b>ölçü</b> alanlarına. Eser ortasındaki ölçü değişikliği ölçü çizgisinden hemen sonra yazılır. Anahtarı değiştirmek için <b>Seç</b> modunda anahtara dokunun.</p>
       <div class="buttons">
         <button type="button" id="newDoc">Yeni eser</button>
+        <button type="button" id="toScroll">Tek porteye çevir</button>
         <button type="button" id="openDoc">Dosyadan ekle (.json, MusicXML, MuseScore)</button>
         <button type="button" id="saveDoc">Dışa aktar (.json)</button>
         <button type="button" id="exportXml">MusicXML</button>
@@ -224,6 +227,7 @@
         <li><b>Ölçü denetimi:</b> vuruşu fazla olan ölçünün arkası kırmızı, eksik olanınki sarı görünür (yazdırmada görünmez). Süre, ölçü işaretine göre sayılır: noktalar ve üçlemeler hesaba katılır, çarpmalar sayılmaz. Eksik ilk ölçü (anacrusis) ve henüz yazmakta olduğunuz son ölçü işaretlenmez. Seç modunda ölçü çizgisine dokunursanız ölçünün kaç vuruş olduğu yazar. Sap yönü notanın yüksekliğine göre kendiliğinden belirlenir. Önceki ölçüde arıza almış bir perde bu ölçüde arızasız yazılırsa, hatırlatma arızası parantez içinde gösterilir.</li>
         <li><b>Otomatik ölçü çizgisi:</b> ölçü işaretini (ör. 4/4, 9/8) yazdıktan sonra ölçü dolunca çizgi kendiliğinden konur; sıradaki notayı çizginin sağına yazın. Son ölçünün arkasında soluk kesikli bir kutu sonraki ölçünün yerini gösterir. Bir ölçünün içine nota ekler ya da silerseniz otomatik çizgiler yeniden yerleşir. Elle çizdiğiniz çizgi sabittir: otomatik çizginin üstüne çift, tekrar ya da bitiş çizgisi çizerseniz onun yerini alır; ölçünün ortasına çizerseniz eksik ölçü (anacrusis gibi) olur. Seç modunda türü değiştirilen çizgi de sabitlenir. Menüden kapatılabilir.</li>
         <li><b>Satır ortasında anahtar ve donanım değişikliği:</b> Seç modunda bir ölçü çizgisine dokunun. <i>Anahtar değiştir</i> çizginin ardına Fa (ya da Sol) anahtarı koyar; sonraki notalar seslerini koruyarak yeni anahtara göre yazılır (anahtarı silince eskisine dönerler). <i>Donanım değiştir</i> her perde için arızayı seçtiğiniz pencereyi açar; kalkan arızalar için natürel kendiliğinden yazılır. Değişiklik çalmaya, ölçü denetimine, transpozeye, yazdırmaya ve MusicXML'e yansır; sonraki satır başları yeni donanımı gösterir.</li>
+        <li><b>Tek porte:</b> yeni eserler tek bir portede açılır; yazdıkça sağa doğru uzar. Yazdığınız grup ekranın sağ dörtte birine gelince görünüm kendiliğinden kayar; parmakla da kaydırabilirsiniz. Sol baştaki anahtar ve donanım, görünen yerde geçerli olanı gösterir. Her ölçünün üstünde ölçü numarası yazar. Sol alttaki <i>Başa</i> ve <i>Sona</i> düğmeleri eserin başına ve sonuna götürür. Tablet yatayken en rahat yazılır (tam ekranda yatay kilitlenir). Satır satır yazılmış eski eserler olduğu gibi kalır; menüden <i>Tek porteye çevir</i> ile çevrilebilir (geri alınabilir). İçe aktarılan MusicXML ve MuseScore dosyaları da tek portede açılır. Yazdırırken (PDF) ölçüler sayfaya satır satır dizilir.</li>
         <li><b>Çoklu seçim:</b> Seç modunda boş bir yerden başlayıp sembollerin çevresine kement çizin (çizgi kapanmazsa çektiğiniz dikdörtgenin içi seçilir). Seçimi <b>Kopyala</b>, <b>Kes</b> ya da <b>Sil</b>; <b>Yapıştır</b>a basıp porteye dokunun: parça dokunduğunuz yere en yakın uygun yere eklenir, sağdakiler kayar (başka esere de yapıştırılabilir). Ölçü çizgisiyle kopyalanan bütün ölçüler ölçü sınırına (dokunulan ölçünün önüne ya da arkasına) yerleşir, ölçüyü bölmez; çizgisiz notalar iki nota arasına girer, akorun ve üçlemenin içine girmez, aradaki kiriş ikiye ayrılır. <b>Transpoze</b>: ▲/▼ basamak diyatonik kaydırır (yazılı arızalar korunur); koma düğmeleri AEU'da seçimi verilen koma kadar (9 = tanini), Batı'da yarım ses kadar kaydırır ve arızaları donanıma göre yeniden yazar. Hepsi geri alınabilir. Klavyede Ctrl+C / Ctrl+X / Ctrl+V ve Delete.</li>
         <li><b>Dönüş işaretleri:</b> <b>Senyö</b> ve <b>Coda</b> portenin üstüne, hangi notanın hizasına yazılırsa orada görünür. Sırayla anlam kazanır: 1. senyö dönülecek yer (ölçü başı), sonraki senyöler "senyöye dön" (ölçü sonu; saz semaisinde her hane teslime döner); 1. coda "coda'ya atla" (ölçü sonu), 2. coda coda bölümü (ölçü başı). <b>D.C.</b>, <b>Fin</b> ve <b>Son</b> portenin altına, ölçü sonuna yazılır. Çalarken dönüşler yapılır; dönüşten sonra tekrarlar alınmaz, 2. son çalınır, Fin/Son'da durulur.</li>
         <li><b>Süsleme:</b> notanın üstüne tr (tril), zikzak (mordan), ortasından dikey çizgili zikzak (ters mordan) ya da ∽ (grupetto) yazın. Seç modunda düğmelerle de eklenir.</li>

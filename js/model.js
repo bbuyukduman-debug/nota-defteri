@@ -12,13 +12,17 @@ export const DUR_BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 }
 const SHARP_P = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_P = [4, 7, 3, 6, 2, 5, 1];
 
-export function newDoc() {
+/**
+ * layout: 'lines' (satır satır, eski düzen) | 'scroll' (tek porte, yana kaydırarak; yeni eserler)
+ */
+export function newDoc(layout = 'lines') {
   return {
     version: 2,
     title: 'Adsız',
     system: 'aeu',
     tempo: 90,
-    staves: [{ clef: 'treble' }, { clef: 'treble' }, { clef: 'treble' }],
+    layout,
+    staves: layout === 'scroll' ? [{ clef: 'treble' }] : [{ clef: 'treble' }, { clef: 'treble' }, { clef: 'treble' }],
     symbols: [],
     nextId: 1,
   };
@@ -26,6 +30,7 @@ export function newDoc() {
 
 /** Eski (v1) belgeleri yeni biçime çevir: menüden seçilen donanım/ölçü → porte sembolleri */
 export function migrate(d) {
+  if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
   if (!d || d.version >= 2) return d;
   d.version = 2;
   d.system = d.system || 'aeu'; // uygulama Türk mûsikîsi (AEU) odaklı; gerekirse araç çubuğundan Batı'ya geçilir

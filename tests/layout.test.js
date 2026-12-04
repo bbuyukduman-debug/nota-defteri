@@ -1,0 +1,148 @@
+// Tek porte (kaydırmalı) düzen.
+import { newDoc, migrate, buildEvents, isHeaderKeysig } from '../js/model.js';
+import { toSingleStaff, measureNumbers, isScroll } from '../js/layout.js';
+import { renderSheet } from '../js/render.js';
+import { buildPrintDoc } from '../js/print.js';
+import { toMusicXML } from '../js/musicxml.js';
+import { importMusicXML } from '../js/importxml.js';
+import { checkMeasures } from '../js/measures.js';
+
+let pass = 0, fail = 0;
+const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
+let nid = 0;
+const newId = () => 'x' + nid++;
+const midis = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.pitches.map(p => p.midi));
+
+// satırlı belge: her satırda 4/4 bir ölçü
+function linesDoc(clefs, keys = []) {
+  const d = newDoc();
+  d.system = 'west';
+  d.staves = clefs.map(clef => ({ clef }));
+  let id = 0;
+  d.symbols.push({ id: 't', type: 'timesig', staff: 0, x: 9, num: 4, den: 4 });
+  clefs.forEach((clef, k) => {
+    if (keys[k]) d.symbols.push({ id: 'k' + k, type: 'keysig', staff: k, x: 3.8, accs: keys[k] });
+    let x = 13;
+    for (let i = 0; i < 4; i++) { d.symbols.push({ id: 'n' + id++, type: 'note', staff: k, x, dur: 'q', dots: 0, heads: [{ p: 2 + i, acc: null }] }); x += 2.5; }
+    d.symbols.push({ id: 'b' + k, type: 'bar', staff: k, x, kind: 'single' });
+  });
+  return d;
+}
+
+// --- yeni belge ve eski belgeler ---
+{
+  const s = newDoc('scroll');
+  check('yeni eser tek porte', [s.layout, s.staves.length], ['scroll', 1]);
+  check('varsayılan satırlı', [newDoc().layout, newDoc().staves.length], ['lines', 3]);
+  const old = migrate({ version: 2, staves: [{ clef: 'treble' }], symbols: [] });
+  check('düzeni olmayan eski eser satırlı kalır', old.layout, 'lines');
+  const old1 = migrate({ version: 1, staves: [{ clef: 'treble' }], symbols: [], nextId: 1 });
+  check('v1 eser de satırlı', old1.layout, 'lines');
+  check('isScroll', [isScroll(s), isScroll(old)], [true, false]);
+  // uygulamanın yükleme biçimi: Object.assign(newDoc(), migrate(d)) düzeni korur
+  check('yüklerken düzen korunur', Object.assign(newDoc('scroll'), migrate({ version: 2, staves: [{ clef: 'treble' }], symbols: [] })).layout, 'lines');
+}
+
+// --- tek porteye çevirme ---
+{
+  const d = linesDoc(['treble', 'treble', 'treble']);
+  const before = midis(d);
+  toSingleStaff(d, newId);
+  check('tek porte', [d.layout, d.staves.length], ['scroll', 1]);
+  check('bütün semboller ilk portede', d.symbols.every(s => s.staff === 0), true);
+  check('sesler aynı', midis(d), before);
+  check('anahtar değişikliği eklenmedi', d.symbols.some(s => s.type === 'clef'), false);
+  const xs = d.symbols.filter(s => s.type === 'note').map(s => s.x);
+  check('notalar soldan sağa sıralı', xs.every((x, i) => i === 0 || x > xs[i - 1]), true);
+  check('ölçüler hâlâ doğru', checkMeasures(d).map(m => m.status), ['ok', 'ok', 'ok']);
+  check('ikinci satır ilk satırın arkasında', d.symbols.find(s => s.id === 'n4').x > d.symbols.find(s => s.id === 'b0').x, true);
+}
+{
+  // satırların anahtarı farklı: Fa anahtarı satır ortasına
+  const d = linesDoc(['treble', 'bass', 'bass', 'treble']);
+  const before = midis(d);
+  toSingleStaff(d, newId);
+  const clefs = d.symbols.filter(s => s.type === 'clef').sort((a, b) => a.x - b.x).map(s => s.clef);
+  check('anahtar değişiklikleri', clefs, ['bass', 'treble']);
+  check('anahtarlı çevirmede sesler aynı', midis(d), before);
+  // boş son satırın anahtarı taşınmaz
+  const e = linesDoc(['treble', 'bass']);
+  e.staves.push({ clef: 'treble' });
+  toSingleStaff(e, newId);
+  check('boş satır anahtar eklemez', e.symbols.filter(s => s.type === 'clef').map(s => s.clef), ['bass']);
+}
+{
+  // donanım: ilk satırda Fa diyez, ikinci satır aynı (başlık tekrarı), üçüncüde Si bemol
+  const fis = [{ p: 8, acc: 'sharp' }], b = [{ p: 4, acc: 'flat' }];
+  const d = linesDoc(['treble', 'treble', 'treble'], [fis, fis, b]);
+  const before = midis(d);
+  toSingleStaff(d, newId);
+  const inline = d.symbols.filter(s => s.type === 'keysig' && !isHeaderKeysig(s));
+  check('yalnız değişen donanım satır ortasına', inline.map(s => s.accs), [b]);
+  check('baştaki donanım kalır', d.symbols.filter(isHeaderKeysig).map(s => s.accs), [fis]);
+  check('donanımlı çevirmede sesler aynı', midis(d), before);
+}
+{
+  // tek satır: yalnız düzen değişir
+  const d = linesDoc(['treble']);
+  const snap = JSON.stringify(d.symbols);
+  toSingleStaff(d, newId);
+  check('tek satırlı belge aynı kalır', [d.layout, JSON.stringify(d.symbols) === snap], ['scroll', true]);
+}
+
+// --- ölçü numaraları ---
+{
+  const d = linesDoc(['treble', 'treble', 'treble']);
+  toSingleStaff(d, newId);
+  const nos = measureNumbers(d);
+  check('ölçü numaraları', nos.map(m => m.n), [1, 2, 3]);
+  check('2. ölçü numarası 1. çizginin ardında', nos[1].x, d.symbols.find(s => s.id === 'b0').x);
+  // anacrusis: 0 sayılır, numarası yazılmaz
+  const p = newDoc('scroll');
+  p.symbols.push({ id: 't', type: 'timesig', staff: 0, x: 9, num: 4, den: 4 });
+  p.symbols.push({ id: 'a', type: 'note', staff: 0, x: 13, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }] });
+  p.symbols.push({ id: 'b', type: 'bar', staff: 0, x: 15, kind: 'single' });
+  for (let i = 0; i < 4; i++) p.symbols.push({ id: 'c' + i, type: 'note', staff: 0, x: 17 + 2.5 * i, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }] });
+  p.symbols.push({ id: 'b2', type: 'bar', staff: 0, x: 27, kind: 'single' });
+  check('anacrusis sonrası ilk tam ölçü 1', measureNumbers(p).map(m => m.n), [1]);
+  // çizim
+  const r = renderSheet(d, 120, { measureNos: nos });
+  check('numaralar çizildi (ilk ölçü hariç)', (r.svg.match(/class="mno"/g) || []).length, 2);
+}
+
+// --- satır başı görünen yere göre ---
+{
+  const d = linesDoc(['treble', 'bass'], [[{ p: 8, acc: 'sharp' }]]);
+  toSingleStaff(d, newId);
+  const clef = d.symbols.find(s => s.type === 'clef');
+  const atStart = renderSheet(d, 120, { headerAt: [10] });
+  const afterClef = renderSheet(d, 120, { headerAt: [clef.x + 5] });
+  check('başta satır başı değişmez', atStart.heads === renderSheet(d, 120, {}).heads, true);
+  check('Fa anahtarından sonra satır başı değişir', afterClef.heads !== atStart.heads, true);
+  check('değişen satır başında donanım soluk', afterClef.heads.includes('sym inherited'), true);
+}
+
+// --- içe aktarma tek porteye ---
+{
+  const d = linesDoc(['treble', 'bass', 'treble'], [[{ p: 4, acc: 'flat' }]]);
+  const xml = toMusicXML(d);
+  const { doc: imp } = importMusicXML(xml, 30);
+  const before = midis(imp);
+  check('içe aktarma önce satırlı', imp.staves.length > 1, true);
+  toSingleStaff(imp, () => 's' + (imp.nextId++));
+  check('içe aktarılan tek porte', imp.staves.length, 1);
+  check('içe aktarılan sesler aynı', midis(imp), before);
+  check('kimlikler benzersiz', new Set(imp.symbols.map(s => s.id)).size, imp.symbols.length);
+}
+
+// --- yazdırma tek porteyi satırlara dizer ---
+{
+  const d = linesDoc(['treble', 'treble', 'treble', 'treble', 'treble', 'treble', 'treble', 'treble']);
+  toSingleStaff(d, newId);
+  const p = buildPrintDoc(d);
+  check('yazdırmada birden çok satır', p.staves.length > 1, true);
+  check('yazdırma sesleri aynı', midis(p), midis(d));
+}
+
+console.log(`\nTek porte: ${pass} geçti, ${fail} kaldı`);
+process.exit(fail ? 1 : 0);

@@ -4,7 +4,7 @@ import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
-import { isHeaderKeysig, clefAt } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs } from './model.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -393,22 +393,35 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     if (guide && guide.staff === si) g += `<rect class="mguide" x="${f(guide.x)}" y="-0.3" width="${f(Math.min(guide.w, widthSpaces - 1 - guide.x))}" height="4.6" rx="0.4"/>`;
 
     // ---- satır başı (ayrı grup: sağa kaydırınca solda sabit kalır) ----
+    // tek portede sağa kaydırınca satır başı, görünen yerde geçerli anahtarı ve donanımı gösterir
+    let hClef = staff.clef || 'treble', hItems = z.items, hInherited = z.inherited, hKeyId = z.keysigId, hEnd = z.musicStart, moved = false;
+    const at = opts.headerAt ? opts.headerAt[si] : null;
+    if (at != null) {
+      const c = clefAt(doc, si, at), ks = keysigAt(doc, si, at);
+      if (c !== hClef || (ks && !isHeaderKeysig(ks))) {
+        moved = true;
+        const accs = ks ? moveKeyAccs(ks.accs.filter(a => a.acc !== 'natural'), clefAt(doc, ks.staff, ks.x), c) : [];
+        hClef = c; hItems = layoutAccs(accs, CLEF_END + 0.4); hInherited = true; hKeyId = null;
+        const used = hItems.reduce((a, it) => a + (ACCS[it.acc] || { w: 1 }).w + 0.15, 0);
+        hEnd = Math.max(z.musicStart, CLEF_END + 0.4 + used + 1.0);
+      }
+    }
     let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
-    if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(z.musicStart + 0.1)}" height="${SYS_H}"/>`;
-    for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(z.musicStart + 0.1)}" y2="${l}"/>`;
+    if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(hEnd + 0.1)}" height="${SYS_H}"/>`;
+    for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(hEnd + 0.1)}" y2="${l}"/>`;
     if (!doc.print) h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
-    h += `<g class="clef" data-staff="${si}">${clefSvg(staff.clef, 0.9)}</g>`;
-    if (!doc.print) for (const x of si === 0 ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {
+    h += `<g class="clef" data-staff="${si}">${clefSvg(hClef, 0.9)}</g>`;
+    if (!doc.print && !moved) for (const x of si === 0 ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {
       h += `<line class="headerline" x1="${f(x)}" y1="-1.5" x2="${f(x)}" y2="5.5"/>`;
     }
     // donanım (kendi ya da üst satırdan gelen)
-    const kcls = z.inherited && !doc.print ? 'sym inherited' : `sym${isSel(z.keysigId) ? ' selected' : ''}`;
+    const kcls = hInherited && !doc.print ? 'sym inherited' : `sym${isSel(hKeyId) ? ' selected' : ''}`;
     let kb = '';
-    for (const a of z.items) kb += glyphSvg(a.acc, a.x, yFromPos(a.p));
-    if (kb) h += `<g class="${kcls}"${z.keysigId ? ` data-id="${z.keysigId}"` : ''}>${kb}</g>`;
-    else if (!doc.print) h += `<text class="zonelabel" x="${f((z.keyStart + z.keyEnd) / 2)}" y="-0.6" text-anchor="middle">donanım</text>`;
+    for (const a of hItems) kb += glyphSvg(a.acc, a.x, yFromPos(a.p));
+    if (kb) h += `<g class="${kcls}"${hKeyId ? ` data-id="${hKeyId}"` : ''}>${kb}</g>`;
+    else if (!doc.print && !moved) h += `<text class="zonelabel" x="${f((z.keyStart + z.keyEnd) / 2)}" y="-0.6" text-anchor="middle">donanım</text>`;
     // ölçü (ilk satır)
-    if (si === 0) {
+    if (si === 0 && !moved) {
       const ts = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < z.musicStart);
       if (ts) {
         const tx = (z.timeStart + z.timeEnd) / 2;
@@ -416,7 +429,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           `<text class="timesig" x="${f(tx)}" y="3.85" text-anchor="middle">${ts.den || '?'}</text></g>`;
       } else if (!doc.print) h += `<text class="zonelabel" x="${f((z.timeStart + z.timeEnd) / 2)}" y="-0.6" text-anchor="middle">ölçü</text>`;
     }
-    if (!doc.print) h += `<line class="headedge" x1="${f(z.musicStart + 0.1)}" y1="-1.5" x2="${f(z.musicStart + 0.1)}" y2="5.5"/>`;
+    if (!doc.print) h += `<line class="headedge" x1="${f(hEnd + 0.1)}" y1="-1.5" x2="${f(hEnd + 0.1)}" y2="5.5"/>`;
     h += '</g>';
     heads += h;
     staffHeads[si] = h;
@@ -617,6 +630,11 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         }
       });
       g += `<g class="lyrics">${body}</g>`;
+    }
+    // ölçü numaraları (tek porte): her ölçünün üstünde, ölçü çizgisinin hemen sağında
+    if (opts.measureNos) for (const mn of opts.measureNos) {
+      if (mn.staff !== si || (mn.first && mn.n === 1)) continue;
+      g += `<text class="mno" x="${f(mn.x + 0.3)}" y="-1.4">${mn.n}</text>`;
     }
 
     g += '</g>';

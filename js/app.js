@@ -15,6 +15,7 @@ import * as Lib from './library.js';
 import { printDoc } from './print.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
+import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
@@ -22,7 +23,7 @@ import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandS
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '60';
+const BUILD = '61';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -48,7 +49,7 @@ const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: fa
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
 if (!docId || !library.some(e => e.id === docId)) docId = library.length ? library[0].id : null;
-let doc = (docId && migrate(Lib.loadDoc(docId))) || newDoc();
+let doc = (docId && migrate(Lib.loadDoc(docId))) || newDoc('scroll');
 if (!docId) { docId = Lib.newId(); library.unshift({ id: docId, title: doc.title, updated: Date.now() }); Lib.saveLibrary(library); }
 Lib.setCurrentId(docId);
 let templates = store.get('nd.templates', []);
@@ -152,7 +153,7 @@ function newPiece() {
   if (rhythm) stopRhythm();
   if (calib) stopCalib(false);
   if (wlib) stopWlib();
-  const d = newDoc();
+  const d = newDoc('scroll'); // yeni eserler tek portede, yana kaydırarak yazılır
   d.system = doc.system || 'aeu';
   d.tempo = doc.tempo;
   d.title = 'Adsız ' + (library.length + 1);
@@ -297,7 +298,21 @@ function headerPoint(lp, staff) {
 function updateHeads() {
   headsG.setAttribute('transform', `translate(${scrollOffset()} 0)`);
   svg.classList.toggle('scrolled', sheet.scrollLeft > 0);
+  // tek portede: görünen yerde anahtar ya da donanım değiştiyse satır başını yeniden çiz
+  if (headSig != null && headSigAt(headerX()) !== headSig && !headRaf) headRaf = requestAnimationFrame(() => { headRaf = 0; render(); });
 }
+// tek porte: satır başının gösterdiği yer (görünen ilk nota alanı) ve oradaki anahtar/donanım
+let headSig = null, headRaf = 0;
+function headerX() { const z = zonesFor(doc, 0); return scrollOffset() + z.musicStart; }
+function headSigAt(x) { const k = keysigAt(doc, 0, x); return clefAt(doc, 0, x) + '|' + (k ? k.id + JSON.stringify(k.accs) : ''); }
+// tek porte: yazılan grup görünümün sağ dörtte birine düştüyse görünüm kendiliğinden sağa kayar
+function followWriting(strokes) {
+  const xs = strokes.flat().map(p => p.x);
+  if (!xs.length) return;
+  const px = Math.max(...xs) * S();
+  if (px > sheet.scrollLeft + sheet.clientWidth * 0.75) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth * 0.4), behavior: 'smooth' });
+}
+function lastX() { return Math.max(0, ...doc.symbols.map(s => s.endX != null ? s.endX : s.x)); }
 sheet.addEventListener('scroll', updateHeads, { passive: true });
 
 let toastTimer = null;
@@ -316,7 +331,8 @@ function sheetWidthPx() {
   let maxX = 0;
   for (const sym of doc.symbols) if (sym.x > maxX) maxX = sym.x;
   // her zaman ekranın en az iki katı genişlik: yana kaydırılacak yer olsun
-  return Math.max(sheet.clientWidth * 2, Math.ceil((maxX + 14) * S()));
+  // tek portede sağda her zaman yazacak yer kalsın (ekranın çoğu kadar)
+  return Math.max(sheet.clientWidth * 2, Math.ceil((maxX + 14) * S()) + (isScroll(doc) ? Math.round(sheet.clientWidth * 0.8) : 0));
 }
 function widthSpaces() { return sheetWidthPx() / S(); }
 
@@ -327,7 +343,14 @@ function render() {
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
   scaleG.setAttribute('transform', `scale(${s})`);
-  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, checkMeasures: !(rhythm || calib || wlib), guide: settings.autoBars && !(rhythm || calib || wlib), multi });
+  const special = !!(rhythm || calib || wlib);
+  const scroll = isScroll(doc) && !special;
+  headSig = scroll ? headSigAt(headerX()) : null;
+  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, checkMeasures: !special, guide: settings.autoBars && !special, multi,
+    headerAt: scroll ? [headerX()] : null, measureNos: scroll ? measureNumbers(doc) : null });
+  document.body.classList.toggle('scrollmode', scroll);
+  $('addStaff').parentElement.hidden = scroll;
+  $('toScroll').hidden = isScroll(doc);
   layouts = res.layouts;
   let extra = '';
   for (const pa of pendingAcc) {
@@ -779,8 +802,9 @@ function finalizeGroup() {
     if (r && r.type === 'rest') lastRest = { id: r.id, staff: g.staff, dur: r.dur, t: Date.now(), strokes,
       box: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } };
   }
-  if (g.staff === doc.staves.length - 1) doc.staves.push({ clef: doc.staves[g.staff].clef });
+  if (!isScroll(doc) && g.staff === doc.staves.length - 1) doc.staves.push({ clef: doc.staves[g.staff].clef });
   changed();
+  if (isScroll(doc)) followWriting(strokes);
   if (res.label) toast(res.label);
   if (settings.sound && soundIds.length) {
     const midis = soundIds.flatMap(id => pitchesForNote(doc, id).map(p => p.midi));
@@ -1471,6 +1495,18 @@ $('redo').onclick = () => {
   doc = restore(redoStack.pop());
   updateUndoButtons(); changed();
 };
+$('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
+$('toStart').onclick = () => sheet.scrollTo({ left: 0, behavior: 'smooth' });
+$('toEnd').onclick = () => sheet.scrollTo({ left: Math.max(0, lastX() * S() - sheet.clientWidth * 0.6), behavior: 'smooth' });
+$('toScroll').onclick = () => {
+  if (isScroll(doc)) return;
+  pushUndo();
+  toSingleStaff(doc, newId);
+  $('menu').close();
+  changed();
+  sheet.scrollTo({ left: 0, top: 0 });
+  toast('Tek porteye çevrildi (geri alınabilir)');
+};
 $('addStaff').onclick = () => { pushUndo(); doc.staves.push({ clef: doc.staves[doc.staves.length - 1]?.clef || 'treble' }); changed(); };
 $('title').onchange = () => { pushUndo(); doc.title = $('title').value.trim() || 'Adsız'; changed(); };
 
@@ -1916,6 +1952,7 @@ $('fileInput').onchange = async () => {
       // MuseScore'un kendi dosyası
       const data = name.endsWith('.mscz') ? await file.arrayBuffer() : await file.text();
       const { doc: d, warnings } = await importMuseScore(name, data, Math.max(40, Math.floor(sheet.clientWidth / S()) - 1));
+      toSingleStaff(d, () => 's' + (d.nextId++));
       $('menu').close(); $('library').close?.();
       addPiece(d);
       toast(warnings.length ? `Deftere eklendi — ${warnings.join(' ')}` : 'Deftere eklendi: ' + doc.title, warnings.length > 0);
@@ -1923,6 +1960,7 @@ $('fileInput').onchange = async () => {
       // MusicXML (MuseScore vb.): satırlar ekran genişliğine göre dizilir
       const text = name.endsWith('.mxl') ? await unzipMxl(await file.arrayBuffer()) : await file.text();
       const { doc: d, warnings } = importMusicXML(text, Math.max(40, Math.floor(sheet.clientWidth / S()) - 1));
+      toSingleStaff(d, () => 's' + (d.nextId++)); // içe aktarılan eser de tek portede açılır
       $('menu').close(); $('library').close?.();
       addPiece(d);
       toast(warnings.length ? `Deftere eklendi — ${warnings.join(' ')}` : 'Deftere eklendi: ' + doc.title, warnings.length > 0);
@@ -2046,7 +2084,11 @@ if (!fsSupported) $('fullBtn').hidden = true;
 $('fullBtn').onclick = async () => {
   try {
     if (inFullscreen()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    else await (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' });
+    else {
+      await (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' });
+      // tam ekranda yatay kilitlenir (desteklenmiyorsa sessizce geçilir)
+      try { await screen.orientation.lock('landscape'); } catch { /* desteklenmiyor */ }
+    }
   } catch { toast('Tam ekran açılamadı', true); }
 };
 document.addEventListener('fullscreenchange', () => { updateFullBtn(); render(); });
