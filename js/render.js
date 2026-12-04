@@ -354,6 +354,15 @@ function parenSvg(xl, xr, y) {
 
 export function renderSheet(doc, widthSpaces, opts = {}) {
   let out = '', heads = '';
+  // görünür pencere (porte aralığı): yalnız bu aralıktaki semboller çizilir; geometri yine bütün eser için hesaplanır
+  const view = opts.view || null;
+  const vis = (a, b) => !view || (b >= view.x0 && a <= view.x1);
+  const symVis = geo => {
+    if (!view) return true;
+    if (geo.box) return vis(geo.box.minX, geo.box.maxX);
+    const s = geo.sym;
+    return vis(s.x, Math.max(s.x, s.endX != null ? s.endX : s.x, geo.end != null ? geo.end : s.x) + 2);
+  };
   const isSel = id => id != null && (opts.selected === id || !!(opts.multi && opts.multi.has(id)));
   const courtesy = courtesyAccs(doc);
   // ölçü denetimi: fazla/eksik vuruşlu ölçüler (yalnız ekranda)
@@ -388,6 +397,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     for (const sg of badSegs.filter(b => b.staff === si)) {
       const x0 = sg.fromBar != null ? sg.fromBar + 0.25 : Math.max(z.musicStart + 0.2, sg.x0 - 1.8);
       const x1 = sg.toBar != null ? sg.toBar - 0.25 : sg.x1 + 1.5;
+      if (!vis(x0, x1)) continue;
       g += `<rect class="mcheck ${sg.status}" x="${f(x0)}" y="-0.9" width="${f(Math.max(0.5, x1 - x0))}" height="5.8" rx="0.4"/>`;
     }
     if (guide && guide.staff === si) g += `<rect class="mguide" x="${f(guide.x)}" y="-0.3" width="${f(Math.min(guide.w, widthSpaces - 1 - guide.x))}" height="4.6" rx="0.4"/>`;
@@ -437,7 +447,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     // mürekkep izi
     if (opts.showInk) {
       for (const s of doc.symbols) {
-        if (s.staff !== si || !s.ink) continue;
+        if (s.staff !== si || !s.ink || !vis(s.x - 3, s.x + 3)) continue;
         for (const st of s.ink) g += `<polyline class="ghostink" points="${st.map(p => `${f(p[0])},${f(p[1])}`).join(' ')}"/>`;
       }
     }
@@ -445,6 +455,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     for (const [id, geo] of lay.geoms) {
       const s = geo.sym;
       if ((geo.type === 'keysig' && isHeaderKeysig(s)) || (geo.type === 'timesig' && si === 0 && s.x < z.musicStart)) continue; // satır başında çizilir
+      if (!isSel(id) && !symVis(geo)) continue; // görünür pencerenin dışında
       const cls = `sym${isSel(id) ? ' selected' : ''}`;
       let body = '';
       if (geo.type === 'note') {
@@ -529,6 +540,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
 
     // kiriş çizimi
     for (const b of lay.beams) {
+      if (!vis(b.gs[0].stemX - 1, b.gs[b.gs.length - 1].stemX + 1)) continue;
       const t = 0.48, s = b.dir === 'up' ? 1 : -1;
       const levels = b.gs.map(g => BEAM_COUNT[g.sym.dur] || 1);
       const max = Math.max(...levels);
@@ -563,6 +575,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         if (b && !k) continue;
         const x1 = h.x + 0.55, x2 = k ? k.x - 0.55 : widthSpaces - 0.8;
         const y = h.y + sgn * 0.55;
+        if (!vis(x1, x2)) continue;
         const sel = isSel(a.sym.id) ? ' selected' : '';
         g += `<g class="sym${sel}">${arcPath(x1, y, x2, y, (x1 + x2) / 2, y + sgn * Math.min(1.2, 0.45 + (x2 - x1) * 0.08), sgn, 0.13)}</g>`;
       }
@@ -587,6 +600,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     for (const grp of tuplets.values()) {
       const up = grp.filter(q => q.dir === 'up').length >= grp.length / 2;
       const xs = grp.map(q => q.sym.x), x1 = Math.min(...xs) - 0.6, x2 = Math.max(...xs) + 0.6;
+      if (!vis(x1, x2)) continue;
       const ys = grp.map(q => q.hasStem ? q.tip : (up ? q.top : q.bot));
       const y = up ? Math.min(-0.3, ...ys) - 0.9 : Math.max(4.3, ...ys) + 1.6;
       const beamed = grp.every(q => q.beamed);
@@ -609,6 +623,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       lyr.forEach((q, i) => {
         const L = q.sym.lyric;
         if (L.cont) return;
+        if (view && (q.sym.x < view.x0 - 12 || q.sym.x > view.x1 + 2)) return; // görünür pencerenin dışı
         const x = q.sym.x, w = wOf(L.text), end = x + w / 2;
         body += `<text class="lyric" x="${f(x)}" y="${f(by)}" text-anchor="middle">${esc(L.text)}</text>`;
         let k = i + 1;
@@ -633,7 +648,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     }
     // ölçü numaraları (tek porte): her ölçünün üstünde, ölçü çizgisinin hemen sağında
     if (opts.measureNos) for (const mn of opts.measureNos) {
-      if (mn.staff !== si || (mn.first && mn.n === 1)) continue;
+      if (mn.staff !== si || (mn.first && mn.n === 1) || !vis(mn.x, mn.x + 2)) continue;
       g += `<text class="mno" x="${f(mn.x + 0.3)}" y="-1.4">${mn.n}</text>`;
     }
 

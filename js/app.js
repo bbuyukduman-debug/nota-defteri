@@ -23,7 +23,7 @@ import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandS
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '61';
+const BUILD = '62';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -298,9 +298,15 @@ function headerPoint(lp, staff) {
 function updateHeads() {
   headsG.setAttribute('transform', `translate(${scrollOffset()} 0)`);
   svg.classList.toggle('scrolled', sheet.scrollLeft > 0);
-  // tek portede: görünen yerde anahtar ya da donanım değiştiyse satır başını yeniden çiz
-  if (headSig != null && headSigAt(headerX()) !== headSig && !headRaf) headRaf = requestAnimationFrame(() => { headRaf = 0; render(); });
+  // yalnız görünen kısım çizilir: görünüm çizilmiş pencerenin kıyısına yaklaştıysa yeniden çiz;
+  // tek portede görünen yerde anahtar ya da donanım değiştiyse satır başını da
+  const off = scrollOffset(), vw = sheet.clientWidth / S();
+  const nearEdge = drawnView && (off < drawnView.x0 + vw * 0.3 && drawnView.x0 > 0 || off + vw > drawnView.x1 - vw * 0.3);
+  if ((nearEdge || (headSig != null && headSigAt(headerX()) !== headSig)) && !headRaf) headRaf = requestAnimationFrame(() => { headRaf = 0; render(); });
 }
+// çizilen pencere: görünen ekranın bir ekran solu ile bir ekran sağı (porte aralığı)
+let drawnView = null;
+function viewWindow() { const vw = sheet.clientWidth / S(), x0 = scrollOffset(); return { x0: x0 - vw, x1: x0 + 2 * vw }; }
 // tek porte: satır başının gösterdiği yer (görünen ilk nota alanı) ve oradaki anahtar/donanım
 let headSig = null, headRaf = 0;
 function headerX() { const z = zonesFor(doc, 0); return scrollOffset() + z.musicStart; }
@@ -346,7 +352,8 @@ function render() {
   const special = !!(rhythm || calib || wlib);
   const scroll = isScroll(doc) && !special;
   headSig = scroll ? headSigAt(headerX()) : null;
-  const res = renderSheet(doc, widthSpaces(), { selected, showInk: settings.showInk, checkMeasures: !special, guide: settings.autoBars && !special, multi,
+  drawnView = viewWindow();
+  const res = renderSheet(doc, widthSpaces(), { view: drawnView, selected, showInk: settings.showInk, checkMeasures: !special, guide: settings.autoBars && !special, multi,
     headerAt: scroll ? [headerX()] : null, measureNos: scroll ? measureNumbers(doc) : null });
   document.body.classList.toggle('scrollmode', scroll);
   $('addStaff').parentElement.hidden = scroll;

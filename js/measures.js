@@ -1,5 +1,5 @@
 // Ölçü süresi denetimi ve hatırlatma (courtesy) arızaları. Yalnız okur; belgeyi değiştirmez.
-import { buildEvents } from './model.js';
+import { buildEvents, isHeaderKeysig } from './model.js';
 
 const EPS = 1e-6;
 
@@ -175,20 +175,38 @@ export function autoBarlines(doc, newId) {
   });
   let changed = false;
   const keep = new Set();
+  // satırlar bir kez sıralanır (uzun eserlerde hızlı); kaydırmalar sırayı bozmaz
+  const rows = new Map(), pos = new Map();
+  const rowOf = st => {
+    if (!rows.has(st)) {
+      const r = doc.symbols.filter(s => s.staff === st && isSlot(s)).sort((p, q) => p.x - q.x);
+      r.forEach((s, i) => pos.set(s, i));
+      rows.set(st, r);
+    }
+    return rows.get(st);
+  };
   for (const a of after) {
-    const row = doc.symbols.filter(s => s.staff === a.staff && isSlot(s) && s !== a).sort((p, q) => p.x - q.x);
-    const next = row.find(s => s.x > a.x + 0.05 && !(s.type === 'bar' && s.auto) && !(s.type === 'note' && Math.abs(s.x - a.x) < 0.8));
+    const row = rowOf(a.staff);
+    let next = null, bar = null, closed = false;
+    const cands = [];
+    for (let j = pos.get(a) + 1; j < row.length; j++) {
+      const s = row[j];
+      if (s.x <= a.x) continue;
+      if (s.x > a.x + 0.05 && !(s.type === 'bar' && s.auto) && !(s.type === 'note' && Math.abs(s.x - a.x) < 0.8)) { next = s; break; }
+      cands.push(s);
+    }
     const lim = next ? next.x : Infinity;
     // arada elle çizilmiş çizgi varsa ölçü zaten kapalı
-    if (row.some(s => s.type === 'bar' && !s.auto && s.x > a.x && s.x <= lim)) continue;
-    let bar = row.find(s => s.type === 'bar' && s.auto && !keep.has(s) && s.x > a.x && s.x < lim);
+    if ((next && next.type === 'bar' && !next.auto) || cands.some(s => s.type === 'bar' && !s.auto)) closed = true;
+    if (closed) continue;
+    bar = cands.find(s => s.type === 'bar' && s.auto && !keep.has(s) && s.x < lim) || null;
     const r = rightOf(a);
     let want = next ? Math.max(r + 0.5, (r + leftOf(next)) / 2) : r + 0.6;
     // sonraki sembol çok yakınsa satırın kalanını sağa kaydır
     if (next && leftOf(next) < want + 0.9) {
       const d = want + 0.9 - leftOf(next);
       for (const s of doc.symbols) {
-        if (s.staff !== a.staff || s.type === 'keysig' || s.type === 'slur' || s.x < next.x - 0.01 || s === bar) continue;
+        if (s.staff !== a.staff || isHeaderKeysig(s) || s.type === 'slur' || s.x < next.x - 0.01 || s === bar) continue;
         s.x += d;
         if (s.endX != null) s.endX += d;
         if (s.ink) s.ink = s.ink.map(st => st.map(([px, py]) => [px + d, py]));

@@ -144,5 +144,27 @@ function linesDoc(clefs, keys = []) {
   check('yazdırma sesleri aynı', midis(p), midis(d));
 }
 
+// --- yalnız görünen kısım çizilir ---
+{
+  const d = newDoc('scroll');
+  d.symbols.push({ id: 't', type: 'timesig', staff: 0, x: 9, num: 4, den: 4 });
+  let x = 12, id = 0;
+  for (let m = 0; m < 100; m++) {
+    for (let k = 0; k < 4; k++) { d.symbols.push({ id: 'v' + id++, type: 'note', staff: 0, x, dur: k < 2 ? '8' : 'q', beam: k < 2 ? 'B' + m : undefined, dots: 0, heads: [{ p: 4, acc: null }], lyric: { text: 'la' } }); x += 2.6; }
+    d.symbols.push({ id: 'vb' + m, type: 'bar', staff: 0, x: x - 0.8, kind: 'single' }); x += 1.5;
+  }
+  const full = renderSheet(d, x + 20, { measureNos: measureNumbers(d) });
+  const part = renderSheet(d, x + 20, { measureNos: measureNumbers(d), view: { x0: 100, x1: 160 } });
+  const ids = svg => [...svg.matchAll(/data-id="(v\d+)"/g)].map(m => m[1]);
+  const inView = d.symbols.filter(s => s.type === 'note' && s.x >= 101 && s.x <= 159).map(s => s.id);
+  check('görünen notaların hepsi çizildi', inView.length > 10 && inView.every(i => ids(part.svg).includes(i)), true);
+  check('uzaktaki notalar çizilmedi', ids(part.svg).includes('v0') || ids(part.svg).includes('v399'), false);
+  check('çizim çok küçüldü', part.svg.length < full.svg.length / 5, true);
+  check('geometri yine bütün eser için', part.layouts[0].geoms.size, full.layouts[0].geoms.size);
+  const sel = renderSheet(d, x + 20, { view: { x0: 100, x1: 160 }, selected: 'v0' });
+  check('seçili sembol pencere dışında da çizilir', ids(sel.svg).includes('v0'), true);
+  check('pencere yoksa her şey çizilir', ids(full.svg).length, 400);
+}
+
 console.log(`\nTek porte: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
