@@ -84,6 +84,20 @@ check(`süsleme doğruluğu ≥ %95 (${accPct.toFixed(1)}%)`, accPct >= 95, true
   check('notanın üstündeki zikzak mordan', sum(recognizeGroup(mz, ctx)), 'orn:mordent');
 }
 
+// legato yayı: farklı perdedeki notaların üstündeki kısa kavis mordan değil; uzun yassı yay natürel değil;
+// kalem kalkıp ikiye bölünmüş yay da yay
+{
+  const ctx = { notes: [note('a', 10, 8, 'down'), note('b', 12, 9, 'down'), note('c', 14, 7, 'down'), note('d', 30, 6, 'down')], symbols: [], pd, system: 'aeu', headerEnd: -10, bars: [], barsInfo: [], voltas: [] };
+  const slurOf = r => r.ops.length === 1 && r.ops[0].op === 'addSymbol' && r.ops[0].symbol.type === 'slur' ? 'yay:' + r.ops[0].symbol.from + '-' + r.ops[0].symbol.to : sum(r);
+  const short = [poly([[10.0, -0.5], [10.6, -1.05], [11.3, -1.2], [11.9, -0.95], [12.3, -0.5]])];
+  const bad = createPDollar([{ name: 'mordent', strokes: short, lib: 1 }]);
+  check('kısa yay mordan değil', slurOf(recognizeGroup(short, { ...ctx, pd: bad })), 'yay:a-b');
+  const long = [poly([[10.2, -0.6], [14, -1.3], [20, -1.55], [26, -1.3], [29.8, -0.5]], 0.2)];
+  check('uzun yassı yay', slurOf(recognizeGroup(long, ctx)), 'yay:a-d');
+  const head = poly([[9.6, -0.2], [10.0, -0.55], [10.4, -0.7]]), rest = poly([[10.7, -0.8], [14, -1.6], [20, -2.0], [26, -1.7], [29.8, -0.4]], 0.2);
+  check('ikiye bölünmüş yay', slurOf(recognizeGroup([head, rest], ctx)), 'yay:a-d');
+}
+
 // çarpma: küçük baş + kısa sap + bayrak/eğik çizgi, asıl notanın solunda
 for (let t = 0; t < 6; t++) {
   const main = note('m', 14, 3, 'up');

@@ -833,6 +833,9 @@ function recognizeOrnament(strokes, gbox, ctx) {
   }
   if (!best) return null;
   if (lower) return { ops: [{ op: 'modify', id: best.id, changes: { orn: 'mordentLower' } }], label: ORN_LABELS.mordentLower };
+  // tek düzgün kavis (y yönünde en çok bir dönüş) süsleme değildir: mordan zikzağı ve grupetto daha çok döner (bağ / legato yayı)
+  const main = strokes.filter(s => { const b = bbox(s); return Math.max(b.w, b.h) > 0.25; });
+  if (main.length === 1 && gbox.w >= 1.0 && reversals(resample(main[0], 0.05), 'y', 0.12) <= 1) return null;
   // tek hamlelik zikzak (çizgisiz) ters mordan olamaz (kişisel ters mordan şablonu mordanı ezmesin)
   const orns = strokes.length === 1 && reversals(resample(strokes[0], 0.05), 'y', 0.12) >= 3 ? ORN_CLASSES.filter(c => c !== 'mordentLower') : ORN_CLASSES;
   const res = ctx.pd.recognize(strokes, [...orns, ...DIGIT_CLASSES.slice(0, 3), 'qrest', 'erest', ...accClasses(ctx)]);
@@ -842,6 +845,17 @@ function recognizeOrnament(strokes, gbox, ctx) {
 
 // ---------- bağ ve legato yayı ----------
 // İki notayı birleştiren kavis: aynı perdedeki komşu iki nota → bağ; değilse legato yayı.
+/** Biri uzun yay, öbürü onun ucuna yakın kısa parça olan iki hamleyi tek hamle olarak birleştir (yoksa null) */
+function joinArcPieces([a, b]) {
+  const ba = bbox(a), bb = bbox(b);
+  const [big, small] = ba.w >= bb.w ? [a, b] : [b, a], sb = bbox(small), gb = bbox(big);
+  if (gb.w < 2.5 || Math.max(sb.w, sb.h) > Math.min(1.6, 0.3 * gb.w)) return null;
+  const d = (p, q) => Math.hypot(p.x - q.x, p.y - q.y), rev = s => s.slice().reverse();
+  const opts = [[small, big], [rev(small), big], [big, small], [big, rev(small)]]
+    .map(([x, y]) => ({ pts: x.concat(y), gap: d(x[x.length - 1], y[0]) })).sort((p, q) => p.gap - q.gap);
+  return opts[0].gap < 0.8 ? opts[0].pts : null;
+}
+
 function recognizeArc(stroke, gbox, ctx) {
   const pts = resample(stroke, 0.1);
   if (pts.length < 4 || gbox.w < 1.0 || gbox.h > Math.max(1.4, gbox.w * 0.55)) return null;
@@ -854,7 +868,7 @@ function recognizeArc(stroke, gbox, ctx) {
     const d = ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / chord;
     if (Math.abs(d) > Math.abs(sag)) sag = d;
   }
-  if (Math.abs(sag) < Math.max(0.15, chord * 0.06)) return null; // düz çizgi (kiriş vb.)
+  if (Math.abs(sag) < Math.max(0.15, Math.min(chord * 0.06, 0.6))) return null; // düz çizgi (kiriş vb.); uzun yay yassı olabilir
   const [l, r] = a.x < b.x ? [a, b] : [b, a];
   const near = (pt, exclude) => {
     let best = null, bd = Infinity;
@@ -1650,7 +1664,9 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
   // bağ / legato yayı süslemeden önce: tek kavis (y yönünde en çok bir dönüş; mordan zikzağı ve grupetto daha çok döner)
   // iki notayı birleştiriyorsa süsleme sanılmasın. Kalem kaymasından kalan minik noktalar sayılmaz.
   {
-    const main = strokes.filter(s => { const b = bbox(s); return Math.max(b.w, b.h) > 0.25; });
+    let main = strokes.filter(s => { const b = bbox(s); return Math.max(b.w, b.h) > 0.25; });
+    // kalem kalkıp yayın başı (ya da sonu) ayrı kısa bir hamle olmuşsa uç uca ekle
+    if (main.length === 2) { const j = joinArcPieces(main); if (j) main = [j]; }
     if (main.length === 1 && reversals(resample(main[0], 0.05), 'y', 0.12) <= 1) {
       const arc = recognizeArc(main[0], bbox(main[0]), ctx);
       if (arc) return arc;
@@ -1671,7 +1687,8 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
 
   // arıza / sus ön değerlendirmesi
   let pres = null;
-  if (gbox.h >= 1.0) {
+  // arıza ve sus dar ve uzundur: tek hamlelik geniş, yassı çizim (ör. uzun legato yayı) arıza sayılmaz
+  if (gbox.h >= 1.0 && !(strokes.length === 1 && gbox.w > Math.max(2.6, 1.6 * gbox.h))) {
     const acc = classifyAccidental(strokes, prims, ctx);
     if (!acc && ctx.aeuHint) return { ops: [], label: null }; // AEU arızası, sistem Batı → uygulama uyarır
     let rest = pd.recognize(strokes, ['qrest', 'erest', 'srest']);
