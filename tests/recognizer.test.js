@@ -259,5 +259,25 @@ function scribbleBar(x, cy) {
   check('aynı hamlede boş baş + sap = ikilik', sum(recognizeGroup([halfOne], ctxEmpty)), 'h:3');
 }
 
+// ek çizgili notalar (porte dışı): alttaki ek çizgiler bayrak/kiriş/arıza sayılmaz, perde ek çizgilerden bulunur
+for (let trial = 0; trial < 4; trial++) {
+  const led = (x, y) => line(x - 0.75, y, x + 0.75, y);
+  const downStem = (x, y, len = 3.3) => line(x - 0.58, y, x - 0.58, y + len);
+  // la: ek çizgi başın ortasından
+  check('la (bir ek çizgi, baş çizginin üstünde)', sum(recognizeGroup([led(5, -1), scribble(5, -1), downStem(5, -1)], ctxEmpty)), 'q:10');
+  // si: ek çizgi başın alt kenarında
+  check('si (bir ek çizgi, baş çizginin üstünde oturuyor)', sum(recognizeGroup([led(5, -0.95), scribble(5, -1.45), downStem(5, -1.45)], ctxEmpty)), 'q:11');
+  // do: sıkışık iki ek çizgi, baş üsttekinin üstüne oturtulmuş; ikilik (ek çizgiler bayrak değil)
+  check('do (iki sıkışık ek çizgi) ikilik', sum(recognizeGroup([led(5, -0.95), led(5, -1.7), ellipse(5, -2.1), downStem(5, -2.1)], ctxEmpty)), 'h:12');
+  // kirişli iki sekizlik: sol, la (ek çizgili); eğik kiriş kısa kalan ilk sapın ucunu aşıyor
+  check('kirişli sol–la, ek çizgi ve taşan kiriş', sum(recognizeGroup([scribble(10, -0.5), led(12, -1.05), scribble(12, -1),
+    line(9.42, -0.3, 9.42, 1.6), line(11.42, -0.8, 11.42, 2.0), line(9.1, 2.8, 11.6, 1.9)], ctxEmpty)), '8:9 8:10 beam1');
+  // üstünden geri dönülmüş sap (aşağı inip yukarı çıkan) yine sap
+  const retraced = poly([[4.42, 2.0], [4.47, 4.0], [4.36, 2.6]]);
+  check('iki kez çekilmiş sap', sum(recognizeGroup([scribble(5, 2.0), retraced], ctxEmpty)), 'q:4');
+  // portenin altı: do (p = -2) bir ek çizgiyle
+  check('alt do (bir ek çizgi)', sum(recognizeGroup([led(5, 5), scribble(5, 5), line(5.58, 5, 5.58, 1.7)], ctxEmpty)), 'q:-2');
+}
+
 console.log(`\n${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

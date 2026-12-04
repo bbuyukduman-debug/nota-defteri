@@ -1174,6 +1174,43 @@ function stemFitsLoose(stem, head) {
   return null;
 }
 
+// ---------- ek çizgiler ----------
+// Portenin üstünde (y < 0) ya da altında (y > 4) yazılan başın ek çizgileri: başın ortasından (yatayda) geçen,
+// baş ile porte arasındaki kısa yatay çizgiler. Bulunanlar kullanıldı sayılır (bayrak/kiriş/arıza olmaz).
+const LEDGER_KINDS = ['hline', 'restbar', 'diag'];
+function ledgersOf(h, prims, used) {
+  const above = h.box.cy < -0.3, below = h.box.cy > 4.3;
+  if (!above && !below) return [];
+  const out = [];
+  for (const p of prims) {
+    if (!LEDGER_KINDS.includes(p.kind) || p.box.w < 0.5 || p.box.w > 2.6 || p.box.h > Math.max(0.35, 0.25 * p.box.w)) continue;
+    if (used.has(p) && !(Math.abs(h.box.cy - p.box.cy) < 0.6)) continue; // başka iş için kullanılmış
+    if (!(p.box.minX < h.box.cx + 0.3 && p.box.maxX > h.box.cx - 0.3) || Math.abs(p.box.cx - h.box.cx) > 1.1) continue;
+    const ok = above ? p.box.cy > h.box.minY - 0.2 && p.box.cy < 0.3 : p.box.cy < h.box.maxY + 0.2 && p.box.cy > 3.7;
+    if (!ok) continue;
+    out.push(p); used.add(p);
+  }
+  // aynı yerden iki kez geçilmiş çizgi tek çizgidir
+  out.sort((a, b) => a.box.cy - b.box.cy);
+  return out.filter((p, i) => i === 0 || p.box.cy - out[i - 1].box.cy > 0.15);
+}
+/** Başın perdesi: ek çizgisi varsa sayısından (el yazısında ek çizgi aralıkları sıkışık olur), yoksa yüksekliğinden */
+function headPos(h) {
+  const L = h.ledgers || [];
+  if (!L.length) return posFromY(h.box.cy);
+  const n = L.length, above = h.box.cy < 2;
+  const outer = above ? L[0] : L[L.length - 1];
+  const onP = above ? 8 + 2 * n : -2 * n, beyondP = above ? onP + 1 : onP - 1;
+  // El yazısı ölçümleri: tek ek çizgide la'nın çizgisi başın ortasından, si'ninki başın alt kenarından geçer
+  // (frac: çizginin baş içindeki yeri, 0 = dış kenar, 1 = porteye bakan kenar). İki ve daha çok ek çizgide baş
+  // en dıştaki çizginin üstüne oturtulur (do: iki çizgi, baş üstte) — ancak belirgin boşluk varsa bir sonraki perde.
+  const y = outer.box.cy, hh = Math.max(0.3, h.box.h);
+  const frac = above ? (y - h.box.minY) / hh : (h.box.maxY - y) / hh;
+  if (n === 1) return frac < 0.665 ? onP : beyondP;
+  const gap = above ? y - h.box.maxY : h.box.minY - y;
+  return gap < 0.3 ? onP : beyondP;
+}
+
 function interpretWithHeads(prims, heads, strokes, ctx) {
   const pd = ctx.pd;
   const used = new Set(heads.flatMap(h => [h, ...(h.merged || [])]));
@@ -1182,7 +1219,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     if (orig) used.add(orig);
   }
   // kısa sap (≈ 1–1,4 aralık) da sap olabilir: ancak bir başın sağında/üstünde duruyorsa (aşağıda stemFits)
-  const vlines = prims.filter(p => p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w));
+  // üstünden geri dönülmüş (iki kez çekilmiş) ince dik çizgi de sap: düz sayılmadığı için "kıvrım" diye ayrılır
+  const vlines = prims.filter(p => p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w) ||
+    (p.kind === 'curve' && p.box.h >= 1.4 && p.box.w <= 0.45 && p.box.w <= 0.22 * p.box.h));
   const stems = [];
   const headStem = new Map();
 
@@ -1282,6 +1321,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     if (used.has(p) || p.kind !== 'hline' || p.box.w > 3) continue;
     if (heads.some(h => Math.abs(h.box.cy - p.box.cy) < 0.6 && p.box.minX < h.box.maxX && p.box.maxX > h.box.minX)) used.add(p);
   }
+  // portenin dışındaki başın ek çizgileri: baş ile porte arasında kalan, başın hizasından geçen kısa yatay çizgiler
+  // (yalnız başın içinden geçeni değil, alttakileri de; yoksa bayrak, kiriş ya da arıza sanılır). Perde onlardan bulunur.
+  for (const h of heads) h.ledgers = ledgersOf(h, prims, used);
 
   // kirişler (grup içinde)
   // Kiriş çizgisi sapın ucunda olmayabilir: el yazısında ikinci/üçüncü kiriş sap ucundan ~0,5–1,5 aralık içeride çekilir.
@@ -1313,6 +1355,15 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       const nb = stems.filter(t => t !== h && (toRight ? t.tip.x > h.tip.x : t.tip.x < h.tip.x) && t.dir === h.dir)
         .sort((a, b) => Math.abs(a.tip.x - h.tip.x) - Math.abs(b.tip.x - h.tip.x))[0];
       if (nb && p.box.w >= 0.75 * Math.abs(nb.tip.x - h.tip.x) && inBeamZone(nb, L.y(nb.tip.x))) hit.push(nb);
+    }
+    // eğik çekilen kiriş ucunda kısa kalmış sapın ucunu ~1,4 aralığa kadar aşabilir (sap kirişe varmamış)
+    if (hit.length >= 1) {
+      for (const s of stems) {
+        if (hit.includes(s) || s.dir !== hit[0].dir) continue;
+        if (Math.abs(s.tip.x - L.l.x) > 0.6 && Math.abs(s.tip.x - L.r.x) > 0.6) continue;
+        const over = s.dir === 'up' ? s.tip.y - L.y(Math.max(L.l.x, Math.min(L.r.x, s.tip.x))) : L.y(Math.max(L.l.x, Math.min(L.r.x, s.tip.x))) - s.tip.y;
+        if (over >= 0.8 && over <= 1.4) hit.push(s);
+      }
     }
     if (hit.length >= 2) { full.push({ p, L, hit }); used.add(p); }
     else if (hit.length === 1 && p.box.w <= 1.6) stubs.push({ p, s: hit[0] });
@@ -1447,7 +1498,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       _hs: Math.max(...g.heads.map(h => (h.f ? h.f.maxDim : Math.max(h.box.w, h.box.h)))),
       heads: g.heads.map(h => {
         const a = accs.find(a => a.head === h);
-        return a ? { p: posFromY(h.box.cy), acc: a.acc, accInk: inkOf(a.ink) } : { p: posFromY(h.box.cy), acc: null };
+        const p = headPos(h);
+        return a ? { p, acc: a.acc, accInk: inkOf(a.ink) } : { p, acc: null };
       }),
       // aynı grupta çizilen her kiriş bir bayrak gibi süreyi yarıya indirir (1 kiriş = sekizlik, 2 = onaltılık)
       dur: durFromFlags(filled || !!(g.stem && beams.some(b => b.includes(g.stem))), hasStem, flags + (g.stem ? (beamLevels.get(g.stem) || []).length : 0)),
