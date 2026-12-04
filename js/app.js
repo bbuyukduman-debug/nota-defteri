@@ -2062,7 +2062,8 @@ window.addEventListener('popstate', () => {
   // tuzağı yeniden kurmuyoruz: bir sonraki geri tuşu uygulamadan çıkar
   toast('Geri alınacak bir şey yok — çıkmak için tekrar geri');
 });
-document.addEventListener('click', armBackTrap, true);
+// tam ekran düğmesinde tuzak kurulmaz: aynı dokunuştaki geçmiş girdisi Android Chrome'da tam ekranı engelleyebiliyor
+document.addEventListener('click', e => { if (!(e.target && e.target.closest && e.target.closest('#fullBtn'))) armBackTrap(); }, true);
 
 
 // ---------- gece / gündüz ----------
@@ -2117,15 +2118,19 @@ function updateFullBtn() {
   $('fullBtn').title = inFullscreen() ? 'Tam ekrandan çık' : 'Tam ekran';
 }
 if (!fsSupported) $('fullBtn').hidden = true;
-$('fullBtn').onclick = async () => {
-  try {
-    if (inFullscreen()) await (document.exitFullscreen || document.webkitExitFullscreen).call(document);
-    else {
-      await (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' });
-      // tam ekranda yatay kilitlenir (desteklenmiyorsa sessizce geçilir)
-      try { await screen.orientation.lock('landscape'); } catch { /* desteklenmiyor */ }
-    }
-  } catch { toast('Tam ekran açılamadı', true); }
+$('fullBtn').onclick = () => {
+  if (inFullscreen()) { Promise.resolve((document.exitFullscreen || document.webkitExitFullscreen).call(document)).catch(() => {}); return; }
+  const fail = why => { if (!inFullscreen()) toast('Tam ekran açılamadı' + (why ? ' (' + why + ')' : '') + '. Menüden "Ana ekrana ekle" ile kurulan uygulama da tam ekrana yakın açılır.', true); };
+  let req;
+  try { req = (fsEl.requestFullscreen || fsEl.webkitRequestFullscreen).call(fsEl, { navigationUI: 'hide' }); }
+  catch (err) { fail(err && err.name); return; }
+  // bazı tarayıcılar isteği ne kabul eder ne reddeder: bir süre sonra hâlâ açılmadıysa söyle
+  const timer = setTimeout(() => fail('tarayıcı yanıt vermedi'), 1500);
+  Promise.resolve(req).then(() => {
+    clearTimeout(timer);
+    // tam ekranda yatay kilitlenir (desteklenmiyorsa sessizce geçilir)
+    try { Promise.resolve(screen.orientation.lock('landscape')).catch(() => {}); } catch { /* desteklenmiyor */ }
+  }, err => { clearTimeout(timer); fail(err && err.name); });
 };
 document.addEventListener('fullscreenchange', () => { updateFullBtn(); render(); });
 document.addEventListener('webkitfullscreenchange', () => { updateFullBtn(); render(); });
