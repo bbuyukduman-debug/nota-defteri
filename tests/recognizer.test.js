@@ -327,6 +327,15 @@ for (let trial = 0; trial < 4; trial++) {
 const ln = (x1, y1, x2, y2, n = 20) => Array.from({ length: n + 1 }, (_, i) => ({ x: x1 + (x2 - x1) * i / n, y: y1 + (y2 - y1) * i / n }));
 const spiral = (x, y, rx = 0.27, ry = 0.24) => Array.from({ length: 30 }, (_, k) => { const a = k / 29 * Math.PI * 2 * 1.6; return { x: x + rx * Math.cos(a), y: y + ry * Math.sin(a) }; });
 check('sapla arasında boşluk kalan küçük baş', sum(recognizeGroup([spiral(10, -0.33, 0.17, 0.32), ln(9.75, 0.45, 9.75, 2.95)], ctxEmpty)), 'q:9');
+// aynı grupta fa'ya natürel: sol dikey, sağa gidip aşağı inen kanca, altta yatay (üç hamlede küçük natürel)
+{
+  const hx = [10, 11.5, 14, 15.3], hy = [-1, -0.5, 0, 0.5];
+  const hook = [[12.6, -0.3], [12.9, -0.32], [13.25, -0.38], [13.25, 0.1], [13.2, 0.7]].flatMap(([x, y], i, a) => i ? ln(a[i - 1][0], a[i - 1][1], x, y, 8).slice(1) : [{ x, y }]);
+  const st = [spiral(hx[0], hy[0]), spiral(hx[1], hy[1]), ln(12.6, -0.95, 12.62, 0.4), hook, ln(12.4, 0.36, 13.45, 0.3), spiral(hx[2], hy[2]), spiral(hx[3], hy[3])];
+  hx.forEach((x, i) => st.push(ln(x - 0.25, hy[i] + 0.1, x - 0.25, 3.2)));
+  st.push(ln(9.75, 3.2, 15.05, 3.2), ln(9.75, 2.6, 15.05, 2.6));
+  check('16\'lık grubun içinde natürel', sum(recognizeGroup(st, ctxEmpty)), '16:10 16:9 16:8n 16:7 beam1');
+}
 
 console.log(`\n${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

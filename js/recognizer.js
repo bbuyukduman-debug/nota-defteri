@@ -644,6 +644,7 @@ function classifyAccidental(strokeList, prims, ctx) {
   const custom = res && ctx.pd.templates.some(t => t.custom && t.name === res.name) && res.score < PD_THRESHOLD * 0.6;
   const taught = res && ctx.pd.templates.some(t => t.taught && t.name === res.name) && res.score < PD_THRESHOLD * 0.6;
   if (taught) return { name: res.name, score: res.score };
+  if (allowed.includes('natural') && hookNatural(strokeList)) return { name: 'natural', score: PD_THRESHOLD * 0.5, structural: true };
   // Öğret ile açıkça tanıtılan yazım her zaman önce gelir (yukarıda). Kütüphane/kendini tanıt örneklerinden
   // otomatik öğrenilen şablonlar ise yapı kuralını ezmez: yapı çizgi/halka SAYISINA bakar, şablon eşleşmesi (şekil
   // benzerliği) sayıyı ayırt edemez; benzer diyezlerin (♯, koma, küçük/büyük mücenneb) şablonları birbirini ezmesin. Yapının kesin olduğu
@@ -674,6 +675,30 @@ function classifyAccidental(strokeList, prims, ctx) {
   }
   if (res && res.score < PD_THRESHOLD) return { name: res.name, score: res.score };
   return null;
+}
+
+/** Üç hamlede küçük natürel: sol dikey, ortadan sağa gidip aşağı inen "⌐|" kanca, altta yatay çizgi.
+ *  ♭ kapalı karnından ayrımı: yatay sol dikeyin soluna taşar, sağ dikey yatayın altına iner. */
+function hookNatural(strokeList) {
+  if (strokeList.length < 3 || strokeList.length > 4) return false;
+  let info = strokeList.map(st => { const b = bbox(st); return { st, b, dx: st[st.length - 1].x - st[0].x, dy: st[st.length - 1].y - st[0].y }; });
+  const isV = o => Math.abs(o.dy) >= 0.6 && Math.abs(o.dy) > 2 * Math.abs(o.dx);
+  // sol dikey iki kez çizilmiş olabilir (üstünden geçme): kısa olanı at
+  if (info.length === 4) {
+    const vs = info.filter(isV);
+    if (vs.length !== 2 || Math.abs(vs[0].b.cx - vs[1].b.cx) > 0.2) return false;
+    info = info.filter(o => o !== (vs[0].b.h < vs[1].b.h ? vs[0] : vs[1]));
+  }
+  const V = info.find(isV);
+  const H = info.find(o => o !== V && o.b.w >= 0.6 && o.b.h <= 0.3 * o.b.w);
+  const K = info.find(o => o !== V && o !== H);
+  if (!V || !H || !K) return false;
+  // kanca: önce sağa (en az 0,35), sonra aşağı (en az 0,4)
+  const k = K.st, i = k.reduce((m, q, j) => (q.x > k[m].x ? j : m), 0);
+  if (k[i].x - k[0].x < 0.35 || Math.abs(k[i].y - k[0].y) > 0.3 || bbox(k.slice(i)).maxY - k[i].y < 0.4) return false;
+  const hy = H.b.minY + H.b.h / 2, vx = (V.b.minX + V.b.maxX) / 2;
+  return V.b.minY < K.b.minY - 0.2 && Math.abs(k[0].x - vx) < 0.35 && K.b.maxY - hy > 0.1 && H.b.minX < V.b.minX - 0.05 &&
+    hy > K.b.minY + 0.25 && V.b.maxY > hy - 0.3;
 }
 
 /** Sınır kutusunun dört köşesindeki (üst/alt %22, sol/sağ %30) mürekkep */
@@ -1513,7 +1538,12 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   const accStrokeIdx = [...leftover.keys()].filter(i => {
     const fullyLeft = prims.filter(p => p.strokeIndex === i).every(p => !used.has(p));
     const b = bbox(strokes[i]);
-    return fullyLeft && b.cx < minHeadX + 0.2;
+    if (!fullyLeft) return false;
+    if (b.cx < minHeadX + 0.2) return true;
+    // grubun ortasındaki arıza (ör. kirişli 16'lıkların üçüncüsüne natürel): sağında, yakında bir baş var, başlara değmiyor
+    return heads.some(h => h.box.minX > b.maxX - 0.3 && h.box.minX - b.maxX < 1.6 && Math.abs(h.box.cy - b.cy) < 1.6 &&
+      b.maxY > h.box.minY - 0.2 && b.minY < h.box.maxY + 0.2) &&
+      !heads.some(h => h.box.minX < b.maxX - 0.15 && h.box.maxX > b.minX + 0.15 && h.box.minY < b.maxY && h.box.maxY > b.minY);
   });
   if (accStrokeIdx.length) {
     // x'e göre kümelere ayır (birden çok arıza olabilir)
