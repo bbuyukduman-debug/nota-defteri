@@ -267,8 +267,8 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
         // volta parantezi ya da tekrar çizgisinin üstündeyse onların da üstüne
         const over = [...voltas.values()].filter(v => s.x > v.x - 2.2 && s.x < v.end + 2.2).map(v => v.y - 0.35);
         const top = Math.min(-1.0, ...over, ...near.map(g => noteExtent(g, true) - 0.15));
-        box = { minX: s.x - 0.8, maxX: s.x + 0.8, minY: top - 2.0, maxY: top };
-        geoms.set(s.id, { type: 'nav', sym: s, y: top - 1.0 });
+        box = { minX: s.x - 1.35, maxX: s.x + 1.35, minY: top - 2.6, maxY: top };
+        geoms.set(s.id, { type: 'nav', sym: s, y: top - 1.3 });
       } else {
         // D.C., Fin/Son: portenin altında, ölçü sonundaki çizgiye yaslı
         const bar = syms.filter(b => b.type === 'bar' && b.x >= s.x - 0.8).sort((p, q) => p.x - q.x)[0];
@@ -294,9 +294,13 @@ export function navSvg(kind, x, y, text) {
       `<line x1="${f(x - 0.95)}" x2="${f(x + 0.95)}" y1="${f(y)}" y2="${f(y)}" stroke="currentColor" stroke-width="0.13"/>`;
   }
   if (kind === 'segno') {
-    return `<path d="M${f(x + 0.42)} ${f(y - 0.55)} C${f(x + 0.3)} ${f(y - 0.9)} ${f(x - 0.55)} ${f(y - 0.85)} ${f(x - 0.45)} ${f(y - 0.3)} C${f(x - 0.35)} ${f(y + 0.05)} ${f(x + 0.45)} ${f(y - 0.05)} ${f(x + 0.45)} ${f(y + 0.35)} C${f(x + 0.45)} ${f(y + 0.85)} ${f(x - 0.35)} ${f(y + 0.9)} ${f(x - 0.45)} ${f(y + 0.55)}" fill="none" stroke="currentColor" stroke-width="0.2" stroke-linecap="round"/>` +
-      `<line x1="${f(x - 0.6)}" x2="${f(x + 0.6)}" y1="${f(y + 0.8)}" y2="${f(y - 0.8)}" stroke="currentColor" stroke-width="0.12"/>` +
-      `<circle cx="${f(x - 0.55)}" cy="${f(y - 0.05)}" r="0.15" fill="currentColor"/><circle cx="${f(x + 0.55)}" cy="${f(y + 0.05)}" r="0.15" fill="currentColor"/>`;
+    // eğik S, üstünden sol alttan sağ üste çizgi, S'nin iki yanında (dışında) birer nokta
+    const k = 1.15, P = (a, b) => `${f(x + a * k)} ${f(y + b * k)}`;
+    const S = `M${P(0.5, -0.62)} C${P(0.42, -1.02)} ${P(-0.62, -1.0)} ${P(-0.55, -0.42)} C${P(-0.48, 0.02)} ${P(0.55, -0.06)} ${P(0.55, 0.42)} C${P(0.62, 1.0)} ${P(-0.42, 1.02)} ${P(-0.5, 0.62)}`;
+    return `<path d="${S}" fill="none" stroke="currentColor" stroke-width="0.24" stroke-linecap="round"/>` +
+      `<circle cx="${f(x + 0.5 * k)}" cy="${f(y - 0.62 * k)}" r="0.17" fill="currentColor"/><circle cx="${f(x - 0.5 * k)}" cy="${f(y + 0.62 * k)}" r="0.17" fill="currentColor"/>` +
+      `<line x1="${f(x - 0.72 * k)}" x2="${f(x + 0.72 * k)}" y1="${f(y + 1.0 * k)}" y2="${f(y - 1.0 * k)}" stroke="currentColor" stroke-width="0.13"/>` +
+      `<circle cx="${f(x - 0.98 * k)}" cy="${f(y + 0.12 * k)}" r="0.17" fill="currentColor"/><circle cx="${f(x + 0.98 * k)}" cy="${f(y - 0.12 * k)}" r="0.17" fill="currentColor"/>`;
   }
   return `<text class="navtext" x="${f(x)}" y="${f(y)}" text-anchor="end">${text || (kind === 'dc' ? 'D.C.' : 'Son')}</text>`;
 }
