@@ -205,14 +205,14 @@ export function mscxToMusicXML(mscxText) {
     const grid = beamGrid(time); // kiriş grupları (dörtlük cinsinden sınırlar)
     const groupOf = p => { let i = 0; while (i < grid.length - 1 && p >= grid[i] - 1e-6) i++; return i; };
     for (const el of voice.children) {
-      if (el.name === 'Tuplet') { tuplet = { first: true }; continue; }
+      if (el.name === 'Tuplet') { tuplet = { first: true, n: parseInt(txt(el, 'actualNotes') || '3', 10), normal: parseInt(txt(el, 'normalNotes') || '2', 10) }; continue; }
       if (el.name === 'endTuplet') { if (noteRecs.length) noteRecs[noteRecs.length - 1].tupletStop = true; tuplet = null; continue; }
       if (el.name !== 'Chord' && el.name !== 'Rest') continue;
       const grace = ['acciaccatura', 'appoggiatura', 'grace4', 'grace16', 'grace32', 'grace8after', 'grace16after', 'grace32after'].some(g => kid(el, g));
       let type = TYPE[txt(el, 'durationType')] || null, dots = parseInt(txt(el, 'dots') || '0', 10);
       if (!type) { const f = fracToType(txt(el, 'duration') || `${time[0]}/${time[1]}`); type = f.type; dots = f.dots; }
-      const beats = BEATS[type] * (dots === 1 ? 1.5 : dots === 2 ? 1.75 : 1) * (tuplet ? 2 / 3 : 1);
-      const rec = { el, type, dots, grace, rest: el.name === 'Rest', tuplet: !!tuplet, tupletStart: tuplet && tuplet.first, pos, beats };
+      const beats = BEATS[type] * (dots === 1 ? 1.5 : dots === 2 ? 1.75 : 1) * (tuplet ? tuplet.normal / tuplet.n : 1);
+      const rec = { el, type, dots, grace, rest: el.name === 'Rest', tuplet: tuplet ? { n: tuplet.n, normal: tuplet.normal } : null, tupletStart: tuplet && tuplet.first, pos, beats };
       if (tuplet) tuplet.first = false;
       // kiriş: usûl düzümüne göre grup; MuseScore ayarı önceliklidir
       //   mid / begin16 / begin32 → kirişi sürdür, begin → yeni kiriş, no → kirişsiz
@@ -231,7 +231,7 @@ export function mscxToMusicXML(mscxText) {
     for (const rec of noteRecs) {
       const { el } = rec;
       const dot = '<dot/>'.repeat(rec.dots);
-      const tm = rec.tuplet ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '';
+      const tm = rec.tuplet ? `<time-modification><actual-notes>${rec.tuplet.n}</actual-notes><normal-notes>${rec.tuplet.normal}</normal-notes></time-modification>` : '';
       const bg = rec.beamGroup && rec.beamGroup.idx.length > 1 ? rec.beamGroup : null;
       const bi = bg ? bg.idx.indexOf(noteRecs.indexOf(rec)) : -1;
       const beam = bg ? `<beam number="1">${bi === 0 ? 'begin' : bi === bg.idx.length - 1 ? 'end' : 'continue'}</beam>` : '';

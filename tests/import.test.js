@@ -80,5 +80,20 @@ check('dış: 1./2. son', e.doc.symbols.filter(s => s.type === 'volta').map(v =>
 check('dış: uyarılar', e.warnings.length, 2);
 check('dış: çalınış (tekrar + sonlar)', expandRepeats(e.doc).filter(v => v.kind === 'note').map(v => v.pitches[0].d), [34, 35, 36, 34, 35, 38]);
 check('xml okuyucu: varlıklar', parseXML('<a b="x&amp;y">1 &lt; 2</a>').children[0].text, '1 < 2');
+// n'leme gidiş-dönüş: 5'leme ve 6'lama MusicXML'de doğru oranla, geri okununca aynı
+{
+  const d = newDoc();
+  d.symbols.push({ id: 'ts', type: 'timesig', staff: 0, x: 9, num: 2, den: 4 });
+  let x = 12;
+  for (let k = 0; k < 5; k++) { d.symbols.push({ id: 'f' + k, type: 'note', staff: 0, x, dur: '16', dots: 0, heads: [{ p: 4, acc: null }], tuplet: 'T5', tupletN: 5, beam: 'B5' }); x += 1.2; }
+  for (let k = 0; k < 6; k++) { d.symbols.push({ id: 's' + k, type: 'note', staff: 0, x, dur: '16', dots: 0, heads: [{ p: 5, acc: null }], tuplet: 'T6', tupletN: 6, beam: 'B6' }); x += 1.2; }
+  d.symbols.push({ id: 'bb', type: 'bar', staff: 0, x, kind: 'single' });
+  const xml = toMusicXML(d);
+  check("xml: 5'leme 5:4", /<actual-notes>5<\/actual-notes><normal-notes>4<\/normal-notes>/.test(xml), true);
+  check("xml: 6'lama 6:4", /<actual-notes>6<\/actual-notes><normal-notes>4<\/normal-notes>/.test(xml), true);
+  const back = importMusicXML(xml, 60).doc.symbols.filter(s => s.tuplet);
+  const groups = [...new Set(back.map(s => s.tuplet))].map(t => back.filter(s => s.tuplet === t).map(s => s.tupletN || 3));
+  check("geri okuma: 5'leme ve 6'lama", groups.map(g => g.length + 'x' + g[0]), ['5x5', '6x6']);
+}
 console.log(`\nİçe aktarma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

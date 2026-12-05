@@ -408,11 +408,14 @@ export function importMusicXML(xmlText, lineWidth = 60) {
           sym.lyric = { cont: true };
         }
       }
-      // üçleme (3:2)
+      // n'leme (3:2, 5:4, 6:4 …)
       const tm = kid(el, 'time-modification');
-      if (tm && num(tm, 'actual-notes') === 3 && num(tm, 'normal-notes') === 2) {
-        if (!tupletId || tupletCount >= 3) { tupletId = 't' + id++; tupletCount = 0; }
+      const tn = tm ? num(tm, 'actual-notes') : 0;
+      if (tm && tn >= 2 && tn <= 9 && num(tm, 'normal-notes') >= 1) {
+        const startHere = kids(kid(el, 'notations') || { children: [] }, 'tuplet').some(t => t.attrs.type === 'start');
+        if (!tupletId || tupletCount >= tn || startHere) { tupletId = 't' + id++; tupletCount = 0; }
         sym.tuplet = tupletId; tupletCount++;
+        if (tn !== 3) sym.tupletN = tn;
         const nota = kid(el, 'notations');
         if (nota && kids(nota, 'tuplet').some(t => t.attrs.type === 'stop')) tupletId = null;
       } else tupletId = null;

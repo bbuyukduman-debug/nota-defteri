@@ -69,5 +69,13 @@ check('çalınış sırası (tekrar + 1./2. son)', played.length, 5 + 3 + 5 + 1)
 const ev = buildEvents(doc).filter(e => e.kind === 'note');
 check('si koma bemolü donanımdan', ev[2].pitches[0].acc, 'b1');
 check('uyarılar', warnings.length >= 1, true);
+// 5'leme (5 onaltılık 4'ün süresinde)
+{
+  const m5 = mscx.replace('<Tuplet><normalNotes>2</normalNotes><actualNotes>3</actualNotes><baseNote>eighth</baseNote></Tuplet>', '<Tuplet><normalNotes>4</normalNotes><actualNotes>5</actualNotes><baseNote>16th</baseNote></Tuplet>')
+    .replace(/(<Tuplet>[\s\S]*?<\/Tuplet>)([\s\S]*?)(<endTuplet\/>)/, (_, t) => t + Array.from({ length: 5 }, () => chord('16th', note(69, 17))).join('') + '<endTuplet/>');
+  const r5 = await importMuseScore('bes.mscx', m5, 60);
+  const t5 = r5.doc.symbols.filter(s => s.tuplet);
+  check("MuseScore 5'leme", [t5.length, t5.every(s => s.tupletN === 5 && s.tuplet === t5[0].tuplet)], [5, true]);
+}
 console.log(`\nMuseScore: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

@@ -2,7 +2,8 @@
 // Duyulan yükseklik <alter> ile (yarım ton cinsinden ondalık), görünen işaret <accidental smufl="…"> ile taşınır.
 
 import { kunyeOf, creditsXml } from './kunye.js';
-import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex } from './model.js';
+import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio } from './model.js';
+const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
 import { ACCS, accCents } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
 
@@ -139,10 +140,10 @@ export function toMusicXML(doc) {
     slurStop.set(s.to, (slurStop.get(s.to) || []).concat(num));
   });
 
-  // üçleme grupları: ilk ve son nota
+  // n'leme grupları: ilk ve son nota (sus da olabilir)
   const tupletPos = new Map();
   const tg = new Map();
-  events.filter(e => e.kind === 'note').map(e => e.syms[0]).forEach(s => { if (s.tuplet) { if (!tg.has(s.tuplet)) tg.set(s.tuplet, []); tg.get(s.tuplet).push(s.id); } });
+  events.filter(e => e.kind === 'note' || e.kind === 'rest').map(e => e.syms[0]).forEach(s => { if (s.tuplet) { if (!tg.has(s.tuplet)) tg.set(s.tuplet, []); tg.get(s.tuplet).push(s.id); } });
   for (const ids of tg.values()) { tupletPos.set(ids[0], 'start'); tupletPos.set(ids[ids.length - 1], 'stop'); }
 
   // kiriş durumları
@@ -225,11 +226,11 @@ export function toMusicXML(doc) {
       const dur = Math.round(ev.beats * DIV);
       if (ev.kind === 'rest') {
         const s = ev.syms[0];
-        xml += `      <note><rest/><duration>${dur}</duration><voice>1</voice><type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}${s.tuplet ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : ''}</note>\n`;
+        xml += `      <note><rest/><duration>${dur}</duration><voice>1</voice><type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}${s.tuplet ? timeMod(s) : ''}</note>\n`;
         continue;
       }
       const first = ev.syms[0];
-      const tup = first.tuplet ? '<time-modification><actual-notes>3</actual-notes><normal-notes>2</normal-notes></time-modification>' : '';
+      const tup = first.tuplet ? timeMod(first) : '';
       // çarpmalar asıl notadan önce (süresiz)
       for (const g of ev.graces || []) {
         const gh = (first.graces || []).find(x => diatonic(clef, x.p) === g.d);
