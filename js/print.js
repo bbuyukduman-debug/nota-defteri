@@ -19,6 +19,9 @@ const MARKS = new Set(['slur', 'volta']);
 const BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
 const beatsOf = s => (BEATS[s.dur] || 1) * (s.dots === 2 ? 1.75 : s.dots === 1 ? 1.5 : 1) * (s.tuplet ? 2 / 3 : 1);
 
+const MAX_STRETCH = 1.45;
+const SLOT = new Set(['note', 'rest', 'bar', 'clef', 'keysig', 'timesig']);
+
 /** Bir satırın notalarını ölçülere böl (ölçü çizgisi ölçünün sonundadır) */
 function measuresOf(doc, si) {
   const z = zonesFor(doc, si);
@@ -131,7 +134,7 @@ function breakLines(measures, availFirst, availRest, isDocEnd) {
 
 /** Yazdırma belgesi */
 export function buildPrintDoc(doc) {
-  const out = { ...doc, print: true, staves: [], symbols: [], measureNos: [], staffEnds: [] };
+  const out = { ...doc, print: true, staves: [], symbols: [], measureNos: [], staffEnds: [], stretch: [] };
   let nextId = 1;
   const id = () => 'p' + (nextId++);
   const idMap = new Map();
@@ -202,7 +205,22 @@ export function buildPrintDoc(doc) {
       const tail = lastBarIt ? lastM.width - lastBarIt.x : 0;
       let r = (W - 0.6 - start) / Math.max(1, natural - tail);
       if (docLast) r = Math.min(1, r);
-      r = Math.max(0.6, Math.min(r, 2.2));
+      // seyrek satır aşırı gerilmesin: oran en çok MAX_STRETCH; kalan boşluk notalar/çizgiler arasına eşit dağıtılır
+      // (uzun notaların ardında dev boşluklar olmaz, satır yine sağ kenarda biter)
+      const full = r;
+      r = Math.max(0.6, Math.min(r, MAX_STRETCH));
+      out.stretch[li] = r;
+      const slotXs = [];
+      {
+        let cur = start - cut * r;
+        for (const m of lm) {
+          for (const it of m.items) if (!skip.has(it) && !it.mark && SLOT.has(it.sym.type)) slotXs.push(cur + it.x * r);
+          cur += m.width * r;
+        }
+      }
+      const uniq = [...new Set(slotXs.map(x => Math.round(x * 1000) / 1000))].sort((a, b) => a - b);
+      const extra = !docLast && lastBarIt && full > r && uniq.length > 1 ? (W - 0.6 - start) * (1 - r / full) / (uniq.length - 1) : 0;
+      const shift = x => { if (!extra) return 0; let n = 0; for (const u of uniq) if (u <= x + 0.001) n++; return Math.max(0, n - 1) * extra; };
       let cursor = start - cut * r;
       runClef = lineClef;
       for (const m of lm) {
@@ -215,8 +233,12 @@ export function buildPrintDoc(doc) {
           c.id = id();
           idMap.set(s.id, c.id);
           c.staff = li;
-          c.x = it.mark && m === first && cut ? Math.max(start, cursor + it.x * r) : cursor + it.x * r;
-          if (c.type === 'volta') c.endX = s.endX != null && m.src && s.endX <= m.src.end + 0.01 ? cursor + m.width * r - 0.4 : null;
+          const x0 = cursor + it.x * r;
+          c.x = (it.mark && m === first && cut ? Math.max(start, x0) : x0) + shift(x0);
+          if (c.type === 'volta') {
+            const e0 = cursor + m.width * r - 0.4;
+            c.endX = s.endX != null && m.src && s.endX <= m.src.end + 0.01 ? e0 + shift(e0) : null;
+          }
           out.symbols.push(c);
         }
         cursor += m.width * r;
