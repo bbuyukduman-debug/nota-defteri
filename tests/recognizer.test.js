@@ -1,5 +1,6 @@
 // Tanıyıcı testi: gürültülü sentetik "el yazısı" çizgileriyle.
 import { recognizeGroup, createPDollar, yFromPos, awaitingStems } from '../js/recognizer.js';
+import { DEFAULT_TEMPLATES } from '../js/templates.js';
 
 let seed = 7;
 const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
@@ -298,6 +299,29 @@ for (let trial = 0; trial < 4; trial++) {
   check('ek çizgili başlar: sap bekleniyor', awaitingStems([line(4.3, -1, 5.7, -1), scribble(5, -1), scribble(6.8, -0.5)]), true);
   check('saplı nota: beklemez', awaitingStems([scribble(5, y5), line(5.6, y5, 5.6, y5 - 3.4), scribble(7, y5)]), false);
   check('tek baş (birlik): beklemez', awaitingStems([ellipse(5, y5)]), false);
+}
+
+// ölçü çizgisinin hemen sağı: ilk notanın natüreli ve aşağı saplı sekizlik ölçü rakamı sanılmaz; üst üste pay/payda yine ölçü
+{
+  const tplOf = n => DEFAULT_TEMPLATES.filter(t => t[0] === n).map(t => t[1]);
+  const place = (st, k, dx, dy) => st.map(a => a.map(p => ({ x: p.x * k + dx + jitter(0.03), y: p.y * k + dy + jitter(0.03) })));
+  const bctx = { notes: [], symbols: [], pd, system: 'aeu', headerEnd: 3.4, firstMusicX: 8, keysigs: [], timesigs: [], bars: [20], barsInfo: [{ id: 'bar', x: 20, kind: 'single' }], voltas: [] };
+  for (const t of tplOf('natural')) {
+    // si'nin natüreli (portenin üstüne taşar) ve sol'ün natüreli (portenin içinde)
+    for (const cy of [-0.6, 1.5]) {
+      const st = place(t, 1.0, 20.8, cy);
+      // ölçü çizgisi olmadan natürel okunan çizim, çizginin hemen sağında da natürel kalmalı
+      if (recognizeGroup(st, { ...bctx, bars: [], barsInfo: [] }).ops.map(o => o.acc).join() !== 'natural') continue;
+      const r = recognizeGroup(st, bctx);
+      check(`çizgiden sonra natürel (y ${cy})`, r.ops.map(o => o.op + ':' + (o.acc || (o.symbol && o.symbol.type))).join(), 'pendingAcc:natural');
+    }
+  }
+  // aşağı saplı sekizlik (baş üstte, sap aşağı, bayrak sapın dibinde)
+  const e8 = [scribble(21.6, -0.5), poly([[21.02, -0.4], [21.0, 2.4], [21.5, 1.9], [21.9, 1.4]])];
+  check('çizgiden sonra aşağı saplı sekizlik', sum(recognizeGroup(e8, bctx)), '8:9');
+  // pay ve payda birlikte: ölçü
+  const ts = [...place(tplOf('n3')[0], 1.0, 20.8, 0.05), ...place(tplOf('n4')[0], 1.0, 20.8, 2.0)];
+  check('çizgiden sonra 3/4', sum(recognizeGroup(ts, bctx)), 'timesig:undefined');
 }
 
 console.log(`\n${pass} geçti, ${fail} kaldı`);

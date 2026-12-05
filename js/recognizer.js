@@ -315,9 +315,14 @@ export function recognizeGroup(strokes, ctx) {
   }
 
   // 4) ölçü rakamları (satır başında ya da ölçü çizgisinden hemen sonra)
-  if (inTimeZone(gbox, ctx)) {
-    const ts = recognizeTimeSig(strokes, gbox, ctx);
-    if (ts) return ts;
+  {
+    const tz = inTimeZone(gbox, ctx);
+    // ölçü çizgisinin hemen sağı çoğu zaman ölçünün ilk notası ya da arızasıdır (otomatik çizgiden sonra da):
+    // orada tek rakam, nota ya da arıza gibi görünüyorsa rakam sayılmaz (natürel "4", aşağı saplı sekizlik "5" olmasın)
+    if (tz && !(tz === 'bar' && notDigitAfterBar(strokes, gbox, ctx))) {
+      const ts = recognizeTimeSig(strokes, gbox, ctx);
+      if (ts) return ts;
+    }
   }
 
   const prims = strokes.flatMap((s, i) => decompose(s, i));
@@ -920,11 +925,29 @@ export function inKeyZone(g, ctx) {
 export function inTimeZone(g, ctx) {
   if (!ctx.zones && g.maxX < firstMusicX(ctx) - 0.2) {
     // anahtarın hemen sağında ya da donanımın hemen sağında
-    if (g.minX < (ctx.headerEnd ?? 3.4) + 3) return true;
-    if ((ctx.keysigs || []).some(k => g.minX > k.box.minX && g.minX - k.box.maxX < 2.5)) return true;
+    if (g.minX < (ctx.headerEnd ?? 3.4) + 3) return 'header';
+    if ((ctx.keysigs || []).some(k => g.minX > k.box.minX && g.minX - k.box.maxX < 2.5)) return 'header';
   }
   const notesX = (ctx.notes || []).map(n => n.x);
-  return (ctx.bars || []).some(bx => g.minX > bx && g.minX - bx < 3.5 && !notesX.some(nx => nx > bx && nx < g.minX));
+  return (ctx.bars || []).some(bx => g.minX > bx && g.minX - bx < 3.5 && !notesX.some(nx => nx > bx && nx < g.minX)) ? 'bar' : false;
+}
+
+/**
+ * Ölçü çizgisinden sonra yazılan çizim rakam değil mi? Pay ile payda birlikte (üst üste) yazılmışsa ya da yarım kalmış
+ * bir ölçü rakamını tamamlıyorsa rakamdır. Tek rakam ise: dolu baş + sapı varsa nota, arıza biçimindeyse arıza.
+ */
+function notDigitAfterBar(strokes, gbox, ctx) {
+  if ((ctx.timesigs || []).some(t => Math.abs(t.x - gbox.cx) < 1.8 && (!t.num || !t.den))) return false;
+  const bs = strokes.map(s => bbox(s));
+  if (bs.some(b => b.cy < 2) && bs.some(b => b.cy >= 2) && gbox.h >= 2.8) return false;
+  // portenin dışına taşan tek rakam yazılmaz
+  if (gbox.minY < -0.6 || gbox.maxY > 4.6) return true;
+  const prims = strokes.flatMap((s, i) => decompose(s, i));
+  const heads = prims.filter(p => p.kind === 'head' && p.filled);
+  const tall = prims.filter(p => (p.kind === 'vline' || p.kind === 'curve' || p.kind === 'short') && p.box.h >= 1.4);
+  if (heads.some(h => tall.some(v => v.strokeIndex !== h.strokeIndex && (stemFits(v, h) || stemFitsLoose(v, h))))) return true;
+  markFlatBowls(prims, ctx.system === 'aeu');
+  return !!classifyAccidental(strokes, prims, { ...ctx, _forceAcc: null });
 }
 
 /** Çizgilerin kendileriyle ve birbirleriyle kesişme sayısı (komşu parçalar sayılmaz) */
