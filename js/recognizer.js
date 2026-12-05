@@ -464,11 +464,13 @@ function promoteFor(prims, v) {
   // yukarı çekilen sapın tepesinden devam eden kıvrım bayraktır (baş değil)
   const flagTail = p => p.fromStemEnd && p.strokeIndex === v.strokeIndex && v.pts[0].y > v.pts[v.pts.length - 1].y;
   const highBlob = p => !flagTail(p) && (blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5));
-  const high = !low && prims.find(p => highBlob(p) && Math.abs(p.box.cy - v.box.minY) <= 0.7 &&
+  // (küçük yazılmış başla tam boy sapın tepesi arasında ~0,5 aralık boşluk kalabilir)
+  const high = !low && prims.find(p => highBlob(p) && (Math.abs(p.box.cy - v.box.minY) <= 0.7 || (v.box.h >= 2.2 && p.box.maxY > v.box.minY - 0.6 && p.box.maxY < v.box.minY + 0.3)) &&
     p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sx + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + 0.9);
   const b = low || high;
   if (!b) return;
-  const cy = Math.max(v.box.minY - 0.3, Math.min(v.box.maxY + 0.3, b.box.cy));
+  const gapHead = high && v.box.h >= 2.2 && b.box.maxY < v.box.minY - 0.25 && b.box.w <= 0.6 && b.box.h >= 0.3; // sapa değmeyen küçük baş: kendi yüksekliği
+  const cy = gapHead ? b.box.cy : Math.max(v.box.minY - 0.3, Math.min(v.box.maxY + 0.3, b.box.cy));
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
   const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
@@ -1225,7 +1227,7 @@ function stemFitsLoose(stem, head) {
   if (stem.box.maxY >= hb.minY - 1.0 && stem.box.maxY <= hb.maxY + 0.6 && stem.box.minY < hb.minY - 1.0 &&
     sx >= hb.cx - 0.15 && sx <= hb.maxX + 1.0) return 'up';
   if (stem.box.minY >= hb.minY - 0.6 && stem.box.minY <= hb.maxY + 1.0 && stem.box.maxY > hb.maxY + 1.0 &&
-    sx >= hb.minX - 1.0 && sx <= hb.cx + 0.15) return 'down';
+    sx >= hb.minX - 1.0 && sx <= hb.cx + 0.3) return 'down';
   return null;
 }
 

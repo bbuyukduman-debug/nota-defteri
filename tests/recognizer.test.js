@@ -323,6 +323,10 @@ for (let trial = 0; trial < 4; trial++) {
   const ts = [...place(tplOf('n3')[0], 1.0, 20.8, 0.05), ...place(tplOf('n4')[0], 1.0, 20.8, 2.0)];
   check('çizgiden sonra 3/4', sum(recognizeGroup(ts, bctx)), 'timesig:undefined');
 }
+// kullanıcı 16'lık grubu (la-sol-fa-mi, saplar aşağı): sapın tepesine değmeyen küçük baş kendi yüksekliğinde okunur
+const ln = (x1, y1, x2, y2, n = 20) => Array.from({ length: n + 1 }, (_, i) => ({ x: x1 + (x2 - x1) * i / n, y: y1 + (y2 - y1) * i / n }));
+const spiral = (x, y, rx = 0.27, ry = 0.24) => Array.from({ length: 30 }, (_, k) => { const a = k / 29 * Math.PI * 2 * 1.6; return { x: x + rx * Math.cos(a), y: y + ry * Math.sin(a) }; });
+check('sapla arasında boşluk kalan küçük baş', sum(recognizeGroup([spiral(10, -0.33, 0.17, 0.32), ln(9.75, 0.45, 9.75, 2.95)], ctxEmpty)), 'q:9');
 
 console.log(`\n${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
