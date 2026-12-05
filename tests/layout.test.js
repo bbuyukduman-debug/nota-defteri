@@ -204,5 +204,14 @@ function linesDoc(clefs, keys = []) {
   check('uzun yükselen grupta kiriş en çok 1 aralık eğik', rise(beams.find(b => b.id === 'up')) <= 1.0001, true);
   check('iç bükey grupta kiriş yatay', beams.find(b => b.id === 'cv').slope, 0);
 }
+// --- üçleme rakamı yerleşimde (satır yüksekliğine katılır; PDF'te kırpılmaz) ---
+{
+  const d = newDoc('scroll');
+  d.system = 'west';
+  [0, 1, 2].forEach(i => d.symbols.push({ id: 't' + i, type: 'note', staff: 0, x: 14 + i * 2, dur: 'e', dots: 0, heads: [{ p: 9, acc: null }], beam: 'b', tuplet: 'tp' }));
+  const { tuplets, geoms } = layoutStaff(d, 0);
+  check('üçleme yerleşimi var', tuplets.length, 1);
+  check('aşağı saplı üçlemede rakam kirişin altında', tuplets[0].box.minY > Math.max(...[0, 1, 2].map(i => geoms.get('t' + i).tip)), true);
+}
 console.log(`\nTek porte: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

@@ -266,6 +266,7 @@ function lineExtent(lay, hasLyric) {
     top = Math.min(top, g.box.minY - 0.4);
     bot = Math.max(bot, g.box.maxY + 0.4);
   }
+  for (const t of lay.tuplets || []) { top = Math.min(top, t.box.minY - 0.4); bot = Math.max(bot, t.box.maxY + 0.4); }
   if (hasLyric) bot = Math.max(bot, Math.min(8.3, Math.max(6.7, bot - 0.4 + 1.7)) + 0.8);
   return { top, bot };
 }

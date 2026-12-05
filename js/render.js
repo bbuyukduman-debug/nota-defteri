@@ -162,6 +162,25 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     beams.push({ id, dir, gs, x0, y0, slope });
   }
 
+  // üçlemeler: "3" grubun sap/kiriş tarafında (kirişsizse köşeli parantezle); satır yüksekliğine katılır
+  const tuplets = [];
+  {
+    const byId = new Map();
+    for (const n of notes.slice().sort((p, q) => p.x - q.x)) if (n.tuplet) {
+      if (!byId.has(n.tuplet)) byId.set(n.tuplet, []);
+      byId.get(n.tuplet).push(geoms.get(n.id));
+    }
+    for (const grp of byId.values()) {
+      const up = grp.filter(q => q.dir === 'up').length >= grp.length / 2;
+      const xs = grp.map(q => q.sym.x), x1 = Math.min(...xs) - 0.6, x2 = Math.max(...xs) + 0.6;
+      const ys = grp.map(q => q.hasStem ? q.tip : (up ? q.top : q.bot));
+      const beamed = grp.every(q => q.beamed);
+      // y: rakamın taban çizgisi
+      const y = up ? Math.min(-0.3, ...ys) - 0.45 : Math.max(4.3, ...ys) + 1.5;
+      tuplets.push({ grp, up, x1, x2, y, beamed, box: { minX: x1, maxX: x2, minY: y - 1.2, maxY: y + 0.15 } });
+    }
+  }
+
   // volta parantezleri: altındaki notalar yüksekse yukarı çıkar (y = parantezin yatay çizgisi)
   const voltas = new Map();
   for (const s of syms) if (s.type === 'volta') {
@@ -247,7 +266,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     }
     if (geoms.get(s.id)) geoms.get(s.id).box = box;
   }
-  return { geoms, beams };
+  return { geoms, beams, tuplets };
 }
 
 /** Dönüş işareti: senyö (𝄋) ve coda (𝄌) ortası (x, y) verilir; D.C./Fin/Son yazısı sağ ucu x'te, taban çizgisi y'de */
@@ -683,17 +702,11 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     prevLast = staffNotes.length ? staffNotes[staffNotes.length - 1] : null;
 
     // üçlemeler: grubun üstünde/altında "3" (kirişsizse köşeli parantezle)
-    const tuplets = new Map();
-    for (const q of staffNotes) if (q.sym.tuplet) { if (!tuplets.has(q.sym.tuplet)) tuplets.set(q.sym.tuplet, []); tuplets.get(q.sym.tuplet).push(q); }
-    for (const grp of tuplets.values()) {
-      const up = grp.filter(q => q.dir === 'up').length >= grp.length / 2;
-      const xs = grp.map(q => q.sym.x), x1 = Math.min(...xs) - 0.6, x2 = Math.max(...xs) + 0.6;
+    for (const { grp, up, x1, x2, y: base, beamed } of lay.tuplets) {
       if (!vis(x1, x2)) continue;
-      const ys = grp.map(q => q.hasStem ? q.tip : (up ? q.top : q.bot));
-      const y = up ? Math.min(-0.3, ...ys) - 0.9 : Math.max(4.3, ...ys) + 1.6;
-      const beamed = grp.every(q => q.beamed);
+      const y = base - 0.5;
       const sel = grp.some(q => isSel(q.sym.id)) ? ' selected' : '';
-      let body = `<text class="tupletnum" x="${f((x1 + x2) / 2)}" y="${f(y + 0.5)}" text-anchor="middle">3</text>`;
+      let body = `<text class="tupletnum" x="${f((x1 + x2) / 2)}" y="${f(base)}" text-anchor="middle">3</text>`;
       if (!beamed) {
         const hy = y + (up ? 0.35 : -0.35), m = (x1 + x2) / 2;
         body += `<path d="M${f(x1)} ${f(hy + (up ? 0.4 : -0.4))} L${f(x1)} ${f(hy)} L${f(m - 0.5)} ${f(hy)} M${f(m + 0.5)} ${f(hy)} L${f(x2)} ${f(hy)} L${f(x2)} ${f(hy + (up ? 0.4 : -0.4))}" stroke="currentColor" stroke-width="0.09" fill="none"/>`;
