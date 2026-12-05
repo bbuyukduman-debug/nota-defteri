@@ -134,5 +134,22 @@ check('xml: süreler tam sayı', [...tx.matchAll(/<duration>([^<]+)<\/duration>/
   check("5'leme (6 denemenin en az 5'i)", ok5 >= 5, true);
   check("6'lama (6 denemenin en az 5'i)", ok6 >= 5, true);
 }
+// --- çatal (crescendo / decrescendo) ---
+{
+  const hctx = { pd: createPDollar(), notes: [], symbols: [], system: 'west' };
+  const op = r => r.ops[0] && r.ops[0].op === 'addSymbol' && r.ops[0].symbol.type === 'hairpin' ? r.ops[0].symbol : null;
+  const c2 = op(recognizeGroup([poly([[10, 6.2], [16, 5.5]]), poly([[10, 6.2], [16, 6.9]])], hctx));
+  check('iki hamle < crescendo', c2 && [c2.kind, c2.place, Math.round(c2.x), Math.round(c2.endX)], ['cresc', 'below', 10, 16]);
+  const c1 = op(recognizeGroup([poly([[16, 5.5], [10, 6.2], [16, 6.9]])], hctx));
+  check('tek hamle < crescendo', c1 && c1.kind, 'cresc');
+  const d1 = op(recognizeGroup([poly([[10, 5.4], [15, 6.0], [10, 6.6]])], hctx));
+  check('tek hamle > decrescendo', d1 && d1.kind, 'dim');
+  const d2 = op(recognizeGroup([poly([[10, -2.6], [14, -2.0]]), poly([[10, -1.4], [14, -2.0]])], hctx));
+  check('üstte > decrescendo', d2 && [d2.kind, d2.place], ['dim', 'above']);
+  check('alttaki yay çatal değil', op(recognizeGroup([arc(10, 16, 5.6, 0.9)], hctx)), null);
+  check('düz çizgi çatal değil', op(recognizeGroup([poly([[10, 6], [16, 6.1]])], hctx)), null);
+  check('volta parantezi çatal değil', op(recognizeGroup([poly([[10, -1.2], [10, -2.6], [16, -2.6]])], hctx)), null);
+  check('dar < aksan gibi küçük işaret çatal değil', op(recognizeGroup([poly([[11.4, 5.6], [10, 6], [11.4, 6.4]])], hctx)), null);
+}
 console.log(`\nİşaretler: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

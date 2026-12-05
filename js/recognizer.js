@@ -329,6 +329,12 @@ export function recognizeGroup(strokes, ctx) {
   const up = recognizeAccUpgrade(strokes, gbox, ctx);
   if (up) return up;
 
+  // 2b) çatal (crescendo <, decrescendo >): portenin altında ya da üstünde, bir ucu kapalı iki uzun düz çizgi
+  if (gbox.minY > 3.9 || gbox.maxY < 0.1) {
+    const hp = recognizeHairpin(strokes, gbox);
+    if (hp) return hp;
+  }
+
   // 3a) 1./2. son: parantez çizgisi portenin üstünde; altına yazılan rakam ve noktası üst çizgiye değebilir
   {
     const v = recognizeVolta(strokes, gbox, ctx);
@@ -875,6 +881,37 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
     if (v) return { ops: [{ op: 'modify', id: v.id, changes: { endX: bb.maxX } }], label: `${v.n}. son` };
   }
   return null;
+}
+
+// ---------- çatal (crescendo / decrescendo) ----------
+// Geniş ve basık; bir ucunda çizgiler birleşir (dar), öbür ucunda açılır. Tüm mürekkep tepe noktasından açık uca
+// giden iki düz çizginin üstündedir (yay, parantez ya da yazı değildir). Bir ya da iki hamlede çizilir.
+export function recognizeHairpin(strokes, gbox) {
+  if (strokes.length > 3 || gbox.w < 2.0 || gbox.h < 0.35 || gbox.h > 2.6 || gbox.w < 1.8 * gbox.h) return null;
+  const pts = strokes.flatMap(st => resample(st, 0.08));
+  const slice = (x0, x1) => { const ys = pts.filter(p => p.x >= x0 && p.x <= x1).map(p => p.y); return ys.length ? { min: Math.min(...ys), max: Math.max(...ys), n: ys.length } : null; };
+  const k = Math.max(0.3, 0.12 * gbox.w);
+  const L = slice(gbox.minX, gbox.minX + k), R = slice(gbox.maxX - k, gbox.maxX);
+  if (!L || !R) return null;
+  const sL = L.max - L.min, sR = R.max - R.min;
+  let kind = null;
+  if (sR >= 0.45 && sL < 0.35 * sR) kind = 'cresc';
+  else if (sL >= 0.45 && sR < 0.35 * sL) kind = 'dim';
+  if (!kind) return null;
+  const apex = kind === 'cresc' ? { x: gbox.minX, y: (L.min + L.max) / 2 } : { x: gbox.maxX, y: (R.min + R.max) / 2 };
+  const open = kind === 'cresc' ? R : L, ox = kind === 'cresc' ? gbox.maxX : gbox.minX;
+  const lines = [{ x: ox, y: open.min }, { x: ox, y: open.max }].map(e => {
+    const dx = e.x - apex.x, dy = e.y - apex.y, l = Math.hypot(dx, dy);
+    return p => Math.abs((p.x - apex.x) * dy - (p.y - apex.y) * dx) / l;
+  });
+  let n0 = 0, n1 = 0;
+  for (const p of pts) {
+    const d0 = lines[0](p), d1 = lines[1](p);
+    if (Math.min(d0, d1) > 0.28) return null; // çizgilerin dışında mürekkep: çatal değil
+    if (d0 < d1) n0++; else n1++;
+  }
+  if (Math.min(n0, n1) < 0.25 * pts.length) return null;
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'hairpin', x: gbox.minX, endX: gbox.maxX, kind, place: gbox.cy < 2 ? 'above' : 'below' } }], label: kind === 'cresc' ? 'Crescendo (<)' : 'Decrescendo (>)' };
 }
 
 // ---------- 1./2. son ----------
