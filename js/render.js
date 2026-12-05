@@ -4,7 +4,7 @@ import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
-import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar } from './model.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -496,6 +496,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
   };
   const isSel = id => id != null && (opts.selected === id || !!(opts.multi && opts.multi.has(id)));
   const courtesy = courtesyAccs(doc);
+  const finalBar = autoFinalBar(doc); // eserin son çizgisi kalın bitiş çizgisi olarak çizilir
   // ölçü denetimi: fazla/eksik vuruşlu ölçüler (yalnız ekranda)
   const measures = opts.checkMeasures || opts.guide ? checkMeasures(doc) : [];
   const badSegs = opts.checkMeasures ? measures.filter(m => m.status === 'over' || m.status === 'under')
@@ -646,8 +647,9 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         body += `<text class="timesig" x="${f(s.x)}" y="1.85" text-anchor="middle">${s.num || '?'}</text>` +
           `<text class="timesig" x="${f(s.x)}" y="3.85" text-anchor="middle">${s.den || '?'}</text>`;
       } else if (geo.type === 'bar') {
-        if (s.kind === 'double') body += `<line x1="${f(s.x - 0.35)}" y1="0" x2="${f(s.x - 0.35)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;
-        else if (s.kind === 'final') body += `<line x1="${f(s.x - 0.5)}" y1="0" x2="${f(s.x - 0.5)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;
+        const kind = s.id === finalBar ? 'final' : s.kind;
+        if (kind === 'double') body += `<line x1="${f(s.x - 0.35)}" y1="0" x2="${f(s.x - 0.35)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;
+        else if (kind === 'final') body += `<line x1="${f(s.x - 0.5)}" y1="0" x2="${f(s.x - 0.5)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;
         else if (s.kind === 'repStart' || s.kind === 'repEnd' || s.kind === 'repBoth') {
           const thick = (x) => `<line x1="${f(x)}" y1="0" x2="${f(x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;
           const thin = (x) => `<line x1="${f(x)}" y1="0" x2="${f(x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;

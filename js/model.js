@@ -58,6 +58,19 @@ export function diatonic(clef, p) { return CLEFS[clef].base + p; }
 // Satır başı donanımı x < HEADER_KEY_X olan donanımdır; ötekiler satır ortasında donanım değişikliğidir.
 export const HEADER_KEY_X = 7;
 export const isHeaderKeysig = s => s.type === 'keysig' && s.x < HEADER_KEY_X;
+
+/**
+ * Eserin sonundaki ölçü çizgisi: ardında nota/sus yoksa ve düz ya da çift çizgiyse kimliği (kalın bitiş çizgisi
+ * olarak çizilir; belgede değişmez). Yoksa null.
+ */
+export function autoFinalBar(doc) {
+  const key = s => (s.staff || 0) * 1e6 + s.x;
+  let last = null;
+  for (const s of doc.symbols) if (s.type === 'bar' && (!last || key(s) > key(last))) last = s;
+  if (!last || !['single', 'double'].includes(last.kind || 'single')) return null;
+  if (doc.symbols.some(s => (s.type === 'note' || s.type === 'rest') && key(s) > key(last))) return null;
+  return last.id;
+}
 /** Satırda x noktasında geçerli anahtar */
 export function clefAt(doc, staff, x) {
   let c = (doc.staves[staff] || { clef: 'treble' }).clef || 'treble', bx = -Infinity;

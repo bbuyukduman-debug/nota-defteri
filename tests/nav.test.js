@@ -131,5 +131,19 @@ check('mscx geri: işaretler', md.symbols.filter(s => s.type === 'nav').sort((a,
   low.symbols.push(note('x', 14, 4), { id: 'w', type: 'volta', staff: 0, x: 13.4, n: 1, endX: 18 });
   check('alçak notada volta yerinde', layoutStaff(low, 0).geoms.get('w').y, -2.6);
 }
+// --- eserin son çizgisi kendiliğinden kalın bitiş çizgisi ---
+{
+  const { autoFinalBar } = await import('../js/model.js');
+  const { renderSheet } = await import('../js/render.js');
+  const d = newDoc('scroll'); d.system = 'west';
+  d.symbols.push({ id: 'n1', type: 'note', staff: 0, x: 14, dur: 'w', dots: 0, heads: [{ p: 4, acc: null }] }, { id: 'b1', type: 'bar', staff: 0, x: 18, kind: 'single' });
+  check('son çizgi bitiş çizgisi sayılır', autoFinalBar(d), 'b1');
+  check('belgede çizgi değişmez', d.symbols.find(s => s.id === 'b1').kind, 'single');
+  check('bitiş çizgisi kalın çizilir', /stroke-width="0\.45"/.test(renderSheet(d, 60).svg || renderSheet(d, 60)), true);
+  d.symbols.push({ id: 'n2', type: 'note', staff: 0, x: 20, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }] });
+  check('ardında nota varsa olmaz', autoFinalBar(d), null);
+  d.symbols.push({ id: 'b2', type: 'bar', staff: 0, x: 24, kind: 'repEnd' });
+  check('tekrar çizgisi olduğu gibi kalır', autoFinalBar(d), null);
+}
 console.log(`\nDönüş işaretleri: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
