@@ -24,6 +24,7 @@
     </div>
     <div class="group">
       <button id="graceBtn" title="Çarpma: açıkken yazılan notalar çarpma notası olur (sağındaki notaya bağlanır)">♪ Çarpma</button>
+      <button id="textBtn" title="Metin: sözün başlayacağı notaya dokunun, notaların altında açılan alana kalemle yazın">T Metin</button>
     </div>
     <div class="group">
       <button id="undo" title="Geri al">↶</button>
@@ -57,6 +58,15 @@
   <div id="portraitHint">Tek portede yazmak için tableti <b>yatay</b> çevirin. <button id="portraitOk" type="button">Tamam</button></div>
 
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <!-- Metin: notaların altında açılan söz alanı (S Pen ile doğrudan el yazısı) -->
+  <div id="lyricBar" class="lyricbar" hidden>
+    <textarea id="lyricBarText" rows="1" lang="tr" spellcheck="false" autocomplete="off" placeholder="Sözü kalemle buraya yazın"></textarea>
+    <div class="lyricbarfoot">
+      <div id="lyricBarInfo" class="lyricinfo"></div>
+      <span class="lyricbarbtns"><button type="button" id="lyricBarClear" class="danger">Sözü sil</button><button type="button" id="lyricBarCancel">Vazgeç</button><button type="button" id="lyricBarApply" class="primary">Tamam</button></span>
+    </div>
+  </div>
 
   <!-- seçili sembol düzenleyici -->
   <div id="editor" class="editor" hidden>
@@ -257,6 +267,7 @@
         <li><b>Dönüş işaretleri:</b> <b>Senyö</b> ve <b>Coda</b> portenin üstüne, hangi notanın hizasına yazılırsa orada görünür. Sırayla anlam kazanır: 1. senyö dönülecek yer (ölçü başı), sonraki senyöler "senyöye dön" (ölçü sonu; saz semaisinde her hane teslime döner); 1. coda "coda'ya atla" (ölçü sonu), 2. coda coda bölümü (ölçü başı). <b>D.C.</b>, <b>Fin</b> ve <b>Son</b> portenin altına, ölçü sonuna yazılır. Çalarken dönüşler yapılır; dönüşten sonra tekrarlar alınmaz, 2. son çalınır, Fin/Son'da durulur.</li>
         <li><b>Süsleme:</b> notanın üstüne tr (tril), zikzak (mordan), ortasından dikey çizgili zikzak (ters mordan) ya da ∽ (grupetto) yazın. Seç modunda düğmelerle de eklenir.</li>
         <li><b>Güfte:</b> Seç modunda sözün başlayacağı notaya dokunun, "Söz yaz" deyin ve satırın sözünü yazın; heceler notalara otomatik dağıtılır. Klavyenin el yazısı moduyla kalemle yazılabilir.</li>
+        <li><b>Metin (kalemle güfte):</b> Araç çubuğunda <i>T Metin</i>'i açın ve sözün başlayacağı notaya dokunun; notaların altında bir yazı alanı açılır. Samsung tablette S Pen'le alana doğrudan el yazısıyla yazın (Ayarlar → Gelişmiş özellikler → S Pen → <i>S Pen ile metne dönüştürme</i> açık olmalı); diğer cihazlarda klavyenin el yazısı modu kullanılır. Yazdıkça heceler notaların altında görünür. <i>Tamam</i> kaydeder, <i>Vazgeç</i> eski hâline döndürür. Metin açıkken başka bir notaya dokunarak sonraki satıra geçebilirsiniz; bitince düğmeyi kapatın.</li>
         <li><b>1./2. son:</b> ölçünün üstüne "1" ya da "2" yazın; istenirse üstüne parantez çizgisi çekin. Çizgi çekilmezse son, ölçü çizgisine kadar sürer.</li>
         <li><b>Kaydırma:</b> iki parmakla. Etkin kalem (S Pen vb.) algılanınca tek parmak da kaydırır ve avuç içi yok sayılır.</li>
         <li><b>Yazım kütüphanesi:</b> ☰ Menü → Yazım kütüphanesi. Eserlerinizde geçen her yazım biçimini (kirişli gruplar, tek notalar, suslar, arızalar, donanımlar, ölçüler, çizgiler) portede birçok kez yazarsınız. Arıza, sus, rakam ve donanım yazımlarınız kişisel şablon olarak hemen kullanılır; örnekleri Dışa aktar ile geliştiriciye verebilirsiniz.</li>

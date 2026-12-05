@@ -70,6 +70,7 @@ let pasteArmed = false;   // Yapıştır'a basıldı: porteye dokunulan yere yap
 let selectedHeadP = null;
 let stopPlayback = null;
 let graceMode = false;     // araç çubuğu: açıkken yazılan notalar çarpma olur
+let textMode = false;      // araç çubuğu: açıkken notaya dokunmak söz alanını açar
 let pendingGrace = [];    // {staff, x, xEnd, graces, t} asıl notasını bekleyen çarpmalar
 let pendingAcc = [];      // {staff, x, y, acc, t}
 let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol kimlikleri)
@@ -638,6 +639,8 @@ svg.addEventListener('pointerdown', e => {
   ensureAudio();
   const rect = svg.getBoundingClientRect();
   const pt = eventPoint(e, rect);
+
+  if (textMode && !isEraserEvent(e)) { lyricBarTap(pt); return; }
 
   if (mode === 'select') {
     if (pasteArmed) { pasteAt(pt); return; }
@@ -1367,6 +1370,105 @@ $('lyricApply').onclick = () => {
   changed(); openEditor();
   toast(r.overflow ? `Söz yazıldı — ${r.overflow} hece sığmadı` : 'Söz yazıldı');
 };
+// ---------- Metin: notaların altında söz alanı (S Pen ile metne dönüştürme / klavyenin el yazısı modu) ----------
+let lyricBarOpen = null; // { start, staff, snap }
+function setTextMode(on) {
+  if (on === textMode) return;
+  if (!on) closeLyricBar(true);
+  textMode = on;
+  $('textBtn').classList.toggle('active', on);
+  if (on) {
+    finalizeGroup();
+    if (graceMode) { graceMode = false; $('graceBtn').classList.remove('active'); }
+    closeEditor();
+    toast('Metin: sözün başlayacağı notaya dokunun');
+  } else toast('Metin kapalı');
+}
+$('textBtn').onclick = () => setTextMode(!textMode);
+/** Dokunulan nota (yoksa o satırda en yakın nota) */
+function noteNear(pt) {
+  const { staff, lp, hit } = hitTest(pt);
+  if (hit && hit.g.type === 'note') return { id: hit.id, staff };
+  const lay = layouts[staff];
+  let best = null, bd = Infinity;
+  if (lay) for (const [id, g] of lay.geoms) if (g.type === 'note') { const d = Math.abs(g.sym.x - lp.x); if (d < bd) { bd = d; best = id; } }
+  return best && bd < 4 ? { id: best, staff } : null;
+}
+function lyricBarTap(pt) {
+  const n = noteNear(pt);
+  if (!n) { toast('Sözün başlayacağı notaya dokunun'); return; }
+  if (lyricBarOpen) closeLyricBar(true);
+  openLyricBar(n.id, n.staff);
+}
+function placeLyricBar() {
+  if (!lyricBarOpen) return;
+  const bar = $('lyricBar');
+  const rect = svg.getBoundingClientRect();
+  const h = bar.offsetHeight || 140;
+  const yOf = () => rect.top + (lyricBarOpen.staff * SYS_H + STAFF_TOP + 9.6) * S();
+  let top = yOf();
+  // klavye/ekran altına taşmasın: gerekirse sayfayı kaydır, olmuyorsa satırın üstüne al
+  const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
+  if (top + h > vh - 8) {
+    const before = sheet.scrollTop;
+    sheet.scrollTop += top + h - (vh - 8);
+    top -= sheet.scrollTop - before;
+    if (top + h > vh - 8) top = Math.max(8, vh - 8 - h);
+  }
+  bar.style.top = `${Math.max(8, top)}px`;
+}
+function openLyricBar(id, staff) {
+  lyricBarOpen = { start: id, staff, snap: snapshot() };
+  const t = $('lyricBarText');
+  t.value = detokenize(existingUnits(lyricTargets(doc, id)));
+  $('lyricBar').hidden = false;
+  selected = id; render();
+  placeLyricBar();
+  lyricBarInfo();
+  setTimeout(() => { t.focus(); t.setSelectionRange(t.value.length, t.value.length); placeLyricBar(); }, 60);
+}
+function lyricBarInfo() {
+  if (!lyricBarOpen) return;
+  const units = tokenize($('lyricBarText').value);
+  const n = lyricTargets(doc, lyricBarOpen.start).length;
+  const info = $('lyricBarInfo');
+  info.textContent = units.length > n ? `${units.length - n} hece sığmıyor (bu notadan sonra ${n} nota var)` : `${units.length} hece · ${n} nota`;
+  info.classList.toggle('over', units.length > n);
+}
+/** Yazdıkça hecelerin notaların altında görünmesi */
+function lyricBarLive() {
+  if (!lyricBarOpen) return;
+  applyLyrics(lyricTargets(doc, lyricBarOpen.start), tokenize($('lyricBarText').value));
+  render();
+  lyricBarInfo();
+}
+/** keep: yazılanı kaydet (geri alınabilir), değilse eski hâline döndür */
+function closeLyricBar(keep) {
+  if (!lyricBarOpen) return;
+  const o = lyricBarOpen;
+  lyricBarOpen = null;
+  $('lyricBar').hidden = true;
+  $('lyricBarText').blur();
+  if (keep) {
+    applyLyrics(lyricTargets(doc, o.start), tokenize($('lyricBarText').value));
+    if (o.snap !== snapshot()) {
+      undoStack.push(o.snap);
+      if (undoStack.length > UNDO_MAX) undoStack.shift();
+      redoStack = [];
+      updateUndoButtons();
+    }
+  } else doc = restore(o.snap);
+  selected = null;
+  changed();
+}
+$('lyricBarText').addEventListener('input', lyricBarLive);
+$('lyricBarText').addEventListener('keydown', e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); $('lyricBarApply').click(); } });
+$('lyricBarApply').onclick = () => { const had = $('lyricBarText').value.trim(); closeLyricBar(true); toast(had ? 'Söz yazıldı — başka notaya dokunarak devam edin' : 'Söz kaydedildi'); };
+$('lyricBarCancel').onclick = () => closeLyricBar(false);
+$('lyricBarClear').onclick = () => { $('lyricBarText').value = ''; lyricBarLive(); };
+if (window.visualViewport) window.visualViewport.addEventListener('resize', placeLyricBar);
+sheet.addEventListener('scroll', () => { if (lyricBarOpen) placeLyricBar(); });
+
 $('lyricClear').onclick = () => {
   pushUndo();
   applyLyrics(lyricTargets(doc, lyricStart), []);
@@ -1534,6 +1636,7 @@ function setMode(m) {
   toast(hints[m]);
 }
 $('undo').onclick = () => {
+  if (lyricBarOpen) { closeLyricBar(false); return; } // yazılmakta olan söz: vazgeç
   finalizeGroup();
   if (!undoStack.length) return;
   redoStack.push(snapshot());
@@ -2082,6 +2185,7 @@ window.addEventListener('popstate', () => {
   backTrapped = false;
   const openDialog = document.querySelector('dialog[open]');
   if (openDialog) { openDialog.close(); armBackTrap(); return; }
+  if (lyricBarOpen) { closeLyricBar(true); armBackTrap(); return; }
   if (!$('editor').hidden) { closeEditor(); armBackTrap(); return; }
   if (group) finalizeGroup();
   if (undoStack.length) { $('undo').click(); toast('Geri alındı'); armBackTrap(); return; }
@@ -2119,6 +2223,7 @@ function applyTheme() {
 }
 $('graceBtn').onclick = () => {
   finalizeGroup();
+  if (textMode) setTextMode(false);
   graceMode = !graceMode;
   $('graceBtn').classList.toggle('active', graceMode);
   if (graceMode && mode !== 'pen') setMode('pen');
@@ -2167,6 +2272,7 @@ updateFullBtn();
 // ---------- başlat ----------
 window.addEventListener('resize', () => render());
 document.addEventListener('keydown', e => {
+  if (e.target && (e.target.tagName === 'TEXTAREA' || e.target.tagName === 'INPUT')) return; // yazı alanında tarayıcının kendi geri alması
   if ((e.ctrlKey || e.metaKey) && e.key === 'z') { e.preventDefault(); $('undo').click(); }
   if ((e.ctrlKey || e.metaKey) && e.key === 'y') { e.preventDefault(); $('redo').click(); }
   if (e.key === ' ' && e.target === document.body) { e.preventDefault(); startPlayback(null); }
