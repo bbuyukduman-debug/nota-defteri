@@ -89,10 +89,13 @@ export function describeMeasure(m) {
  * Hatırlatma arızaları: önceki ölçüde arıza almış bir perde bu ölçüde arızasız yazılmışsa
  * (ve sesi önceki ölçüdekinden farklıysa) donanımdaki ya da natürel arıza parantez içinde gösterilir.
  * Ölçü içi arıza belleği gibi satır değişince de sıfırlanır. Bağ devamı notalarda gösterilmez.
+ * Yalnız eserde açılmışsa (doc.courtesy) gösterilir; varsayılan kapalı (makam notalarında düzeni bozar).
  * Döndürür: Map(symId → [{ p, acc }])
  */
-export function courtesyAccs(doc, events = buildEvents(doc)) {
+export function courtesyAccs(doc, events) {
   const out = new Map();
+  if (!doc.courtesy) return out;
+  events = events || buildEvents(doc);
   let prev = new Map(), cur = new Map(), seen = new Set(), staff = -1;
   const roll = () => { prev = cur; cur = new Map(); seen = new Set(); };
   for (const ev of events) {

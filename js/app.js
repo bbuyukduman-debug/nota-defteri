@@ -1556,6 +1556,7 @@ function syncMenu() {
   $('showInk').checked = settings.showInk;
   $('showKunye').checked = settings.showKunye !== false;
   $('autoBars').checked = settings.autoBars;
+  $('courtesy').checked = !!doc.courtesy;
   $('sound').checked = settings.sound;
   $('finger').checked = settings.finger;
 }
@@ -1570,6 +1571,7 @@ $('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); re
 $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').textContent = settings.delay + ' ms'; saveSettings(); };
 $('showKunye').onchange = () => { settings.showKunye = $('showKunye').checked; saveSettings(); render(); };
 $('showInk').onchange = () => { settings.showInk = $('showInk').checked; saveSettings(); render(); };
+$('courtesy').onchange = () => { pushUndo(); if ($('courtesy').checked) doc.courtesy = true; else delete doc.courtesy; changed(); };
 $('autoBars').onchange = () => { settings.autoBars = $('autoBars').checked; saveSettings(); pushUndo(); changed(); };
 $('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };
 $('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };

@@ -65,7 +65,7 @@ check('denetim kapalıyken bant yok', /mcheck/.test(renderSheet(bad, 60, {}).sta
 
 // ---- hatırlatma arızası ----
 function accDoc(heads, key) {
-  const d = newDoc(); d.system = 'aeu';
+  const d = newDoc(); d.system = 'aeu'; d.courtesy = true;
   if (key) d.symbols.push({ id: 'k', type: 'keysig', staff: 0, x: 3.8, accs: key });
   let x = 10;
   heads.forEach((h, i) => {
@@ -77,6 +77,7 @@ function accDoc(heads, key) {
 }
 const cmap = d => [...courtesyAccs(d)].map(([id, l]) => id + ':' + l.map(c => c.p + c.acc).join(','));
 check('önceki ölçüde diyez → natürel hatırlatma', cmap(accDoc([[6, 'sharp'], '|', [6]])), ['n2:6natural']);
+{ const off = accDoc([[6, 'sharp'], '|', [6]]); delete off.courtesy; check('hatırlatma arızaları kapalıyken yok', cmap(off), []); }
 check('aynı ölçüde hatırlatma yok', cmap(accDoc([[6, 'sharp'], [6]])), []);
 check('bir sonraki ölçüde yalnız ilk nota', cmap(accDoc([[6, 'sharp'], '|', [6], [6]])), ['n2:6natural']);
 check('iki ölçü sonra yok', cmap(accDoc([[6, 'sharp'], '|', [5], '|', [6]])), []);
