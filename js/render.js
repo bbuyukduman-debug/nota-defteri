@@ -392,15 +392,19 @@ function arcPath(x1, y1, x2, y2, cx, cy, s, t = 0.16) {
 }
 
 // ---------- glifler ----------
+/** Döndürülmüş elips yolu (deg derece) */
+function ellPath(x, y, rx, ry, deg) {
+  const t = deg * Math.PI / 180, dx = rx * Math.cos(t), dy = rx * Math.sin(t);
+  return `M${f(x + dx)} ${f(y + dy)}A${f(rx)} ${f(ry)} ${deg} 1 0 ${f(x - dx)} ${f(y - dy)}A${f(rx)} ${f(ry)} ${deg} 1 0 ${f(x + dx)} ${f(y + dy)}Z`;
+}
 function noteheadSvg(x, y, dur) {
+  // içi boş başlarda delik boyanmaz (evenodd): porte ve ek çizgileri başın içinden geçer
   if (dur === 'w') {
-    return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="0.78" ry="0.5" fill="currentColor"/>` +
-      `<ellipse cx="${f(x)}" cy="${f(y)}" rx="0.36" ry="0.27" transform="rotate(-50 ${f(x)} ${f(y)})" fill="var(--paper)"/>`;
+    return `<path d="${ellPath(x, y, 0.78, 0.5, 0)}${ellPath(x, y, 0.36, 0.27, -50)}" fill="currentColor" fill-rule="evenodd"/>`;
   }
   const rot = `transform="rotate(-20 ${f(x)} ${f(y)})"`;
   if (dur === 'h') {
-    return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${HEAD_RX}" ry="0.44" ${rot} fill="currentColor"/>` +
-      `<ellipse cx="${f(x)}" cy="${f(y)}" rx="0.5" ry="0.2" transform="rotate(-30 ${f(x)} ${f(y)})" fill="var(--paper)"/>`;
+    return `<path d="${ellPath(x, y, HEAD_RX, 0.44, -20)}${ellPath(x, y, 0.5, 0.2, -30)}" fill="currentColor" fill-rule="evenodd"/>`;
   }
   return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${HEAD_RX}" ry="0.44" ${rot} fill="currentColor"/>`;
 }
