@@ -337,5 +337,21 @@ check('sapla arasında boşluk kalan küçük baş', sum(recognizeGroup([spiral(
   check('16\'lık grubun içinde natürel', sum(recognizeGroup(st, ctxEmpty)), '16:10 16:9 16:8n 16:7 beam1');
 }
 
+// kullanıcının eserinden (tanıma kaydı 05.12): eğik ek çizgide la, sap bekleyen ek çizgili baş, eğik çift ölçü çizgisi,
+// alt yatayı sol dikeyin dibinden başlayan küçük natürel
+{
+  check('eğik ek çizgide la (çizgi başın hizasında ölçülür)', sum(recognizeGroup([ln(9.0, -0.55, 10.7, -0.95), spiral(10.3, -0.925, 0.27, 0.375), ln(10.05, -0.6, 10.05, 2.2)], ctxEmpty)), 'q:10');
+  check('ek çizgi + tek baş: sap bekleniyor', awaitingStems([ln(9.4, -1, 10.8, -1), spiral(10, -1.4, 0.3, 0.3)]), true);
+  const pl = pts => pts.slice(1).flatMap((q, i) => ln(pts[i][0], pts[i][1], q[0], q[1], 10).slice(i ? 1 : 0));
+  const bar1 = pl([[10.4, 0], [10.5, 1.5], [10.4, 2.8], [10.0, 4.0], [9.9, 4.05], [10.05, 3.85]]), bar2 = pl([[11.5, 0.4], [11.4, 2.0], [11.0, 4.5], [11.05, 4.3]]);
+  check('eğik çekilmiş çift ölçü çizgisi', sum(recognizeGroup([bar1, bar2], ctxEmpty)), 'bar:double');
+  const hx = [10, 11.5, 14, 15.3], hy = [-1, -0.5, 0, 0.5];
+  const hook = pl([[12.65, -0.15], [13.0, -0.35], [13.4, -0.4], [13.45, 0.0], [13.3, 0.75]]);
+  const st = [spiral(hx[0], hy[0]), spiral(hx[1], hy[1]), ln(12.7, -0.9, 12.6, 0.3), hook, ln(12.58, 0.35, 13.85, 0.0), spiral(hx[2], hy[2]), spiral(hx[3], hy[3])];
+  hx.forEach((x, i) => st.push(ln(x - 0.25, hy[i] + 0.1, x - 0.25, 3.2)));
+  st.push(ln(9.75, 3.2, 15.05, 3.2), ln(9.75, 2.6, 15.05, 2.6));
+  check('16\'lık grupta eğik alt çizgili natürel', sum(recognizeGroup(st, ctxEmpty)), '16:10 16:9 16:8n 16:7 beam1');
+}
+
 console.log(`\n${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
