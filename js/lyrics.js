@@ -67,6 +67,13 @@ export function detokenize(units) {
  * susları, bağlı devam notalarını ve akorun ikinci simgelerini atlar.
  */
 export function lyricTargets(doc, startId) {
+  const seq = lyricSeq(doc);
+  const i = seq.findIndex(n => n.id === startId);
+  return i < 0 ? [] : seq.slice(i);
+}
+
+/** Söz alabilen tüm notalar, okuma sırasında */
+export function lyricSeq(doc) {
   const notes = doc.symbols.filter(s => s.type === 'note').sort((a, b) => a.staff - b.staff || a.x - b.x);
   const seq = [];
   let prev = null;
@@ -77,8 +84,62 @@ export function lyricTargets(doc, startId) {
     if (tiedCont) continue;
     seq.push(n);
   }
-  const i = seq.findIndex(n => n.id === startId);
-  return i < 0 ? [] : seq.slice(i);
+  return seq;
+}
+
+const readKey = s => s.staff * 1e6 + s.x;
+
+/**
+ * Dokunarak yerleştirme. items: sırayla { id, syl: {text, hyphen} } (hece o notada başlar) ya da { id, gap: true }
+ * (söz o notada kesilir, saz). Hece notasına yazılır; sonraki öğenin notasına kadarki notalar heceyi uzatır
+ * (araya sus girerse uzatma orada biter); ara öğesinden sonraki notalar sözsüz kalır. Son öğeden sonrasına dokunulmaz.
+ */
+export function applyPlacements(doc, items) {
+  const seq = lyricSeq(doc);
+  const idx = new Map(seq.map((n, i) => [n.id, i]));
+  const rests = doc.symbols.filter(s => s.type === 'rest').map(readKey);
+  const its = items.filter(it => idx.has(it.id) && (it.gap || it.syl)).sort((a, b) => idx.get(a.id) - idx.get(b.id));
+  its.forEach((it, k) => {
+    const i = idx.get(it.id);
+    const end = k + 1 < its.length ? Math.max(i + 1, idx.get(its[k + 1].id)) : i + 1;
+    let silent = !!it.gap;
+    for (let t = i; t < end; t++) {
+      const n = seq[t];
+      if (t === i) {
+        if (it.gap) delete n.lyric;
+        else n.lyric = { text: it.syl.text, hyphen: !!it.syl.hyphen };
+        continue;
+      }
+      const a = readKey(seq[t - 1]), b = readKey(n);
+      if (!silent && rests.some(r => r > a && r < b)) silent = true;
+      if (silent) delete n.lyric; else n.lyric = { cont: true };
+    }
+  });
+}
+
+/**
+ * Klavyeyle nota nota söz. Yazılan hece (text) imleçteki notaya yazılır, sonra:
+ *   sep ' ' → sonraki notaya geçilir (hece boşsa nota sözsüz kalır; uzatma notası uzatma kalır)
+ *   sep '-' → hece sonraki notaya uzatılır ve ondan sonrakine geçilir (hece boşsa bu nota uzatma olur)
+ * Döndürür: yeni imleç notasının kimliği (sona gelindiyse null)
+ */
+export function keyStep(doc, curId, text, sep) {
+  const seq = lyricSeq(doc);
+  let i = seq.findIndex(n => n.id === curId);
+  if (i < 0) return null;
+  const t = (text || '').trim(), n = seq[i];
+  if (sep === '-') {
+    if (t) {
+      n.lyric = { text: t, hyphen: false };
+      if (seq[i + 1]) seq[i + 1].lyric = { cont: true };
+      i += 2;
+    } else { n.lyric = { cont: true }; i += 1; }
+  } else {
+    if (t) n.lyric = { text: t, hyphen: false };
+    else if (!(n.lyric && n.lyric.cont)) delete n.lyric;
+    i += 1;
+  }
+  return seq[i] ? seq[i].id : null;
 }
 
 /** Başlangıç notasından itibaren mevcut söz birimleri (ilk sözsüz notaya kadar) */

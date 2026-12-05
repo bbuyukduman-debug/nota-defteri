@@ -1,5 +1,5 @@
 // Güfte testleri: Türkçe heceleme, yazım kuralları, notalara dağıtma.
-import { syllabify, tokenize, detokenize, lyricTargets, applyLyrics, existingUnits } from '../js/lyrics.js';
+import { syllabify, tokenize, detokenize, lyricTargets, applyLyrics, existingUnits, applyPlacements, keyStep } from '../js/lyrics.js';
 import { newDoc } from '../js/model.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -27,5 +27,27 @@ check('notadaki heceler', tg.map(n => n.lyric.text + (n.lyric.hyphen ? '-' : '')
 applyLyrics(lyricTargets(d, 'a'), tokenize('ah'));
 check('kısalan söz eskisini temizler', lyricTargets(d, 'a').map(n => n.lyric ? n.lyric.text : null), ['ah', null, null, null, null]);
 check('mevcut söz', existingUnits(lyricTargets(d, 'a')).length, 1);
+// --- melismalı yazım: dokunarak yerleştirme ve klavyeyle nota nota ---
+{
+  const m = newDoc();
+  const ids = 'abcdefghij'.split('');
+  ids.forEach((id, k) => m.symbols.push({ id, type: 'note', staff: 0, x: 10 + k * 3, dur: 'e', dots: 0, heads: [{ p: 4, acc: null }] }));
+  m.symbols.push({ id: 'r', type: 'rest', staff: 0, x: 10 + 6 * 3 + 1.5, dur: 'q', dots: 0 }); // g ile h arasında sus
+  const L = () => ids.map(id => { const l = m.symbols.find(s => s.id === id).lyric; return !l ? '.' : l.cont ? '_' : l.text; }).join(' ');
+  const syl = t => ({ text: t, hyphen: false });
+  applyPlacements(m, [{ id: 'a', syl: syl('SA') }, { id: 'b', syl: syl('NA') }, { id: 'c', syl: syl('GON') }, { id: 'f', syl: syl('CA') }]);
+  check('yerleştirme: aradaki notalar uzatma, son heceden sonrası dokunulmaz', L(), 'SA NA GON _ _ CA . . . .');
+  applyPlacements(m, [{ id: 'f', syl: syl('CA') }, { id: 'i', syl: syl('BA') }]);
+  check('yerleştirme: araya sus girince uzatma biter', L(), 'SA NA GON _ _ CA _ . BA .');
+  applyPlacements(m, [{ id: 'c', syl: syl('LAR') }, { id: 'd', gap: true }, { id: 'i', syl: syl('BA') }]);
+  check('yerleştirme: saz (ara) sonrası sözsüz', L(), 'SA NA LAR . . . . . BA .');
+  // klavye: boşluk sonraki nota, tire uzatma
+  ids.forEach(id => { delete m.symbols.find(s => s.id === id).lyric; });
+  let cur = 'a';
+  for (const [t, sep] of [['sa', ' '], ['na', ' '], ['gon', '-'], ['', '-'], ['ca', ' '], ['', ' '], ['yor', ' ']]) cur = keyStep(m, cur, t, sep);
+  check('klavye: tire bir sonraki notaya uzatır, boş boşluk notayı sözsüz bırakır', L(), 'sa na gon _ _ ca . yor . .');
+  check('klavye: imleç sonraki notada', cur, 'i');
+  check('klavye: sonda null', keyStep(m, 'j', 'son', ' '), null);
+}
 console.log(`\nGüfte: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
