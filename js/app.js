@@ -1124,6 +1124,9 @@ function updateMultiBar() {
   const unit = doc.system === 'west' ? 'yarım ses' : 'koma';
   if ($('mChrUnit').textContent !== unit) { $('mChrUnit').textContent = unit; $('mChrN').value = doc.system === 'west' ? 1 : 9; $('mChrN').max = doc.system === 'west' ? 12 : 53; }
   const notes = doc.symbols.filter(s => multi.has(s.id) && s.type === 'note').length;
+  const music = doc.symbols.filter(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest'));
+  $('mTupRow').style.display = music.length >= 2 ? '' : 'none';
+  $('mTupDel').disabled = !music.some(s => s.tuplet);
   $('mInfo').textContent = pasteArmed ? `Yapıştırılacak yere dokunun (${clip ? clip.syms.length : 0} sembol)` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}`;
 }
 function setClip(c) { clip = c; store.set('nd.clip', c); }
@@ -1172,6 +1175,27 @@ function multiEdit(fn) {
   changed();
   if (selected && !multi.size) openEditor();
 }
+// n'leme: seçili nota ve susları (okuma sırasıyla) tek gruba al
+document.querySelectorAll('[data-tup]').forEach(b => b.onclick = () => {
+  const n = +b.dataset.tup;
+  multiEdit(ids => {
+    const set = new Set(ids);
+    const syms = doc.symbols.filter(s => set.has(s.id) && (s.type === 'note' || s.type === 'rest'));
+    if (syms.length < 2) return;
+    const t = 't' + (doc.nextId++);
+    for (const s of syms) { s.tuplet = t; if (n === 3) delete s.tupletN; else s.tupletN = n; }
+  });
+  updateMultiBar();
+  toast(`${n}'${[6, 9].includes(n) ? 'lama' : 'leme'} yapıldı`);
+});
+$('mTupDel').onclick = () => {
+  multiEdit(ids => {
+    const groups = new Set(doc.symbols.filter(s => ids.includes(s.id) && s.tuplet).map(s => s.tuplet));
+    for (const s of doc.symbols) if (groups.has(s.tuplet)) { delete s.tuplet; delete s.tupletN; }
+  });
+  updateMultiBar();
+  toast("n'leme kaldırıldı");
+};
 $('mCopy').onclick = () => copySel();
 $('mCut').onclick = () => cutSel();
 $('mPaste').onclick = () => armPaste();
@@ -1201,6 +1225,12 @@ function openEditor() {
   $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
   $('edTie').classList.toggle('on', !!s.tie);
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
+  $('edTupRow').style.display = s.tuplet ? '' : 'none';
+  if (s.tuplet) {
+    const n = s.tupletN || 3;
+    $('edTuplet').textContent = `${tupletName(n)} kaldır`;
+    [...document.querySelectorAll('[data-edtup]')].forEach(b => b.classList.toggle('on', +b.dataset.edtup === n));
+  }
   $('edBarKind').style.display = s.type === 'bar' ? '' : 'none';
   $('edClefChg').style.display = s.type === 'bar' ? '' : 'none';
   if (s.type === 'bar') $('edClefChg').textContent = changesAfter(doc, s).clef ? 'Anahtar değişikliğini kaldır' : 'Anahtar değiştir';
@@ -1643,7 +1673,13 @@ $('edDelHead').onclick = () => editSel(s => {
   selectedHeadP = s.heads[0].p;
 });
 $('edTie').onclick = () => editSel(s => { if (s.tie) delete s.tie; else s.tie = true; });
-$('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.forEach(x => { if (x.tuplet === t) delete x.tuplet; }); });
+/** 3 → "3'lemeyi", 6 → "6'lamayı" (kaldır düğmesi için) */
+function tupletName(n) { return [6, 9].includes(n) ? `${n}'lamayı` : `${n}'lemeyi`; }
+document.querySelectorAll('[data-edtup]').forEach(b => b.onclick = () => editSel(s => {
+  const n = +b.dataset.edtup;
+  for (const x of doc.symbols) if (x.tuplet === s.tuplet) { if (n === 3) delete x.tupletN; else x.tupletN = n; }
+}));
+$('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.forEach(x => { if (x.tuplet === t) { delete x.tuplet; delete x.tupletN; } }); });
 const BAR_KINDS = ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final'];
 $('edBarKind').onclick = () => editSel(s => { s.kind = BAR_KINDS[(BAR_KINDS.indexOf(s.kind) + 1) % BAR_KINDS.length]; });
 $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });

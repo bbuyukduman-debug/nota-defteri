@@ -142,7 +142,7 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 .editor button.on { background: var(--select); color: #fff; border-color: var(--select); }
 .editor button.danger, .menu button.danger { color: var(--bad); }
 .editor .info { text-align: center; font-size: 13px; opacity: .7; }
-#multiEd .lbl { align-self: center; font-size: 13px; opacity: .75; padding: 0 4px; }
+:is(#multiEd, #editor) .lbl { align-self: center; font-size: 13px; opacity: .75; padding: 0 4px; }
 #multiEd .grp { display: inline-flex; gap: 4px; white-space: nowrap; }
 #multiEd input { width: 3.4em; font-size: 15px; text-align: center; }
 .editor button:disabled { opacity: .35; }
