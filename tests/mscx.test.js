@@ -77,5 +77,34 @@ check('uyarılar', warnings.length >= 1, true);
   const t5 = r5.doc.symbols.filter(s => s.tuplet);
   check("MuseScore 5'leme", [t5.length, t5.every(s => s.tupletN === 5 && s.tuplet === t5[0].tuplet)], [5, true]);
 }
+// --- nüans, sahne yazısı, ifade, tempo, çatal ---
+{
+  const m2 = `<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="4.60"><Score><Division>480</Division><Part id="1"><trackName>Ney</trackName></Part>
+<Staff id="1">
+ <Measure><voice>
+  <TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
+  <Tempo><tempo>1.5</tempo><text><sym>metNoteQuarterUp</sym> = 90</text></Tempo>
+  <Dynamic><subtype>p</subtype></Dynamic>
+  <StaffText><text><b>Zemin</b></text></StaffText>
+  <Spanner type="HairPin"><HairPin><subtype>0</subtype></HairPin><next><location><fractions>1/2</fractions></location></next></Spanner>
+  ${chord('quarter', note(67, 15))}
+  ${chord('quarter', note(69, 17))}
+  <Spanner type="HairPin"><prev><location><fractions>-1/2</fractions></location></prev></Spanner>
+  <Dynamic><subtype>f</subtype></Dynamic>
+  ${chord('quarter', note(71, 19))}
+  <Tempo><tempo>2</tempo><text>Yürük <sym>metNoteQuarterUp</sym> = 120</text></Tempo>
+  <Expression><text>espressivo</text></Expression>
+  ${chord('quarter', note(72, 14))}
+ </voice></Measure>
+</Staff></Score></museScore>`;
+  const r2 = await importMuseScore('d.mscx', m2, 60);
+  const doc2 = r2.doc || r2;
+  const T = doc2.symbols.filter(s => s.type === 'text').map(s => `${s.place}:${s.text}`).sort();
+  check('MuseScore yazıları', T, ['above:Yürük ♩ = 120', 'above:Zemin', 'below:espressivo', 'below:f', 'below:p'].sort());
+  check('MuseScore çatalı', doc2.symbols.filter(s => s.type === 'hairpin').map(s => s.kind), ['cresc']);
+  check('MuseScore temposu', doc2.tempo, 90);
+  check('MuseScore tempo yazısı', buildEvents(doc2).filter(e => e.kind === 'note')[3].tempo, 120);
+}
 console.log(`\nMuseScore: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

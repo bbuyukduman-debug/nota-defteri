@@ -36,6 +36,41 @@ const kid = (el, name) => el ? el.children.find(c => c.name === name) : undefine
 const txt = (el, name) => { const k = kid(el, name); return k ? k.text.trim() : undefined; };
 const num = (el, name) => { const t = txt(el, name); return t === undefined ? undefined : parseFloat(t); };
 
+/**
+ * <direction> → yazı/çatal öğeleri: { text, place, bold?, italic?, box? } | { wedge: 'cresc'|'dim'|'stop', n, place }.
+ * Senyö/coda/D.C./Fin ayrıca okunur (burada atlanır); eserin başındaki tek başına metronom eserin temposudur.
+ */
+function directionItems(el, atStart) {
+  const out = [];
+  const place = el.attrs.placement === 'below' ? 'below' : el.attrs.placement === 'above' ? 'above' : null;
+  let words = [], metro = null, wAttrs = {};
+  for (const dt of kids(el, 'direction-type')) {
+    for (const w of kids(dt, 'words')) {
+      const t = (w.text || '').trim();
+      if (!t || /^(d\.?\s*c\.?|da\s*capo|fine|fin|son)\.?$/i.test(t) || /^(d\.?\s*c\.?|da\s*capo)/i.test(t)) continue;
+      words.push(t);
+      if (w.attrs['font-weight'] === 'bold') wAttrs.bold = true;
+      if (w.attrs['font-style'] === 'italic') wAttrs.italic = true;
+      if (w.attrs.enclosure && w.attrs.enclosure !== 'none') wAttrs.box = true;
+    }
+    const mt = kid(dt, 'metronome');
+    if (mt && num(mt, 'per-minute')) metro = Math.round(num(mt, 'per-minute'));
+    const dy = kid(dt, 'dynamics');
+    if (dy) for (const c of dy.children) {
+      const t = c.name === 'other-dynamics' ? (c.text || '').trim() : c.name;
+      if (t) out.push({ text: t, place: place || 'below' });
+    }
+    const wg = kid(dt, 'wedge');
+    if (wg) {
+      const ty = wg.attrs.type;
+      out.push({ wedge: ty === 'crescendo' ? 'cresc' : ty === 'diminuendo' ? 'dim' : 'stop', n: wg.attrs.number || '1', place: place || 'below' });
+    }
+  }
+  if (metro && !(atStart && !words.length)) words.push(`♩ = ${metro}`);
+  if (words.length) out.push({ text: words.join(' '), place: place || 'above', ...wAttrs });
+  return out;
+}
+
 // ---------- MXL (sıkıştırılmış MusicXML = zip) ----------
 async function inflateRaw(bytes) {
   const ds = new DecompressionStream('deflate-raw');
@@ -245,6 +280,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   const notesSeq = [];      // asıl notalar (okuma sırasıyla)
   let lastNote = null, pendingGraces = [];
   const slurOpen = {};      // numara → nota kimliği
+  const wedgeOpen = {};     // numara → açık çatal
   let tupletId = null, tupletCount = 0;
   const beamOpen = {};      // kiriş numarası 1 için grup kimliği
   let curBeam = null;
@@ -326,9 +362,25 @@ export function importMusicXML(xmlText, lineWidth = 60) {
     }
     for (const n of navHere.filter(n => n.at === 'start')) place({ id: nid(), type: 'nav', staff: line, x: mStart + 0.3, kind: n.kind });
 
+    // yazılar, nüanslar, çatallar: <direction> sıradaki notanın yerine konur
+    let pendingDirs = [], seenNoteM = false;
+    const flushDirs = x => {
+      for (const d of pendingDirs) {
+        if (d.wedge === 'stop') { const h = wedgeOpen[d.n]; if (h) { h.endX = h.staff === line ? Math.max(h.x + 1, x) : h.x + 6; delete wedgeOpen[d.n]; } continue; }
+        if (d.wedge) { wedgeOpen[d.n] = place({ id: nid(), type: 'hairpin', staff: line, x, endX: x + 6, kind: d.wedge, place: d.place }); continue; }
+        place({ id: nid(), type: 'text', staff: line, x, ...d });
+      }
+      pendingDirs = [];
+    };
     // notalar
     for (const el of meas.children) {
+      if (el.name === 'direction') {
+        const ds = directionItems(el, mi === 0 && !seenNoteM);
+        pendingDirs.push(...ds);
+        continue;
+      }
       if (el.name !== 'note') continue;
+      seenNoteM = true;
       if (kid(el, 'cue')) continue;
       const v = txt(el, 'voice') || '1';
       if (voice === null) voice = v;
@@ -363,6 +415,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
       const pre = (acc ? 1.3 : 0) + pendingGraces.length * 1.35;
       cursor += pre;
       const x = cursor;
+      if (pendingDirs.length && !isChord) flushDirs(x);
       const adv = Math.max(2.2 + 1.7 * Math.sqrt(beats), lyricText ? [...lyricText].length * 0.75 + 0.9 : 0);
       cursor += adv;
 
@@ -420,6 +473,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
         if (nota && kids(nota, 'tuplet').some(t => t.attrs.type === 'stop')) tupletId = null;
       } else tupletId = null;
     }
+    if (pendingDirs.length) flushDirs(cursor - 0.4);
     if (multiVoice && !warnings.some(w => w.includes('ses'))) warnings.push('Birden çok ses (voice) var; yalnız ilk ses alındı.');
 
     // sağ ölçü çizgisi

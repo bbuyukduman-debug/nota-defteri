@@ -2,7 +2,7 @@
 // Duyulan yükseklik <alter> ile (yarım ton cinsinden ondalık), görünen işaret <accidental smufl="…"> ile taşınır.
 
 import { kunyeOf, creditsXml } from './kunye.js';
-import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio } from './model.js';
+import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole } from './model.js';
 const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
 import { ACCS, accCents } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
@@ -132,6 +132,37 @@ export function toMusicXML(doc) {
     if (m) m.navStart.push(`<direction placement="above"><direction-type><${n.kind === 'segno' ? 'segno' : 'coda'}/></direction-type></direction>`);
   }
 
+  // yazılar ve çatallar: en yakın nota/sus olayının önüne <direction> (çatal sonu: bittiği yerdeki olayın önüne)
+  const dirsBefore = new Map();
+  {
+    const key = s => (s.staff || 0) * 1e6 + s.x;
+    const mus = events.filter(e => e.kind === 'note' || e.kind === 'rest');
+    const nearest = k => mus.reduce((b, e) => (!b || Math.abs(key(e.syms[0]) - k) < Math.abs(key(b.syms[0]) - k) ? e : b), null);
+    const lastUpTo = k => mus.filter(e => key(e.syms[0]) <= k + 0.01).pop() || mus[0];
+    const add = (ev, x) => { if (ev) dirsBefore.set(ev, (dirsBefore.get(ev) || []).concat(x)); };
+    let wn = 0;
+    for (const t of doc.symbols.filter(q => q.type === 'text' || q.type === 'hairpin').sort((a, b) => key(a) - key(b))) {
+      const place = t.place === 'above' ? 'above' : t.type === 'hairpin' || t.place === 'below' ? 'below' : 'above';
+      if (t.type === 'hairpin') {
+        const n = (wn++ % 6) + 1;
+        add(nearest(key(t)), `<direction placement="${place}"><direction-type><wedge type="${t.kind === 'dim' ? 'diminuendo' : 'crescendo'}" number="${n}"/></direction-type></direction>`);
+        add(lastUpTo((t.staff || 0) * 1e6 + (t.endX != null ? t.endX : t.x + 6)), `<direction placement="${place}"><direction-type><wedge type="stop" number="${n}"/></direction-type></direction>`);
+        continue;
+      }
+      const role = textRole(t.text);
+      let dt;
+      if (role.kind === 'dyn') dt = `<dynamics><${t.text}/></dynamics>`;
+      else {
+        const m = String(t.text).match(/^\s*(?:♩|q)\s*=\s*(\d{2,3})\s*$/);
+        const bold = t.bold != null ? t.bold : role.kind === 'tempo';
+        dt = m ? `<metronome><beat-unit>quarter</beat-unit><per-minute>${m[1]}</per-minute></metronome>`
+          : `<words${bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''}${t.box ? ' enclosure="rectangle"' : ''}>${esc(t.text)}</words>`;
+      }
+      const snd = role.kind === 'tempo' ? `<sound tempo="${role.bpm}"/>` : '';
+      add(nearest(key(t)), `<direction placement="${place}"><direction-type>${dt}</direction-type>${snd}</direction>`);
+    }
+  }
+
   // legato yayları: başlangıç/bitiş notaları
   const slurStart = new Map(), slurStop = new Map();
   doc.symbols.filter(s => s.type === 'slur').forEach((s, i) => {
@@ -221,6 +252,8 @@ export function toMusicXML(doc) {
     for (const d of m.navStart) xml += `      ${d}
 `;
     for (const ev of m.evs) {
+      for (const d of dirsBefore.get(ev) || []) xml += `      ${d}
+`;
       const clef = ev.clef || (doc.staves[ev.staff] || {}).clef || 'treble';
       if (clef !== currentClef) { currentClef = clef; xml += `      <attributes>${clefXml(clef)}</attributes>\n`; }
       const dur = Math.round(ev.beats * DIV);

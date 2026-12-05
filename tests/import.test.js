@@ -95,5 +95,31 @@ check('xml okuyucu: varlıklar', parseXML('<a b="x&amp;y">1 &lt; 2</a>').childre
   const groups = [...new Set(back.map(s => s.tuplet))].map(t => back.filter(s => s.tuplet === t).map(s => s.tupletN || 3));
   check("geri okuma: 5'leme ve 6'lama", groups.map(g => g.length + 'x' + g[0]), ['5x5', '6x6']);
 }
+// --- yazılar, nüanslar, çatallar: gidiş-dönüş ---
+{
+  const t = newDoc('scroll'); t.system = 'west'; t.tempo = 80;
+  t.symbols.push({ id: 'ts', type: 'timesig', staff: 0, x: 1, num: 4, den: 4 });
+  for (let i = 0; i < 8; i++) t.symbols.push({ id: 'n' + i, type: 'note', staff: 0, x: 12 + i * 3, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }] });
+  t.symbols.push({ id: 'b0', type: 'bar', staff: 0, x: 23.5, kind: 'single' }, { id: 'b1', type: 'bar', staff: 0, x: 35.5, kind: 'final' });
+  t.symbols.push({ id: 'y1', type: 'text', staff: 0, x: 12, place: 'above', text: 'Zemin', box: true });
+  t.symbols.push({ id: 'y2', type: 'text', staff: 0, x: 24, place: 'above', text: '♩ = 120' });
+  t.symbols.push({ id: 'y3', type: 'text', staff: 0, x: 12, place: 'below', text: 'p' });
+  t.symbols.push({ id: 'y4', type: 'hairpin', staff: 0, x: 13, endX: 21, kind: 'cresc' });
+  t.symbols.push({ id: 'y5', type: 'text', staff: 0, x: 21, place: 'below', text: 'f' });
+  t.symbols.push({ id: 'y6', type: 'text', staff: 0, x: 30, place: 'above', text: 'rit.', italic: true });
+  const x = toMusicXML(t);
+  check('xml: nüans', /<dynamics><p\/><\/dynamics>/.test(x) && /<dynamics><f\/><\/dynamics>/.test(x), true);
+  check('xml: metronom ve tempo', /<per-minute>120<\/per-minute><\/metronome><\/direction-type><sound tempo="120"\/>/.test(x), true);
+  check('xml: kutulu yazı', /<words enclosure="rectangle">Zemin<\/words>/.test(x), true);
+  check('xml: çatal başı ve sonu', /<wedge type="crescendo" number="1"\/>/.test(x) && /<wedge type="stop" number="1"\/>/.test(x), true);
+  const back = importMusicXML(x).doc;
+  const T = back.symbols.filter(s => s.type === 'text').map(s => `${s.place}:${s.text}${s.box ? '[]' : ''}${s.italic ? '/i' : ''}`).sort();
+  check('geri: yazılar', T, ['above:rit./i', 'above:Zemin[]', 'above:♩ = 120', 'below:f', 'below:p'].sort());
+  const hp = back.symbols.find(s => s.type === 'hairpin');
+  const bn = back.symbols.filter(s => s.type === 'note');
+  check('geri: çatal 2. notadan 4. notaya', hp && hp.kind === 'cresc' && Math.abs(hp.x - bn[0].x) < 0.01 && Math.abs(hp.endX - bn[3].x) < 0.01, true);
+  check('geri: eserin temposu', back.tempo, 80);
+  check('geri: tempo yazısı çalmayı değiştirir', buildEvents(back).filter(e => e.kind === 'note')[5].tempo, 120);
+}
 console.log(`\nİçe aktarma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

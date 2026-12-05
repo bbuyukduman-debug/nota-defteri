@@ -12,6 +12,47 @@ const kid = (el, name) => el ? el.children.find(c => c.name === name) : undefine
 const txt = (el, name) => { const k = kid(el, name); return k ? k.text.trim() : undefined; };
 const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 
+// MuseScore yazı öğesinin düz metni (<b>, <i>, <font> içi dahil; nota simgeleri ♩ olur)
+const SYMS = { metNoteQuarterUp: '♩', metNoteHalfUp: '𝅗𝅥', metNote8thUp: '♪', metAugmentationDot: '.' };
+function plain(el) {
+  if (!el) return '';
+  if (el.name === 'sym') return SYMS[(el.text || '').trim()] || '';
+  return el.children.map(plain).join('') + (el.text || '');
+}
+const dirXml = (place, dt, extra = '') => `<direction placement="${place}"><direction-type>${dt}</direction-type>${extra}</direction>`;
+/** Ölçüdeki nüans, sahne yazısı, ifade, tempo ve çatal öğeleri → MusicXML <direction> */
+function msDirection(el, firstTempo) {
+  const pl = txt(el, 'placement');
+  if (el.name === 'Dynamic') {
+    const t = (txt(el, 'subtype') || plain(kid(el, 'text'))).trim();
+    return t ? dirXml(pl || 'below', /^[pmfsrzn]+$/.test(t) ? `<dynamics><${t}/></dynamics>` : `<dynamics><other-dynamics>${esc(t)}</other-dynamics></dynamics>`) : '';
+  }
+  if (el.name === 'StaffText' || el.name === 'Expression' || el.name === 'SystemText') {
+    const t = plain(kid(el, 'text')).trim();
+    const k = kid(el, 'text');
+    const b = k && k.children.some(c => c.name === 'b') ? ' font-weight="bold"' : '';
+    const i = el.name === 'Expression' || (k && k.children.some(c => c.name === 'i')) ? ' font-style="italic"' : '';
+    return t ? dirXml(pl || (el.name === 'Expression' ? 'below' : 'above'), `<words${b}${i}>${esc(t)}</words>`) : '';
+  }
+  if (el.name === 'Tempo') {
+    if (firstTempo) return ''; // eserin temposu
+    const bpm = Math.round(parseFloat(txt(el, 'tempo') || '0') * 60);
+    const words = plain(kid(el, 'text')).replace(/[♩♪𝅗𝅥]/gu, '').replace(/=\s*\d+(\.\d+)?/, '').replace(/\s+/g, ' ').trim(); // simgenin yeri metinde korunmaz
+    const dt = words ? `<words font-weight="bold">${esc(words)}${bpm ? ` ♩ = ${bpm}` : ''}</words>` : `<metronome><beat-unit>quarter</beat-unit><per-minute>${bpm}</per-minute></metronome>`;
+    return bpm ? dirXml('above', dt, `<sound tempo="${bpm}"/>`) : '';
+  }
+  if (el.name === 'Spanner' && el.attrs.type === 'HairPin') {
+    const hp = kid(el, 'HairPin');
+    const n = 1;
+    if (hp && kid(el, 'next')) {
+      const st = txt(hp, 'subtype') || '0';
+      return dirXml(txt(hp, 'placement') || 'below', `<wedge type="${st === '1' || st === '3' ? 'diminuendo' : 'crescendo'}" number="${n}"/>`);
+    }
+    if (kid(el, 'prev')) return dirXml('below', `<wedge type="stop" number="${n}"/>`);
+  }
+  return '';
+}
+
 // MuseScore arıza adı → bizim arıza kodu
 const MS_ACC = {
   accidentalSharp: 'sharp', accidentalFlat: 'flat', accidentalNatural: 'natural',
@@ -204,7 +245,14 @@ export function mscxToMusicXML(mscxText) {
     const noteRecs = [];
     const grid = beamGrid(time); // kiriş grupları (dörtlük cinsinden sınırlar)
     const groupOf = p => { let i = 0; while (i < grid.length - 1 && p >= grid[i] - 1e-6) i++; return i; };
+    let pendDirs = [];
     for (const el of voice.children) {
+      if (['Dynamic', 'StaffText', 'Expression', 'SystemText', 'Tempo', 'Spanner'].includes(el.name)) {
+        const isFirstTempo = el.name === 'Tempo' && mi === 0 && pos === 0 && !noteRecs.length;
+        const d = msDirection(el, isFirstTempo);
+        if (d) pendDirs.push(d);
+        continue;
+      }
       if (el.name === 'Tuplet') { tuplet = { first: true, n: parseInt(txt(el, 'actualNotes') || '3', 10), normal: parseInt(txt(el, 'normalNotes') || '2', 10) }; continue; }
       if (el.name === 'endTuplet') { if (noteRecs.length) noteRecs[noteRecs.length - 1].tupletStop = true; tuplet = null; continue; }
       if (el.name !== 'Chord' && el.name !== 'Rest') continue;
@@ -224,9 +272,11 @@ export function mscxToMusicXML(mscxText) {
       else if (beamable && beamMode !== 'no') beamGroup = { g, idx: [noteRecs.length] };
       else if (!grace) beamGroup = null;
       rec.beamGroup = beamable && beamMode !== 'no' ? beamGroup : null;
+      if (pendDirs.length && !grace) { rec.pre = pendDirs; pendDirs = []; }
       noteRecs.push(rec);
       if (!grace) pos += beats;
     }
+    const tailDirs = pendDirs.join('');
 
     for (const rec of noteRecs) {
       const { el } = rec;
@@ -235,6 +285,7 @@ export function mscxToMusicXML(mscxText) {
       const bg = rec.beamGroup && rec.beamGroup.idx.length > 1 ? rec.beamGroup : null;
       const bi = bg ? bg.idx.indexOf(noteRecs.indexOf(rec)) : -1;
       const beam = bg ? `<beam number="1">${bi === 0 ? 'begin' : bi === bg.idx.length - 1 ? 'end' : 'continue'}</beam>` : '';
+      if (rec.pre) notes += rec.pre.join('');
       if (rec.rest) {
         notes += `<note><rest/><duration>1</duration><voice>1</voice><type>${rec.type}</type>${dot}${tm}</note>`;
         continue;
@@ -296,7 +347,7 @@ export function mscxToMusicXML(mscxText) {
       (left ? `<barline location="left">${left.includes('forward') ? '<bar-style>heavy-light</bar-style>' : ''}${left}</barline>` : '') +
       (attrs ? `<attributes>${mi === 0 ? '<divisions>1</divisions>' : ''}${attrs}</attributes>` : '') +
       (mi === 0 && tempo ? `<direction><sound tempo="${tempo}"/></direction>` : '') +
-      navStart + notes + navEnd +
+      navStart + notes + tailDirs + navEnd +
       (right || barStyle ? `<barline location="right">${barStyle ? `<bar-style>${barStyle}</bar-style>` : ''}${right}</barline>` : '') +
       '</measure>');
   });
