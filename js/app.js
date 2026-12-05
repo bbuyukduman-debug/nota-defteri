@@ -972,7 +972,7 @@ function applyOp(op, staff, strokes) {
     case 'tuplet': {
       const syms = op.ids.map(find).filter(Boolean);
       const t = 't' + (doc.nextId++);
-      syms.forEach(s => { s.tuplet = t; });
+      syms.forEach(s => { s.tuplet = t; if (op.n && op.n !== 3) s.tupletN = op.n; else delete s.tupletN; });
       return [];
     }
     case 'beam': {

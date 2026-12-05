@@ -849,19 +849,21 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
   let n = null;
   if (digitStrokes.length) {
     n = recognizeDigitParts(digitStrokes, ctx);
-    if (![1, 2, 3].includes(n)) return null;
+    if (!(n >= 1 && n <= 9)) return null;
   }
-  if (n === 3) {
-    // üçleme: rakamın altındaki/üstündeki ardışık üç nota
+  if (n >= 3) {
+    // n'leme: rakamın altındaki/üstündeki ardışık n nota (rakam grubun ortasında)
     const notes = (ctx.notes || []).slice().sort((a, b) => a.x - b.x);
-    if (notes.length < 3) return null;
+    if (notes.length < n) return null;
     const db = bbox(digitStrokes.flat());
     let k = -1, bd = Infinity;
     notes.forEach((nt, i) => { const d = Math.abs(nt.x - db.cx); if (d < bd) { bd = d; k = i; } });
     if (bd > 3.5) return null;
-    let s0 = Math.max(0, Math.min(notes.length - 3, k - 1));
-    const ids = notes.slice(s0, s0 + 3).map(nt => nt.id);
-    return { ops: [{ op: 'tuplet', ids }], label: 'Üçleme' };
+    // ortası rakama en yakın n notalık pencere
+    let s0 = 0, sd = Infinity;
+    for (let i = 0; i + n <= notes.length; i++) { const d = Math.abs((notes[i].x + notes[i + n - 1].x) / 2 - db.cx); if (d < sd - 1e-9) { sd = d; s0 = i; } }
+    const ids = notes.slice(s0, s0 + n).map(nt => nt.id);
+    return { ops: [{ op: 'tuplet', ids, n }], label: n === 3 ? 'Üçleme' : `${n}'${[6, 9].includes(n) ? 'lama' : 'leme'}` };
   }
   if (above && (n === 1 || n === 2)) {
     const x = bb ? bb.minX : bbox(digitStrokes.flat()).minX - 0.4;

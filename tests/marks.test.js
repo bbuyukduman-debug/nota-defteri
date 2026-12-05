@@ -22,6 +22,8 @@ const DIG = {
   1: () => [poly([[0.2, 0.3], [0.55, 0], [0.55, 2]])],
   2: () => [poly([[0.05, 0.5], [0.4, 0.05], [0.85, 0.15], [0.9, 0.65], [0.1, 1.95], [1.0, 1.95]])],
   3: () => [poly([[0.1, 0.25], [0.55, 0], [0.9, 0.35], [0.5, 0.95], [0.95, 1.4], [0.6, 2.0], [0.05, 1.75]])],
+  5: () => [poly([[0.2, 0.05], [0.12, 0.9], [0.6, 0.75], [0.95, 1.25], [0.75, 1.9], [0.05, 1.8]]), poly([[0.2, 0.05], [0.9, 0.05]])],
+  6: () => [poly([[0.8, 0.05], [0.3, 0.6], [0.1, 1.4], [0.4, 1.95], [0.85, 1.6], [0.7, 1.05], [0.15, 1.3]])],
 };
 const S = 0.7; // porte üstündeki rakamlar daha küçük yazılır
 const small = st => st.map(s => s.map(p => ({ x: p.x * S, y: p.y * S })));
@@ -118,5 +120,19 @@ check('xml: üçleme', /<actual-notes>3<\/actual-notes>/.test(tx) && /<tuplet ty
 check('xml: bağ', /<tie type="start"\/>/.test(tx) && /<tied type="stop"\/>/.test(tx), true);
 check('xml: süreler tam sayı', [...tx.matchAll(/<duration>([^<]+)<\/duration>/g)].every(m => Number.isInteger(+m[1])), true);
 
+// n'leme: notaların üstüne 5 ya da 6 → o kadar ardışık nota, rakam grubun ortasında
+{
+  let ok5 = 0, ok6 = 0;
+  for (let trial = 0; trial < 6; trial++) {
+    const notes = ['a', 'b', 'c', 'd', 'e', 'f', 'g'].map((id, i) => note(id, 8 + i * 1.6, 3 + (i % 3)));
+    const ctx = { notes, symbols: [], pd, system: 'aeu', headerEnd: 3.4, firstMusicX: 8, keysigs: [], timesigs: [], bars: [20], barsInfo: [{ id: 'bar', x: 20, kind: 'single' }], voltas: [] };
+    const r5 = recognizeGroup(T(small(DIG[5]()), 8 + 3 * 1.6 - 0.3, -3.2), ctx);
+    if (r5 && sum(r5) === 'tuplet:bcdef' && r5.ops[0].n === 5) ok5++;
+    const r6 = recognizeGroup(T(small(DIG[6]()), 8 + 2.5 * 1.6 - 0.3, -3.2), ctx);
+    if (r6 && sum(r6) === 'tuplet:abcdef' && r6.ops[0].n === 6) ok6++;
+  }
+  check("5'leme (6 denemenin en az 5'i)", ok5 >= 5, true);
+  check("6'lama (6 denemenin en az 5'i)", ok6 >= 5, true);
+}
 console.log(`\nİşaretler: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
