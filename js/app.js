@@ -13,6 +13,7 @@ import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
 import * as Lib from './library.js';
 import { printDoc } from './print.js';
+import { makePdf } from './pdf.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
@@ -213,8 +214,29 @@ $('libBtn').onclick = () => { if (rhythm) stopRhythm(); if (calib) stopCalib(fal
 $('libNew').onclick = () => { newPiece(); $('library').close(); };
 $('libImport').onclick = () => $('fileInput').click();
 
-// ---------- PDF (yazdırma) ----------
-function printPiece(d) {
+// ---------- PDF (dosya) ve yazdırma ----------
+let pdfBusy = false;
+async function printPiece(d) {
+  if (pdfBusy) return;
+  finalizeGroup();
+  pdfBusy = true;
+  try {
+    toast('PDF hazırlanıyor…');
+    const blob = await makePdf(d, $('print'), (i, n) => { if (n > 1) toast(`PDF hazırlanıyor… sayfa ${i + 1} / ${n}`); });
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob);
+    a.download = (d.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
+    document.body.appendChild(a);
+    a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    toast('PDF indirildi (İndirilenler klasörü)');
+  } catch (e) {
+    console.error(e);
+    toast('PDF hazırlanamadı: ' + (e && e.message || e), true);
+  } finally { pdfBusy = false; }
+}
+/** Tarayıcının yazdırma penceresi (bilgisayarda yazıcıya göndermek için) */
+function printWindow(d) {
   finalizeGroup();
   printDoc(d, $('print'));
   document.body.classList.add('printing');
@@ -1589,6 +1611,7 @@ function download(name, text, type) {
 const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
 $('newDoc').onclick = () => { $('menu').close(); newPiece(); };
 $('pdfDoc').onclick = () => { $('menu').close(); printPiece(doc); };
+$('printDoc').onclick = () => { $('menu').close(); printWindow(doc); };
 $('exportLog').onclick = () => {
   const log = store.get('nd.reclog', []);
   if (!log.length) { toast('Tanıma kaydı boş'); return; }

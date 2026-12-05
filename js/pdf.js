@@ -1,0 +1,141 @@
+// PDF dosyası (internetsiz): yazdırma için dizilen A4 sayfaları (#print) ekran dışında ölçülür, her sayfa
+// 300 dpi gri tonlu görüntüye çizilir ve elle kurulan küçük bir PDF'e gömülür. Tarayıcının yazdırma penceresine
+// gerek kalmaz (ana ekrana eklenmiş uygulamada Android Chrome window.print()'i açmıyor).
+
+import { printDoc } from './print.js';
+
+const DPI = 300;
+const PAGE_W_MM = 210, PAGE_H_MM = 297;
+const PX_W = Math.round(PAGE_W_MM / 25.4 * DPI), PX_H = Math.round(PAGE_H_MM / 25.4 * DPI);
+const SVG_PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap',
+  'stroke-linejoin', 'opacity', 'font-family', 'font-size', 'font-style', 'font-weight', 'display', 'visibility', 'color'];
+
+/** Biçim sayfasındaki (CSS) görünümü SVG'nin içine yaz: resim olarak çizilen SVG belgenin CSS'ini görmez */
+function inlineSvg(svg, w, h) {
+  const clone = svg.cloneNode(true);
+  const src = [svg, ...svg.querySelectorAll('*')], dst = [clone, ...clone.querySelectorAll('*')];
+  src.forEach((el, i) => {
+    const cs = getComputedStyle(el);
+    dst[i].setAttribute('style', SVG_PROPS.map(p => `${p}:${cs.getPropertyValue(p)}`).join(';'));
+    dst[i].removeAttribute('class');
+  });
+  clone.setAttribute('xmlns', 'http://www.w3.org/2000/svg');
+  clone.setAttribute('width', w);
+  clone.setAttribute('height', h);
+  return new XMLSerializer().serializeToString(clone);
+}
+
+async function svgImage(text) {
+  const url = URL.createObjectURL(new Blob([text], { type: 'image/svg+xml' }));
+  try {
+    const img = new Image();
+    img.src = url;
+    await img.decode();
+    return img;
+  } finally { setTimeout(() => URL.revokeObjectURL(url), 0); }
+}
+
+/** Sayfadaki yazılar (künye, sayfa numarası): sözcük sözcük, ekrandaki yerlerine */
+function drawTexts(ctx, page, k, origin) {
+  const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
+  const range = document.createRange();
+  for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+    const el = node.parentElement;
+    if (!el || el.closest('svg')) continue;
+    const cs = getComputedStyle(el);
+    ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * k}px ${cs.fontFamily}`;
+    ctx.fillStyle = '#000';
+    ctx.textBaseline = 'alphabetic';
+    for (const m of node.data.matchAll(/\S+/g)) {
+      range.setStart(node, m.index);
+      range.setEnd(node, m.index + m[0].length);
+      const r = range.getBoundingClientRect();
+      if (!r.width) continue;
+      const mt = ctx.measureText(m[0]);
+      const asc = mt.fontBoundingBoxAscent ?? parseFloat(cs.fontSize) * k * 0.8;
+      const desc = mt.fontBoundingBoxDescent ?? parseFloat(cs.fontSize) * k * 0.2;
+      const top = (r.top - origin.top) * k, hgt = r.height * k;
+      ctx.fillText(m[0], (r.left - origin.left) * k, top + (hgt - asc - desc) / 2 + asc);
+    }
+  }
+}
+
+async function deflate(bytes) {
+  const cs = new CompressionStream('deflate');
+  const out = new Blob([bytes]).stream().pipeThrough(cs);
+  return new Uint8Array(await new Response(out).arrayBuffer());
+}
+
+/** Bir sayfanın görüntüsü: { data, filter, cs } (gri + Flate; CompressionStream yoksa JPEG) */
+async function pageImage(canvas) {
+  if (typeof CompressionStream === 'function') {
+    const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
+    const gray = new Uint8Array(canvas.width * canvas.height);
+    for (let i = 0, j = 0; j < gray.length; i += 4, j++) gray[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
+    return { data: await deflate(gray), filter: 'FlateDecode', cs: 'DeviceGray' };
+  }
+  const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.92));
+  return { data: new Uint8Array(await blob.arrayBuffer()), filter: 'DCTDecode', cs: 'DeviceRGB' };
+}
+
+/** Küçük PDF yazıcı: her sayfada tam sayfa bir görüntü */
+export function buildPdf(images, w = PX_W, h = PX_H, title = '') {
+  const enc = new TextEncoder();
+  const parts = [], offsets = [];
+  let len = 0;
+  const push = x => { const b = typeof x === 'string' ? enc.encode(x) : x; parts.push(b); len += b.length; };
+  // başlık + ikili dosya işaret satırı
+  push(new Uint8Array([...enc.encode('%PDF-1.4\n%'), 0xE2, 0xE3, 0xCF, 0xD3, 10]));
+  const obj = (n, body) => { offsets[n] = len; push(`${n} 0 obj\n`); for (const b of [].concat(body)) push(b); push('\nendobj\n'); };
+  const n = images.length, PW = 595.28, PH = 841.89;
+  const pageNo = i => 4 + i * 3;
+  const hex = s => '<FEFF' + [...s].map(c => c.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase()).join('') + '>';
+  obj(1, `<< /Type /Catalog /Pages 2 0 R >>`);
+  obj(2, `<< /Type /Pages /Count ${n} /Kids [${images.map((_, i) => `${pageNo(i)} 0 R`).join(' ')}] >>`);
+  obj(3, `<< /Producer (Nota Defteri) /Title ${hex(title)} >>`);
+  images.forEach((im, i) => {
+    const p = pageNo(i);
+    obj(p, `<< /Type /Page /Parent 2 0 R /MediaBox [0 0 ${PW} ${PH}] /Resources << /XObject << /Im0 ${p + 2} 0 R >> >> /Contents ${p + 1} 0 R >>`);
+    const content = `q ${PW} 0 0 ${PH} 0 0 cm /Im0 Do Q`;
+    obj(p + 1, `<< /Length ${content.length} >>\nstream\n${content}\nendstream`);
+    obj(p + 2, [`<< /Type /XObject /Subtype /Image /Width ${w} /Height ${h} /ColorSpace /${im.cs} /BitsPerComponent 8 /Filter /${im.filter} /Length ${im.data.length} >>\nstream\n`, im.data, '\nendstream']);
+  });
+  const total = 4 + n * 3;
+  const xref = len;
+  let x = `xref\n0 ${total}\n0000000000 65535 f \n`;
+  for (let i = 1; i < total; i++) x += String(offsets[i]).padStart(10, '0') + ' 00000 n \n';
+  push(x + `trailer\n<< /Size ${total} /Root 1 0 R /Info 3 0 R >>\nstartxref\n${xref}\n%%EOF\n`);
+  return new Blob(parts, { type: 'application/pdf' });
+}
+
+/** Eserin PDF dosyası (Blob). onProgress(i, n) sayfa ilerlemesi için. */
+export async function makePdf(doc, container, onProgress = () => {}) {
+  printDoc(doc, container);
+  container.classList.add('pdfmake');
+  try {
+    if (document.fonts && document.fonts.ready) await document.fonts.ready;
+    const pages = [...container.querySelectorAll('.page')];
+    const canvas = document.createElement('canvas');
+    canvas.width = PX_W; canvas.height = PX_H;
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const images = [];
+    for (let i = 0; i < pages.length; i++) {
+      onProgress(i, pages.length);
+      const page = pages[i], origin = page.getBoundingClientRect(), k = PX_W / origin.width;
+      ctx.fillStyle = '#fff';
+      ctx.fillRect(0, 0, PX_W, PX_H);
+      for (const svg of page.querySelectorAll('svg.printline')) {
+        const r = svg.getBoundingClientRect();
+        const w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k));
+        const img = await svgImage(inlineSvg(svg, w, h));
+        ctx.drawImage(img, Math.round((r.left - origin.left) * k), Math.round((r.top - origin.top) * k), w, h);
+      }
+      drawTexts(ctx, page, k, origin);
+      images.push(await pageImage(canvas));
+    }
+    return buildPdf(images, PX_W, PX_H, doc.title || '');
+  } finally {
+    container.classList.remove('pdfmake');
+    container.innerHTML = '';
+  }
+}
