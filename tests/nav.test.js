@@ -5,6 +5,7 @@ import { buildEvents, expandRepeats, newDoc } from '../js/model.js';
 import { toMusicXML } from '../js/musicxml.js';
 import { importMusicXML } from '../js/importxml.js';
 import { mscxToMusicXML } from '../js/importmscx.js';
+import { layoutStaff } from '../js/render.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -113,5 +114,22 @@ check('mscx: D.C.', /<sound dacapo="yes"/.test(mx), true);
 const md = importMusicXML(mx, 60).doc;
 check('mscx geri: işaretler', md.symbols.filter(s => s.type === 'nav').sort((a, b) => a.x - b.x).map(s => s.kind), ['segno', 'fine', 'segno', 'dc']);
 
+// ---- yerleşim: volta yüksek notanın üstüne çıkar, senyö voltanın üstünde ----
+{
+  const d = newDoc('scroll');
+  d.system = 'west';
+  const note = (id, x, p) => ({ id, type: 'note', staff: 0, x, dur: 'q', dots: 0, heads: [{ p, acc: null }] });
+  d.symbols.push(note('a', 14, 13), note('b', 17, 6), { id: 'bar', type: 'bar', staff: 0, x: 19.5, kind: 'repStart' }, note('c', 21, 12));
+  d.symbols.push({ id: 'v', type: 'volta', staff: 0, x: 13.4, n: 2, endX: 19.2 });
+  d.symbols.push({ id: 'sg', type: 'nav', staff: 0, x: 21, kind: 'segno' });
+  const { geoms } = layoutStaff(d, 0);
+  const v = geoms.get('v'), a = geoms.get('a'), sg = geoms.get('sg'), c = geoms.get('c');
+  check('volta yüksek notanın üstünde', v.box.maxY < a.top - 0.4, true);
+  check('senyö voltanın üstünde', sg.box.maxY <= v.y, true);
+  check('senyö notanın üstünde', sg.box.maxY < c.top - 0.4, true);
+  const low = newDoc('scroll'); low.system = 'west';
+  low.symbols.push(note('x', 14, 4), { id: 'w', type: 'volta', staff: 0, x: 13.4, n: 1, endX: 18 });
+  check('alçak notada volta yerinde', layoutStaff(low, 0).geoms.get('w').y, -2.5);
+}
 console.log(`\nDönüş işaretleri: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

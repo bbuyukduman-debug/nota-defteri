@@ -154,6 +154,19 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     beams.push({ id, dir, gs, x0, y0, slope });
   }
 
+  // volta parantezleri: altındaki notalar yüksekse yukarı çıkar (y = parantezin yatay çizgisi)
+  const voltas = new Map();
+  for (const s of syms) if (s.type === 'volta') {
+    let end = s.endX;
+    if (end == null) {
+      const bar = syms.filter(b => b.type === 'bar' && b.x > s.x + 0.5).sort((p, q) => p.x - q.x)[0];
+      end = bar ? bar.x - 0.2 : s.x + 6;
+    }
+    const under = [...geoms.values()].filter(g => g.type === 'note' && g.sym.x > s.x - 1 && g.sym.x < end + 0.5);
+    const y = Math.min(-2.5, ...under.map(g => noteExtent(g, true) - 1.45));
+    voltas.set(s.id, { x: s.x, end, y });
+  }
+
   // sınırlayıcı kutular
   for (const s of syms) {
     let box;
@@ -201,18 +214,16 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       box = { minX: arc.x1, maxX: arc.x2, minY: arc.minY - 0.4, maxY: arc.maxY + 0.4 };
       geoms.set(s.id, { type: 'slur', sym: s, arc });
     } else if (s.type === 'volta') {
-      let end = s.endX;
-      if (end == null) {
-        const bar = syms.filter(b => b.type === 'bar' && b.x > s.x + 0.5).sort((p, q) => p.x - q.x)[0];
-        end = bar ? bar.x - 0.2 : s.x + 6;
-      }
-      box = { minX: s.x - 0.2, maxX: end + 0.2, minY: -2.9, maxY: -0.9 };
-      geoms.set(s.id, { type: 'volta', sym: s, end });
+      const v = voltas.get(s.id);
+      box = { minX: s.x - 0.2, maxX: v.end + 0.2, minY: v.y - 0.4, maxY: v.y + 1.35 };
+      geoms.set(s.id, { type: 'volta', sym: s, end: v.end, y: v.y });
     } else if (s.type === 'nav') {
       if (s.kind === 'segno' || s.kind === 'coda') {
         // portenin üstünde, yazıldığı notanın hizasında (yüksek notanın üstüne çıkar)
         const near = [...geoms.values()].filter(g => g.type === 'note' && Math.abs(g.sym.x - s.x) < 1.2);
-        const top = Math.min(-1.0, ...near.map(g => (g.hasStem && g.dir === 'up' ? g.tip : g.top) - 0.6));
+        // volta parantezi ya da tekrar çizgisinin üstündeyse onların da üstüne
+        const over = [...voltas.values()].filter(v => s.x > v.x - 2.2 && s.x < v.end + 2.2).map(v => v.y - 0.35);
+        const top = Math.min(-1.0, ...over, ...near.map(g => noteExtent(g, true) - 0.15));
         box = { minX: s.x - 0.8, maxX: s.x + 0.8, minY: top - 2.0, maxY: top };
         geoms.set(s.id, { type: 'nav', sym: s, y: top - 1.0 });
       } else {
@@ -600,8 +611,9 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (geo.type === 'nav') {
         body += navSvg(s.kind, s.kind === 'segno' || s.kind === 'coda' ? s.x : geo.right, geo.y, geo.text);
       } else if (geo.type === 'volta') {
-        body += `<path d="M${f(s.x)} -1.2 L${f(s.x)} -2.5 L${f(geo.end)} -2.5 L${f(geo.end)} -1.2" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
-          `<text class="voltanum" x="${f(s.x + 0.3)}" y="-1.45">${s.n}.</text>`;
+        const vy = geo.y;
+        body += `<path d="M${f(s.x)} ${f(vy + 1.3)} L${f(s.x)} ${f(vy)} L${f(geo.end)} ${f(vy)} L${f(geo.end)} ${f(vy + 1.3)}" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
+          `<text class="voltanum" x="${f(s.x + 0.3)}" y="${f(vy + 1.05)}">${s.n}.</text>`;
       }
       g += `<g class="${cls}" data-id="${id}">${body}</g>`;
     }
