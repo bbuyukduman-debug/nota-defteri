@@ -1,5 +1,5 @@
 // Yazdırma düzeni testleri: uzun satırlar A4 genişliğine ölçü ölçü bölünür.
-import { buildPrintDoc } from '../js/print.js';
+import { buildPrintDoc, balancePages } from '../js/print.js';
 import { newDoc } from '../js/model.js';
 import { zonesFor } from '../js/render.js';
 let pass = 0, fail = 0;
@@ -53,6 +53,23 @@ check('el yazısı izi yazdırılmaz', p.symbols.some(s => s.ink), false);
   check('‖: notalardan önce', q.staves.slice(1).every((_, i) => barsOf(i + 1)[0].x < Math.min(...q.symbols.filter(s => s.staff === i + 1 && s.type === 'note').map(s => s.x))), true);
   check('tekrar başı sayısı korunuyor', q.symbols.filter(s => s.type === 'bar' && s.kind === 'repStart').length, 24);
   check('birden çok satır', nl > 2, true);
+}
+// seyrek satır aşırı gerilmez, yine de sağ kenarda biter; sayfalar dengeli
+{
+  const s = newDoc();
+  let x = 12, n = 0;
+  const durs = [['h', 'h'], ['q', 'q', 'q', 'q'], ['w'], ['e', 'e', 'e', 'e', 'e', 'e', 'e', 'e']];
+  for (let m = 0; m < 16; m++) {
+    for (const dur of durs[m % 4]) { s.symbols.push({ id: 's' + (n++), type: 'note', staff: 0, x, heads: [{ p: 4, acc: null }], dur, dots: 0 }); x += 2.5; }
+    s.symbols.push({ id: 'sb' + m, type: 'bar', staff: 0, x: x - 0.6, kind: 'single' }); x += 1;
+  }
+  const q = buildPrintDoc(s);
+  check('gerilme en çok 1.45', q.stretch.every(r => r <= 1.45 + 1e-9), true);
+  const ends = q.staves.slice(0, -1).map((_, i) => Math.max(...q.symbols.filter(t => t.staff === i && t.type === 'bar').map(t => t.x)));
+  check('son satır dışındakiler sağ kenarda biter', ends.every(e => Math.abs(e - (102 - 0.6)) < 0.05), true);
+  const pages = [{ lines: Array.from({ length: 12 }, () => ({ mm: 18 })), first: true }, { lines: [{ mm: 18 }, { mm: 18 }] }];
+  balancePages(pages, 250, 20, 3);
+  check('sayfalar dengeli (7+7)', pages.map(p => p.lines.length), [7, 7]);
 }
 console.log(`\nYazdırma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

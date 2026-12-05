@@ -271,6 +271,42 @@ function lineExtent(lay, hasLyric) {
 }
 
 /** Takdim edilebilir A4 sayfalarını hazırla (#print) */
+/**
+ * Satırları aynı sayfa sayısında, sayfaların doluluğu birbirine yakın olacak şekilde yeniden dağıt
+ * (ilk sayfa tıklım tıklım, son sayfada iki satır kalmasın). En dolu sayfanın doluluğunu en aza indirir.
+ */
+export function balancePages(pages, usable, titleBlock, minGap) {
+  const P = pages.length;
+  if (P < 2) return pages;
+  const lines = pages.flatMap(pg => pg.lines);
+  const n = lines.length;
+  const fill = (i, j, pi) => {
+    let mm = 0;
+    for (let k = i; k < j; k++) mm += lines[k].mm;
+    const avail = usable - (pi === 0 ? titleBlock : 0);
+    const used = mm + minGap * (j - i - 1);
+    return used > avail ? Infinity : used / avail;
+  };
+  // best[pi][i]: i. satırdan başlayarak pi..P-1 sayfalarına dağıtımda en dolu sayfanın doluluğu
+  const best = Array.from({ length: P + 1 }, () => new Array(n + 1).fill(Infinity));
+  const cut = Array.from({ length: P + 1 }, () => new Array(n + 1).fill(n));
+  best[P][n] = 0;
+  for (let pi = P - 1; pi >= 0; pi--) {
+    for (let i = n - 1; i >= 0; i--) {
+      for (let j = i + 1; j <= n; j++) {
+        const f = fill(i, j, pi);
+        if (f === Infinity) break;
+        const v = Math.max(f, best[pi + 1][j]);
+        if (v < best[pi][i] - 1e-9) { best[pi][i] = v; cut[pi][i] = j; }
+      }
+    }
+  }
+  if (best[0][0] === Infinity) return pages;
+  let i = 0;
+  for (let pi = 0; pi < P; pi++) { const j = cut[pi][i]; pages[pi].lines = lines.slice(i, j); i = j; }
+  return pages;
+}
+
 export function printDoc(doc, container) {
   const pdoc = buildPrintDoc(doc);
   const res = renderSheet(pdoc, W, { showInk: false });
@@ -298,15 +334,20 @@ export function printDoc(doc, container) {
     page.lines.push(ln);
   }
   pages.push(page);
+  balancePages(pages, usable, titleBlock, minGap);
 
-  // dikey yaslama: satırlar sayfaya dengeli yayılır (son sayfa az doluysa doğal aralıkla)
+  // dikey yaslama: satırlar sayfaya dengeli yayılır; son sayfa öncekilerden geniş aralıklı olmaz
+  const gapOf = (pg, pi) => {
+    const avail = usable - (pi === 0 ? titleBlock : 0);
+    const content = pg.lines.reduce((a, l) => a + l.mm, 0);
+    return pg.lines.length > 1 ? Math.max(minGap, Math.min(14, (avail - content) / (pg.lines.length - 1))) : minGap;
+  };
+  const gaps = pages.map(gapOf);
+  if (pages.length > 1) gaps[gaps.length - 1] = Math.min(gaps[gaps.length - 1], Math.max(...gaps.slice(0, -1)));
+  else if (pages[0].lines.reduce((a, l) => a + l.mm, 0) / (usable - titleBlock) < 0.6) gaps[0] = Math.min(gaps[0], 8);
   let html = '';
   pages.forEach((pg, pi) => {
-    const avail = usable - (pg.first ? titleBlock : 0);
-    const content = pg.lines.reduce((a, l) => a + l.mm, 0);
-    const isLast = pi === pages.length - 1;
-    let gap = minGap;
-    if (pg.lines.length > 1 && !(isLast && content / avail < 0.6)) gap = Math.max(minGap, Math.min(14, (avail - content) / (pg.lines.length - 1)));
+    const gap = gaps[pi];
     html += `<section class="page">`;
     if (pg.first) html += kunyeHtml(doc, 'printhead kunye');
     pg.lines.forEach((l, k) => {
