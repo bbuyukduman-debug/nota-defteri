@@ -206,7 +206,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       end = bar ? bar.x - 0.2 : s.x + 6;
     }
     const under = [...geoms.values()].filter(g => g.type === 'note' && g.sym.x > s.x - 1 && g.sym.x < end + 0.5);
-    const y = Math.min(-2.5, ...under.map(g => noteExtent(g, true) - 1.45));
+    const y = Math.min(-2.6, ...under.map(g => noteExtent(g, true) - 1.65));
     voltas.set(s.id, { x: s.x, end, y });
   }
 
@@ -258,7 +258,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       geoms.set(s.id, { type: 'slur', sym: s, arc });
     } else if (s.type === 'volta') {
       const v = voltas.get(s.id);
-      box = { minX: s.x - 0.2, maxX: v.end + 0.2, minY: v.y - 0.4, maxY: v.y + 1.35 };
+      box = { minX: s.x - 0.2, maxX: v.end + 0.2, minY: v.y - 0.4, maxY: v.y + 1.55 };
       geoms.set(s.id, { type: 'volta', sym: s, end: v.end, y: v.y });
     } else if (s.type === 'nav') {
       if (s.kind === 'segno' || s.kind === 'coda') {
@@ -665,7 +665,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (geo.type === 'volta') {
         const vy = geo.y;
         body += `<path d="M${f(s.x)} ${f(vy + 1.3)} L${f(s.x)} ${f(vy)} L${f(geo.end)} ${f(vy)} L${f(geo.end)} ${f(vy + 1.3)}" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
-          `<text class="voltanum" x="${f(s.x + 0.3)}" y="${f(vy + 1.05)}">${s.n}.</text>`;
+          `<text class="voltanum" x="${f(s.x + 0.5)}" y="${f(vy + 1.4)}">${s.n}.</text>`;
       }
       g += `<g class="${cls}" data-id="${id}">${body}</g>`;
     }

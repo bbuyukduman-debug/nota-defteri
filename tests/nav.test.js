@@ -129,7 +129,7 @@ check('mscx geri: işaretler', md.symbols.filter(s => s.type === 'nav').sort((a,
   check('senyö notanın üstünde', sg.box.maxY < c.top - 0.4, true);
   const low = newDoc('scroll'); low.system = 'west';
   low.symbols.push(note('x', 14, 4), { id: 'w', type: 'volta', staff: 0, x: 13.4, n: 1, endX: 18 });
-  check('alçak notada volta yerinde', layoutStaff(low, 0).geoms.get('w').y, -2.5);
+  check('alçak notada volta yerinde', layoutStaff(low, 0).geoms.get('w').y, -2.6);
 }
 console.log(`\nDönüş işaretleri: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
