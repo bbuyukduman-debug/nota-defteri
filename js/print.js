@@ -160,6 +160,7 @@ export function buildPrintDoc(doc) {
   // 2) satırlara dağıt ve yerleştir
   let li = -1;
   let runClef = 'treble';
+  let carryRep = false; // önceki satır tekrar başlangıcıyla (‖:) bitti: işaret bu satırın başına geçer
   segments.forEach((sg, gi) => {
     const availFirst = W - 0.6 - headerWidth(sg.key, gi === 0 ? headerTs : null);
     const availRest = W - 0.6 - headerWidth(sg.key, null);
@@ -187,7 +188,12 @@ export function buildPrintDoc(doc) {
       } else if (k === 0 && sg.ownKey && sg.key.length) out.symbols.push({ id: id(), type: 'keysig', staff: li, x: CLEF_END + 0.4, accs: moveKeyAccs(sg.key, sg.clef, lineClef) });
       if (li === 0 && headerTs) out.symbols.push({ ...headerTs, id: id(), staff: 0, x: 1 });
       out.measureNos[li] = lm.length ? lm[0].no : null;
-      const start = zonesFor(out, li).musicStart + 1.4; // anahtar/donanım/ölçüden sonra nefes payı
+      let start = zonesFor(out, li).musicStart + 1.4; // anahtar/donanım/ölçüden sonra nefes payı
+      if (carryRep) {
+        out.symbols.push({ id: id(), type: 'bar', staff: li, x: start - 0.6, kind: 'repStart' });
+        start += 1.4;
+        carryRep = false;
+      }
       const natural = lm.reduce((a, m) => a + m.width, 0) - cut;
       const docLast = gi === segments.length - 1 && k === lines.length - 1;
       // satırın son öğesi ölçü çizgisiyse, çizgi tam sağ kenara gelsin (sonrasındaki boşluk sayılmaz)
@@ -217,6 +223,11 @@ export function buildPrintDoc(doc) {
       }
       // porte her satırda son ölçü çizgisinde biter (taşma olmaz)
       const lastBar = out.symbols.filter(s => s.staff === li && s.type === 'bar').sort((a, b) => b.x - a.x)[0];
+      // satır sonundaki tekrar başlangıcı (‖:) sonraki satırın başına alınır; satır düz çizgiyle (ya da :‖ ile) biter
+      if (lastBar && lastBarIt && !docLast && !lastM.items.some(it => !it.mark && it.x > lastBarIt.x) && (lastBar.kind === 'repStart' || lastBar.kind === 'repBoth')) {
+        lastBar.kind = lastBar.kind === 'repBoth' ? 'repEnd' : 'single';
+        carryRep = true;
+      }
       if (lastBar && lastBarIt) out.staffEnds[li] = lastBar.x + (lastBar.kind === 'final' || lastBar.kind === 'repEnd' ? 0.05 : 0);
     });
   });

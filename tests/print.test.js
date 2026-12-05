@@ -41,5 +41,18 @@ check('el yazısı izi yazdırılmaz', p.symbols.some(s => s.ink), false);
   check('satırlar sağ kenara yaslı', lastBars.every(x => Math.abs(x - 101.4) < 0.05), true);
   check('porte son ölçü çizgisinde biter', p.staves.every((_, i) => !p.staffEnds[i] || Math.abs(p.staffEnds[i] - Math.max(...p.symbols.filter(s => s.staff === i && s.type === 'bar').map(s => s.x))) < 0.1), true);
 }
+// satır sonundaki tekrar başlangıcı (‖:) sonraki satırın başına geçer
+{
+  const r = JSON.parse(JSON.stringify(d));
+  r.symbols.filter(s => s.type === 'bar').forEach(b => { b.kind = 'repStart'; });
+  const q = buildPrintDoc(r);
+  const barsOf = i => q.symbols.filter(s => s.staff === i && s.type === 'bar').sort((a, b) => a.x - b.x);
+  const nl = q.staves.length;
+  check('satır sonunda ‖: kalmıyor', q.staves.slice(0, -1).every((_, i) => barsOf(i).at(-1).kind === 'single'), true);
+  check('sonraki satır ‖: ile başlıyor', q.staves.slice(1).every((_, i) => barsOf(i + 1)[0].kind === 'repStart'), true);
+  check('‖: notalardan önce', q.staves.slice(1).every((_, i) => barsOf(i + 1)[0].x < Math.min(...q.symbols.filter(s => s.staff === i + 1 && s.type === 'note').map(s => s.x))), true);
+  check('tekrar başı sayısı korunuyor', q.symbols.filter(s => s.type === 'bar' && s.kind === 'repStart').length, 24);
+  check('birden çok satır', nl > 2, true);
+}
 console.log(`\nYazdırma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
