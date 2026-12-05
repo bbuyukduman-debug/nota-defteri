@@ -162,7 +162,9 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     beams.push({ id, dir, gs, x0, y0, slope });
   }
 
-  // üçlemeler: "3" grubun sap/kiriş tarafında (kirişsizse köşeli parantezle); satır yüksekliğine katılır
+  // n'lemeler: rakam her zaman grubun üstünde, iki ucu aşağı kıvrık köşeli parantezin ortasında; parantez
+  // notaların (yukarı saplıysa sap/kirişin) üstünde, portenin üst çizgisinin altına inmez. Satır yüksekliğine
+  // katılır; yay, volta ve senyö parantezin üstünden geçer (notanın üst sınırına eklenir)
   const tuplets = [];
   {
     const byId = new Map();
@@ -171,13 +173,13 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       byId.get(n.tuplet).push(geoms.get(n.id));
     }
     for (const grp of byId.values()) {
-      const up = grp.filter(q => q.dir === 'up').length >= grp.length / 2;
-      const xs = grp.map(q => q.sym.x), x1 = Math.min(...xs) - 0.6, x2 = Math.max(...xs) + 0.6;
-      const ys = grp.map(q => q.hasStem ? q.tip : (up ? q.top : q.bot));
-      const beamed = grp.every(q => q.beamed);
-      // y: rakamın taban çizgisi
-      const y = up ? Math.min(-0.3, ...ys) - 0.45 : Math.max(4.3, ...ys) + 1.5;
-      tuplets.push({ grp, up, x1, x2, y, beamed, box: { minX: x1, maxX: x2, minY: y - 1.2, maxY: y + 0.15 } });
+      const x1 = Math.min(...grp.map(q => Math.min(...q.heads.map(h => h.x)) - HEAD_RX - 0.05));
+      const x2 = Math.max(...grp.map(q => Math.max(...q.heads.map(h => h.x)) + HEAD_RX + 0.05, ...grp.map(q => (q.hasStem ? q.stemX + 0.05 : -Infinity))));
+      const ext = Math.min(...grp.map(q => noteExtent(q, true)));
+      const line = Math.min(ext - 0.55, -1.0); // parantezin yatay çizgisi
+      const n = grp[0].sym.tupletN || 3;
+      for (const q of grp) q.tupTop = line - 0.65;
+      tuplets.push({ grp, n, x1, x2, line, hook: Math.min(ext, line + 0.55), box: { minX: x1, maxX: x2, minY: line - 0.7, maxY: line + 0.6 } });
     }
   }
 
@@ -294,6 +296,7 @@ function ornY(g) {
 /** Notanın yay tarafındaki en uç noktası (baş, sap ucu/kiriş, arıza): above → en küçük y, değilse en büyük y */
 function noteExtent(g, above) {
   let y = above ? g.top - 0.45 : g.bot + 0.45;
+  if (above && g.tupTop != null) y = Math.min(y, g.tupTop - 0.1);
   if (g.hasStem && (g.dir === 'up') === above) y = above ? Math.min(y, g.tip - (g.beamed ? 0.5 : 0.1)) : Math.max(y, g.tip + (g.beamed ? 0.5 : 0.1));
   for (const a of g.accPos || []) {
     const flatFam = ['flat', 'b1', 'b4', 'b8'].includes(a.acc);
@@ -702,15 +705,12 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     prevLast = staffNotes.length ? staffNotes[staffNotes.length - 1] : null;
 
     // üçlemeler: grubun üstünde/altında "3" (kirişsizse köşeli parantezle)
-    for (const { grp, up, x1, x2, y: base, beamed } of lay.tuplets) {
+    for (const { grp, n, x1, x2, line, hook } of lay.tuplets) {
       if (!vis(x1, x2)) continue;
-      const y = base - 0.5;
       const sel = grp.some(q => isSel(q.sym.id)) ? ' selected' : '';
-      let body = `<text class="tupletnum" x="${f((x1 + x2) / 2)}" y="${f(base)}" text-anchor="middle">3</text>`;
-      if (!beamed) {
-        const hy = y + (up ? 0.35 : -0.35), m = (x1 + x2) / 2;
-        body += `<path d="M${f(x1)} ${f(hy + (up ? 0.4 : -0.4))} L${f(x1)} ${f(hy)} L${f(m - 0.5)} ${f(hy)} M${f(m + 0.5)} ${f(hy)} L${f(x2)} ${f(hy)} L${f(x2)} ${f(hy + (up ? 0.4 : -0.4))}" stroke="currentColor" stroke-width="0.09" fill="none"/>`;
-      }
+      const m = (x1 + x2) / 2, half = 0.5 * String(n).length + 0.35;
+      let body = `<text class="tupletnum" x="${f(m)}" y="${f(line + 0.62)}" text-anchor="middle">${n}</text>`;
+      body += `<path d="M${f(x1)} ${f(hook)} L${f(x1)} ${f(line)} L${f(m - half)} ${f(line)} M${f(m + half)} ${f(line)} L${f(x2)} ${f(line)} L${f(x2)} ${f(hook)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`;
       g += `<g class="sym${sel}">${body}</g>`;
     }
 

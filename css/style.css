@@ -94,6 +94,7 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 :is(#svg, .printsvg) .zonelabel { font-family: system-ui, sans-serif; font-size: 0.8px; fill: var(--staff); opacity: .6; }
 :is(#svg, .printsvg) .inherited { opacity: .6; }
 :is(#svg, .printsvg) .tupletnum, :is(#svg, .printsvg) .voltanum { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.5px; fill: currentColor; }
+:is(#svg, .printsvg) .tupletnum { font-size: 1.8px; }
 :is(#svg, .printsvg) .lyric { font-family: Georgia, "Times New Roman", serif; font-size: 1.3px; fill: currentColor; }
 :is(#svg, .printsvg) .lyricline { stroke: currentColor; stroke-width: 0.09; }
 :is(#svg, .printsvg) .navtext { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.35px; fill: currentColor; }

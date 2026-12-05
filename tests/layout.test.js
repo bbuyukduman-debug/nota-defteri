@@ -211,7 +211,17 @@ function linesDoc(clefs, keys = []) {
   [0, 1, 2].forEach(i => d.symbols.push({ id: 't' + i, type: 'note', staff: 0, x: 14 + i * 2, dur: 'e', dots: 0, heads: [{ p: 9, acc: null }], beam: 'b', tuplet: 'tp' }));
   const { tuplets, geoms } = layoutStaff(d, 0);
   check('üçleme yerleşimi var', tuplets.length, 1);
-  check('aşağı saplı üçlemede rakam kirişin altında', tuplets[0].box.minY > Math.max(...[0, 1, 2].map(i => geoms.get('t' + i).tip)), true);
+  check('rakam ve parantez nota başlarının üstünde', tuplets[0].box.maxY < Math.min(...[0, 1, 2].map(i => geoms.get('t' + i).top)), true);
+  check('parantez portenin içine inmez', tuplets[0].line <= -1.0, true);
+  // yukarı saplı grupta kirişin üstünde; yay parantezin üstünden geçer
+  const u = newDoc('scroll');
+  u.system = 'west';
+  [0, 1, 2].forEach(i => u.symbols.push({ id: 'u' + i, type: 'note', staff: 0, x: 14 + i * 2, dur: 'e', dots: 0, heads: [{ p: 1, acc: null }], beam: 'b', tuplet: 'tq' }));
+  u.symbols.push({ id: 'z0', type: 'note', staff: 0, x: 11, dur: 'q', dots: 0, heads: [{ p: 9, acc: null }] }, { id: 'z1', type: 'note', staff: 0, x: 21, dur: 'q', dots: 0, heads: [{ p: 9, acc: null }] });
+  u.symbols.push({ id: 'sl', type: 'slur', staff: 0, x: 11, from: 'z0', to: 'z1' });
+  const ul = layoutStaff(u, 0);
+  check('yukarı saplı grupta parantez kirişin üstünde', ul.tuplets[0].box.maxY < Math.min(...[0, 1, 2].map(i => ul.geoms.get('u' + i).tip)), true);
+  check('yay parantezin üstünden geçer', ul.geoms.get('sl').arc.minY < ul.tuplets[0].box.minY, true);
 }
 console.log(`\nTek porte: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
