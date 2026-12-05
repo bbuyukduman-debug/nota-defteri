@@ -223,5 +223,23 @@ function linesDoc(clefs, keys = []) {
   check('yukarı saplı grupta parantez kirişin üstünde', ul.tuplets[0].box.maxY < Math.min(...[0, 1, 2].map(i => ul.geoms.get('u' + i).tip)), true);
   check('yay parantezin üstünden geçer', ul.geoms.get('sl').arc.minY < ul.tuplets[0].box.minY, true);
 }
+// --- n'leme parantezi notaların yerine göre eğik ---
+{
+  const mk = (ps, id) => {
+    const d = newDoc('scroll');
+    d.system = 'west';
+    ps.forEach((p, i) => d.symbols.push({ id: id + i, type: 'note', staff: 0, x: 14 + i * 2, dur: 'e', dots: 0, heads: [{ p, acc: null }], beam: 'b', tuplet: 'g' + id }));
+    return layoutStaff(d, 0);
+  };
+  const up = mk([9, 11, 13], 'a');
+  const t = up.tuplets[0];
+  check('çıkan grupta parantez sağa doğru yükselir', t.y2 < t.y1 - 0.3, true);
+  check('eğik parantez her notanın üstünde', [0, 1, 2].every(i => { const g = up.geoms.get('a' + i); return t.y1 + t.slope * (g.heads[0].x - t.x1) < g.top - 0.4; }), true);
+  const dn = mk([13, 11, 9], 'b').tuplets[0];
+  check('inen grupta parantez sağa doğru alçalır', dn.y2 > dn.y1 + 0.3, true);
+  check('eğik parantez portenin içine inmez', Math.max(dn.y1, dn.y2) <= -1.0, true);
+  check('içbükey grupta parantez düz', mk([9, 14, 9], 'c').tuplets[0].slope, 0);
+  check('aynı yükseklikte düz', mk([10, 10, 10], 'e').tuplets[0].slope, 0);
+}
 console.log(`\nTek porte: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

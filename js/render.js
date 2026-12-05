@@ -175,11 +175,25 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     for (const grp of byId.values()) {
       const x1 = Math.min(...grp.map(q => Math.min(...q.heads.map(h => h.x)) - HEAD_RX - 0.05));
       const x2 = Math.max(...grp.map(q => Math.max(...q.heads.map(h => h.x)) + HEAD_RX + 0.05, ...grp.map(q => (q.hasStem ? q.stemX + 0.05 : -Infinity))));
-      const ext = Math.min(...grp.map(q => noteExtent(q, true)));
-      const line = Math.min(ext - 0.55, -1.0); // parantezin yatay çizgisi
-      const n = grp[0].sym.tupletN || 3;
-      for (const q of grp) q.tupTop = line - 0.65;
-      tuplets.push({ grp, n, x1, x2, line, hook: Math.min(ext, line + 0.55), box: { minX: x1, maxX: x2, minY: line - 0.7, maxY: line + 0.6 } });
+      // parantez ilk ve son notanın yerine göre eğik (kiriş gibi): eğim sınırlı, içbükey grupta düz
+      const exts = grp.map(q => noteExtent(q, true)), cx = grp.map(q => q.heads[0].x);
+      const k = grp.length - 1, len = cx[k] - cx[0];
+      let slope = len > 0.5 ? (exts[k] - exts[0]) / len : 0;
+      const lim = Math.min(0.3, 1.2 / Math.max(len, 0.01));
+      slope = Math.max(-lim, Math.min(lim, slope));
+      const concave = exts.some((e, i) => i > 0 && i < k && e < exts[0] + (exts[k] - exts[0]) * (cx[i] - cx[0]) / (len || 1) - 0.3);
+      if (concave) slope = 0;
+      let a = Math.min(...exts.map((e, i) => e - 0.55 - slope * (cx[i] - x1)));
+      // rakamın altındaki notalar: rakam (aşağı sarkan 3, 5, 7, 9) başa değmesin
+      const n = grp[0].sym.tupletN || 3, mx = (x1 + x2) / 2, half = 0.5 * String(n).length + 0.35;
+      exts.forEach((e, i) => { if (Math.abs(cx[i] - mx) < half + HEAD_RX + 0.2) a = Math.min(a, e - 1.05 - slope * (mx - x1)); });
+      a = Math.min(a, -1.0 - Math.max(0, slope * (x2 - x1))); // portenin üst çizgisinin altına inmez
+      const yAt = x => a + slope * (x - x1);
+      const y1 = yAt(x1), y2 = yAt(x2), line = (y1 + y2) / 2;
+      grp.forEach((q, i) => { q.tupTop = yAt(cx[i]) - 0.65; });
+      tuplets.push({ grp, n, x1, x2, y1, y2, line, slope,
+        hook1: Math.min(exts[0], y1 + 0.55), hook2: Math.min(exts[k], y2 + 0.55),
+        box: { minX: x1, maxX: x2, minY: Math.min(y1, y2) - 0.7, maxY: Math.max(y1, y2) + 0.6 } });
     }
   }
 
@@ -704,13 +718,14 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     }
     prevLast = staffNotes.length ? staffNotes[staffNotes.length - 1] : null;
 
-    // üçlemeler: grubun üstünde/altında "3" (kirişsizse köşeli parantezle)
-    for (const { grp, n, x1, x2, line, hook } of lay.tuplets) {
+    // n'lemeler: rakam grubun üstünde, notaların yerine göre eğik köşeli parantezin ortasında
+    for (const { grp, n, x1, x2, y1, y2, line, slope, hook1, hook2 } of lay.tuplets) {
       if (!vis(x1, x2)) continue;
       const sel = grp.some(q => isSel(q.sym.id)) ? ' selected' : '';
       const m = (x1 + x2) / 2, half = 0.5 * String(n).length + 0.35;
+      const yl = line - slope * half, yr = line + slope * half;
       let body = `<text class="tupletnum" x="${f(m)}" y="${f(line + 0.62)}" text-anchor="middle">${n}</text>`;
-      body += `<path d="M${f(x1)} ${f(hook)} L${f(x1)} ${f(line)} L${f(m - half)} ${f(line)} M${f(m + half)} ${f(line)} L${f(x2)} ${f(line)} L${f(x2)} ${f(hook)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`;
+      body += `<path d="M${f(x1)} ${f(hook1)} L${f(x1)} ${f(y1)} L${f(m - half)} ${f(yl)} M${f(m + half)} ${f(yr)} L${f(x2)} ${f(y2)} L${f(x2)} ${f(hook2)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`;
       g += `<g class="sym${sel}">${body}</g>`;
     }
 
