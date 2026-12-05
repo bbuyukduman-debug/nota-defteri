@@ -1,0 +1,102 @@
+<!doctype html>
+<!-- Deneme sayfası: tarayıcının yerleşik el yazısı tanıma arayüzü (Handwriting Recognition API) bu cihazda var mı?
+     Türkçe destekleniyor mu, çevrimdışı çalışıyor mu? Güfteyi kalemle yazma özelliği için ön deneme. -->
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>El yazısı tanıma denemesi</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; color: #222; background: #fafafa; }
+  h1 { font-size: 1.3em; margin: 0 0 8px; }
+  #durum { background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 10px 14px; line-height: 1.6; }
+  .ok { color: #17803d; font-weight: 600; } .no { color: #b3261e; font-weight: 600; }
+  #alan { display: block; width: 100%; height: 260px; background: #fff; border: 2px solid #888; border-radius: 8px; margin: 12px 0 8px; touch-action: none; }
+  button { font-size: 1.05em; padding: 8px 16px; margin-right: 8px; border-radius: 8px; border: 1px solid #888; background: #fff; }
+  #sonuc { font-size: 1.6em; margin: 10px 0; min-height: 1.4em; }
+  #digerleri { color: #555; }
+  small { color: #666; }
+</style></head>
+<body>
+<h1>El yazısı tanıma denemesi</h1>
+<div id="durum">Denetleniyor…</div>
+<p>Aşağıdaki kutuya kalemle bir kelime ya da hece yazın (ör. <i>gönül</i>, <i>şeb-i</i>, <i>ağla</i>), sonra <b>Tanı</b>'ya basın. Wi-Fi kapalıyken de deneyin.</p>
+<canvas id="alan"></canvas>
+<button id="tani">Tanı</button><button id="sil">Sil</button>
+<div id="sonuc"></div>
+<div id="digerleri"></div>
+<p><small id="ua"></small></p>
+<script type="module">
+const $ = id => document.getElementById(id);
+const durum = $('durum');
+$('ua').textContent = 'Tarayıcı: ' + navigator.userAgent;
+const satir = (ad, ok, ek = '') => `${ad}: <span class="${ok ? 'ok' : 'no'}">${ok ? 'VAR' : 'YOK'}</span> ${ek}<br>`;
+
+let html = '';
+const apiVar = 'createHandwritingRecognizer' in navigator;
+html += satir('El yazısı tanıma arayüzü', apiVar);
+let tanici = null;
+if (apiVar) {
+  for (const dil of ['tr', 'en']) {
+    let destek = null;
+    try {
+      if (navigator.queryHandwritingRecognizer) destek = await navigator.queryHandwritingRecognizer({ languages: [dil] });
+      else if (navigator.queryHandwritingRecognizerSupport) destek = await navigator.queryHandwritingRecognizerSupport({ languages: [dil] });
+    } catch (e) { destek = null; }
+    html += satir(dil === 'tr' ? 'Türkçe' : 'İngilizce', !!destek, destek ? `<small>${JSON.stringify(destek)}</small>` : '');
+  }
+  try {
+    tanici = await navigator.createHandwritingRecognizer({ languages: ['tr'] });
+    html += satir('Türkçe tanıyıcı açıldı', true);
+  } catch (e) {
+    html += satir('Türkçe tanıyıcı açıldı', false, `<small>(${e.name}: ${e.message})</small>`);
+    try { tanici = await navigator.createHandwritingRecognizer({ languages: ['en'] }); html += satir('İngilizce tanıyıcı açıldı', true, '<small>(Türkçe harfler eksik çıkabilir)</small>'); }
+    catch (e2) { html += satir('İngilizce tanıyıcı açıldı', false, `<small>(${e2.name}: ${e2.message})</small>`); }
+  }
+}
+html += `Ağ: ${navigator.onLine ? 'çevrimiçi' : '<b>çevrimdışı</b>'}<br>`;
+if (!tanici) html += '<br><b>Sonuç:</b> Bu tarayıcıda yerleşik tanıyıcı yok. Kutuya yine yazabilirsiniz ama tanınmaz; bu ekranın görüntüsünü gönderin.';
+durum.innerHTML = html;
+
+// çizim
+const cv = $('alan'), ctx = cv.getContext('2d');
+const boyut = () => { const r = cv.getBoundingClientRect(); cv.width = r.width * devicePixelRatio; cv.height = r.height * devicePixelRatio; ctx.scale(devicePixelRatio, devicePixelRatio); ctx.lineWidth = 2.5; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; };
+boyut();
+let cizimler = [], aktif = null, t0 = 0;
+const nokta = e => { const r = cv.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top, t: Math.round(e.timeStamp - t0) }; };
+cv.addEventListener('pointerdown', e => {
+  if (!cizimler.length) t0 = e.timeStamp;
+  cv.setPointerCapture(e.pointerId);
+  aktif = [nokta(e)]; cizimler.push(aktif);
+});
+cv.addEventListener('pointermove', e => {
+  if (!aktif) return;
+  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
+  for (const ev of evs) {
+    const p = nokta(ev), q = aktif[aktif.length - 1];
+    ctx.beginPath(); ctx.moveTo(q.x, q.y); ctx.lineTo(p.x, p.y); ctx.stroke();
+    aktif.push(p);
+  }
+});
+cv.addEventListener('pointerup', () => { aktif = null; });
+$('sil').onclick = () => { cizimler = []; ctx.clearRect(0, 0, cv.width, cv.height); $('sonuc').textContent = ''; $('digerleri').textContent = ''; };
+$('tani').onclick = async () => {
+  if (!tanici) { $('sonuc').textContent = '(tanıyıcı yok)'; return; }
+  if (!cizimler.length) return;
+  const bas = performance.now();
+  try {
+    const cizim = tanici.startDrawing({ recognitionType: 'text', inputType: 'stylus', textContext: '', alternatives: 5 });
+    for (const c of cizimler) {
+      const s = new HandwritingStroke();
+      for (const p of c) s.addPoint(p);
+      cizim.addStroke(s);
+    }
+    const tahmin = await cizim.getPrediction();
+    cizim.clear();
+    const ms = Math.round(performance.now() - bas);
+    $('sonuc').textContent = tahmin.length ? tahmin[0].text : '(boş)';
+    $('digerleri').textContent = (tahmin.length > 1 ? 'Diğer tahminler: ' + tahmin.slice(1).map(p => p.text).join(' · ') + ' — ' : '') + `${ms} ms`;
+  } catch (e) {
+    $('sonuc').textContent = `Hata: ${e.name}: ${e.message}`;
+  }
+};
+</script>
+</body></html>
