@@ -65,22 +65,42 @@ export function preview(midis, seconds = 0.5) {
  * events: buildEvents çıktısı; onTick(symIds) çalan sembolleri bildirir.
  * Döndürür: stop()
  */
+/**
+ * Olayların saniye cinsinden başlangıçları: her olay kendi temposuyla (ev.tempo, yazılardan; yoksa eserin temposu)
+ * sürer. Döndürür: { sec: [...], spb: [...], end } (end: son olayın bitişi)
+ */
+export function timeMap(events, tempo) {
+  const sec = [], spb = [];
+  let t = 0, prev = null;
+  events.forEach((ev, i) => {
+    if (prev) t += (ev.time - prev.time) * spb[i - 1];
+    sec.push(t);
+    spb.push(60 / (ev.tempo || tempo));
+    prev = ev;
+  });
+  const n = events.length;
+  return { sec, spb, end: n ? sec[n - 1] + events[n - 1].beats * spb[n - 1] : 0 };
+}
+
 export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}) {
   ensureAudio();
-  const spb = 60 / tempo;
+  const tm = timeMap(events, tempo);
+  const i0 = events.findIndex(ev => ev.time >= fromTime - 1e-6);
+  const fromSec = i0 >= 0 ? tm.sec[i0] : 0;
   const t0 = ctx.currentTime + 0.1;
   let timeline = [];
-  // bir geçişi (offset vuruş sonra) zamanla
+  // bir geçişi (offset saniye sonra) zamanla
   const schedule = offset => {
-    for (const ev of events) {
-      if (ev.time < fromTime - 1e-6) continue;
-      const start = t0 + (offset + ev.time - fromTime) * spb;
+    events.forEach((ev, ei) => {
+      if (ev.time < fromTime - 1e-6) return;
+      const spb = tm.spb[ei], vel = ev.vel != null ? ev.vel : 0.8;
+      const start = t0 + offset + tm.sec[ei] - fromSec;
       if (ev.kind === 'note') {
         // çarpma: vuruşun üstünde, asıl notadan kısa bir süre çalar
         let lead = 0;
         if (ev.graces) {
           const gd = Math.min(0.09, ev.beats * spb / (ev.graces.length + 2));
-          ev.graces.forEach((g, i) => voice(g.midi, start + i * gd, gd * 1.1, 0.6));
+          ev.graces.forEach((g, i) => voice(g.midi, start + i * gd, gd * 1.1, 0.75 * vel));
           lead = ev.graces.length * gd;
         }
         ev.pitches.forEach((p, pi) => {
@@ -89,7 +109,7 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
           const st = start + lead;
           // süsleme yalnız akorun en üst sesinde
           const top = pi === ev.pitches.length - 1;
-          if (!p.orn || !top) { voice(p.midi, st, dur); return; }
+          if (!p.orn || !top) { voice(p.midi, st, dur, vel); return; }
           const q = Math.min(0.075, dur / 4);
           const seq = [];
           if (p.orn === 'trill') { for (let t = 0, k = 0; t < dur - q * 0.5; t += q, k++) seq.push([k % 2 ? p.up : p.midi, q]); }
@@ -97,24 +117,25 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
           else if (p.orn === 'mordentLower') seq.push([p.midi, q], [p.down, q], [p.midi, dur - 2 * q]);
           else if (p.orn === 'turn') { const t4 = Math.min(dur, spb) / 4; seq.push([p.up, t4], [p.midi, t4], [p.down, t4], [p.midi, dur - 3 * t4]); }
           let t = st;
-          for (const [m, d] of seq) { if (d > 0.02) voice(m, t, d * 1.02, 0.75); t += d; }
+          for (const [m, d] of seq) { if (d > 0.02) voice(m, t, d * 1.02, 0.94 * vel); t += d; }
         });
       }
       if (ev.kind !== 'bar') timeline.push({ start, end: start + ev.beats * spb, ids: ev.syms.map(s => s.id) });
-    }
+    });
   };
   // döngü: geçiş bitmeden bir sonrakini kesintisiz zamanla
   const loopBeats = opts.loopBeats || 0;
+  const loopSec = loopBeats ? tm.end : 0; // döngü: bir geçişin süresi (olaylar döngünün başından başlar)
   let passes = 0;
   schedule(0); passes = 1;
-  if (loopBeats) { schedule(loopBeats); passes = 2; }
+  if (loopBeats) { schedule(loopSec); passes = 2; }
   let last = timeline.length ? timeline[timeline.length - 1].end : t0;
   let raf = null, stopped = false, current = null;
   const tick = () => {
     if (stopped) return;
     const now = ctx.currentTime;
-    if (loopBeats && now > t0 + (passes - 1) * loopBeats * spb) {
-      schedule(passes * loopBeats); passes++;
+    if (loopBeats && now > t0 + (passes - 1) * loopSec) {
+      schedule(passes * loopSec); passes++;
       timeline = timeline.filter(t => t.end > now - 1);
     }
     const cur = timeline.find(t => now >= t.start && now < t.end);

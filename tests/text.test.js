@@ -1,6 +1,7 @@
 // Yazılar (nüans, tempo, ifade) ve çatallar: anlam, yerleşim, çalma
 import { newDoc, buildEvents, textRole } from '../js/model.js';
 import { layoutStaff, renderSheet } from '../js/render.js';
+import { timeMap } from '../js/audio.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -52,6 +53,15 @@ const mk = () => {
   const ev = buildEvents(d);
   check('rit. yavaşlatır', ev[3].tempo < ev[1].tempo && ev[5].tempo < ev[3].tempo, true);
   check('a tempo eski tempoya döner', ev[7].tempo, 90);
+}
+
+// --- saniye haritası: her olay kendi temposuyla ---
+{
+  const d = mk();
+  d.symbols.push({ id: 't', type: 'text', staff: 0, x: 17.5, place: 'above', text: '♩ = 120' });
+  const tm = timeMap(buildEvents(d), d.tempo);
+  check('tempo değişince saniyeler', [tm.sec[1], tm.sec[2], tm.sec[3]].map(v => Math.round(v * 1000) / 1000), [0.667, 1.333, 1.833]);
+  check('toplam süre', Math.round(tm.end * 1000) / 1000, 1.333 + 6 * 0.5);
 }
 
 // --- yerleşim ---
