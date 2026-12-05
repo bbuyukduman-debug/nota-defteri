@@ -1,7 +1,7 @@
 // Tek porte (kaydırmalı) düzen.
 import { newDoc, migrate, buildEvents, isHeaderKeysig } from '../js/model.js';
 import { toSingleStaff, measureNumbers, isScroll } from '../js/layout.js';
-import { renderSheet } from '../js/render.js';
+import { renderSheet, layoutStaff } from '../js/render.js';
 import { buildPrintDoc } from '../js/print.js';
 import { toMusicXML } from '../js/musicxml.js';
 import { importMusicXML } from '../js/importxml.js';
@@ -164,6 +164,32 @@ function linesDoc(clefs, keys = []) {
   const sel = renderSheet(d, x + 20, { view: { x0: 100, x1: 160 }, selected: 'v0' });
   check('seçili sembol pencere dışında da çizilir', ids(sel.svg).includes('v0'), true);
   check('pencere yoksa her şey çizilir', ids(full.svg).length, 400);
+}
+
+// --- legato yayı: aradaki notaların üstünden geçer, aynı perde komşu yay basık ---
+{
+  const note = (id, x, p, dur = 'q', beam) => ({ id, type: 'note', staff: 0, x, dur, dots: 0, heads: [{ p, acc: null }], ...(beam ? { beam } : {}) });
+  const d = newDoc('scroll');
+  d.system = 'west';
+  d.symbols.push(note('a', 14, 6), note('b', 17, 11), note('c', 20, 6), note('e', 23, 7), note('g', 26, 7));
+  d.symbols.push({ id: 's1', type: 'slur', staff: 0, x: 14, from: 'a', to: 'c' });
+  d.symbols.push({ id: 's2', type: 'slur', staff: 0, x: 23, from: 'e', to: 'g' });
+  const { geoms } = layoutStaff(d, 0);
+  const s1 = geoms.get('s1').arc, mid = geoms.get('b');
+  check('yay üstte (saplar aşağı)', s1.s, -1);
+  check('yay aradaki yüksek notanın başını aşıyor', s1.minY < mid.top - 0.4, true);
+  check('yay ucu başa yakın', Math.abs(s1.x1 - geoms.get('a').heads[0].x) < 0.6, true);
+  const s2 = geoms.get('s2').arc;
+  check('aynı perde komşu yay basık', Math.abs(s2.c1y - s2.y1) <= 0.9, true);
+  // yukarı saplı kirişli grup: yay altta, başların altından geçer
+  const u = newDoc('scroll');
+  u.system = 'west';
+  u.symbols.push(note('p', 14, 2, 'e', 'g1'), note('q', 16, 4, 'e', 'g1'), note('r', 18, 3, 'e', 'g1'), note('t', 20, 1, 'e', 'g1'));
+  u.symbols.push({ id: 'sl', type: 'slur', staff: 0, x: 14, from: 'p', to: 't' });
+  const ug = layoutStaff(u, 0).geoms;
+  const ua = ug.get('sl').arc;
+  check('yukarı saplı grupta yay altta', ua.s, 1);
+  check('yay aradaki başların altında', ua.maxY > Math.max(ug.get('q').bot, ug.get('r').bot) + 0.4, true);
 }
 
 console.log(`\nTek porte: ${pass} geçti, ${fail} kaldı`);

@@ -196,8 +196,9 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     } else if (s.type === 'slur') {
       const a = geoms.get(s.from), b = geoms.get(s.to);
       if (!a || !b || a.type !== 'note' || b.type !== 'note') continue; // notalardan biri silinmiş
-      const arc = slurArc(a, b);
-      box = { minX: arc.x1, maxX: arc.x2, minY: Math.min(arc.y1, arc.y2, arc.cy) - 0.4, maxY: Math.max(arc.y1, arc.y2, arc.cy) + 0.4 };
+      const between = notes.filter(n => n.x > a.sym.x + 0.01 && n.x < b.sym.x - 0.01).map(n => geoms.get(n.id));
+      const arc = slurArc(a, b, between);
+      box = { minX: arc.x1, maxX: arc.x2, minY: arc.minY - 0.4, maxY: arc.maxY + 0.4 };
       geoms.set(s.id, { type: 'slur', sym: s, arc });
     } else if (s.type === 'volta') {
       let end = s.endX;
@@ -252,15 +253,82 @@ function ornY(g) {
   return Math.min(-0.8, top - 0.9);
 }
 
-/** Legato yayı: sapların ters yanından, iki notanın başları arasında */
-function slurArc(a, b) {
-  const below = a.dir === 'up';
-  const s = below ? 1 : -1;
-  const ya = below ? a.bot + 0.7 : a.top - 0.7, yb = below ? b.bot + 0.7 : b.top - 0.7;
-  const x1 = a.sym.x + 0.2, x2 = b.sym.x - 0.2;
-  const lift = Math.min(2.2, 0.8 + (x2 - x1) * 0.06);
-  const cy = (below ? Math.max(ya, yb) : Math.min(ya, yb)) + s * lift;
-  return { x1, y1: ya, x2, y2: yb, cx: (x1 + x2) / 2, cy, s };
+/** Notanın yay tarafındaki en uç noktası (baş, sap ucu/kiriş, arıza): above → en küçük y, değilse en büyük y */
+function noteExtent(g, above) {
+  let y = above ? g.top - 0.45 : g.bot + 0.45;
+  if (g.hasStem && (g.dir === 'up') === above) y = above ? Math.min(y, g.tip - (g.beamed ? 0.5 : 0.1)) : Math.max(y, g.tip + (g.beamed ? 0.5 : 0.1));
+  for (const a of g.accPos || []) {
+    const flatFam = ['flat', 'b1', 'b4', 'b8'].includes(a.acc);
+    y = above ? Math.min(y, a.y - (flatFam ? 1.9 : 1.4)) : Math.max(y, a.y + (flatFam ? 0.7 : 1.3));
+  }
+  return y;
+}
+
+/**
+ * Legato yayı (kübik eğri). Yön: aradaki notaların hepsi yukarı saplıysa altta, değilse üstte.
+ * Uçlar başa yaslanır (sap yay tarafındaysa sap ucuna); aradaki notaların başı, sapı, kirişi ve arızası
+ * yayın altında/üstünde ~0,5 aralık boşlukla kalacak kadar yay yükseltilir. Aynı perdeden iki komşu nota
+ * arasındaki yay bağ gibi basık çizilir.
+ */
+function slurArc(a, b, between = []) {
+  const all = [a, ...between, b];
+  const stemmed = all.filter(g => g.hasStem);
+  const below = stemmed.length > 0 && stemmed.every(g => g.dir === 'up');
+  const above = !below, s = above ? -1 : 1;
+  const tieLike = !between.length && a.heads.length === 1 && b.heads.length === 1 && a.heads[0].p === b.heads[0].p;
+  const end = (g, first) => {
+    if (!tieLike && g.hasStem && (g.dir === 'up') === above) {
+      return { x: g.stemX + (first ? 0.05 : -0.05), y: g.tip + s * (g.beamed ? 0.55 : 0.4) };
+    }
+    const h = above ? g.heads.reduce((m, q) => (q.y < m.y ? q : m)) : g.heads.reduce((m, q) => (q.y > m.y ? q : m));
+    return { x: h.x + (tieLike ? (first ? 0.45 : -0.45) : (first ? 0.15 : -0.15)), y: h.y + s * (tieLike ? 0.5 : 0.65) };
+  };
+  const p0 = end(a, true), p3 = end(b, false);
+  const len = Math.max(0.5, p3.x - p0.x);
+  let h = tieLike ? Math.min(0.9, 0.45 + len * 0.06) : Math.min(2.4, 0.7 + len * 0.07);
+  const inset = Math.min(len * 0.25, 2.5);
+  const make = hh => ({
+    x1: p0.x, y1: p0.y, x2: p3.x, y2: p3.y,
+    c1x: p0.x + inset, c1y: p0.y + s * hh, c2x: p3.x - inset, c2y: p3.y + s * hh, s,
+  });
+  const yAt = (arc, x) => {
+    // eğriyi örnekleyip x'teki y'yi bul
+    let prev = null;
+    for (let i = 0; i <= 40; i++) {
+      const t = i / 40, u = 1 - t;
+      const px = u * u * u * arc.x1 + 3 * u * u * t * arc.c1x + 3 * u * t * t * arc.c2x + t * t * t * arc.x2;
+      const py = u * u * u * arc.y1 + 3 * u * u * t * arc.c1y + 3 * u * t * t * arc.c2y + t * t * t * arc.y2;
+      if (prev && px >= x) { const k = (x - prev.x) / Math.max(1e-6, px - prev.x); return { y: prev.y + k * (py - prev.y), t }; }
+      prev = { x: px, y: py };
+    }
+    return { y: arc.y2, t: 1 };
+  };
+  // engeller: aradaki notalar (ve uç notaların yay tarafındaki başka başları)
+  const obstacles = between.map(g => ({ x: g.sym.x, y: noteExtent(g, above) }));
+  for (let it = 0; it < 6; it++) {
+    const arc = make(h);
+    let need = 0;
+    for (const o of obstacles) {
+      if (o.x <= arc.x1 + 0.2 || o.x >= arc.x2 - 0.2) continue;
+      const { y, t } = yAt(arc, o.x);
+      const gap = above ? o.y - 0.5 - y : y - (o.y + 0.5);
+      if (gap < 0) need = Math.max(need, -gap / Math.max(0.25, 3 * t * (1 - t)));
+    }
+    if (need <= 0.01) break;
+    h = Math.min(h + need, 7);
+  }
+  const arc = make(h);
+  const pts = [0.25, 0.5, 0.75].map(t => yAt(arc, arc.x1 + t * (arc.x2 - arc.x1)).y);
+  arc.minY = Math.min(arc.y1, arc.y2, ...pts); arc.maxY = Math.max(arc.y1, arc.y2, ...pts);
+  arc.thick = tieLike ? 0.14 : 0.17;
+  return arc;
+}
+
+/** Kübik yayın içi dolu (ortası kalın, uçları ince) çizimi */
+function slurPath(a) {
+  const t = a.thick, s = a.s;
+  return `<path d="M${f(a.x1)} ${f(a.y1)} C${f(a.c1x)} ${f(a.c1y)} ${f(a.c2x)} ${f(a.c2y)} ${f(a.x2)} ${f(a.y2)} ` +
+    `C${f(a.c2x)} ${f(a.c2y - s * t * 1.5)} ${f(a.c1x)} ${f(a.c1y - s * t * 1.5)} ${f(a.x1)} ${f(a.y1)} Z" fill="currentColor"/>`;
 }
 
 /** İçi dolu yay (hilal) */
@@ -528,7 +596,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         else body += `<line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.13"/>`;
       } else if (geo.type === 'slur') {
         const a = geo.arc;
-        body += arcPath(a.x1, a.y1, a.x2, a.y2, a.cx, a.cy, a.s);
+        body += slurPath(a);
       } else if (geo.type === 'nav') {
         body += navSvg(s.kind, s.kind === 'segno' || s.kind === 'coda' ? s.x : geo.right, geo.y, geo.text);
       } else if (geo.type === 'volta') {
