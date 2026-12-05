@@ -151,5 +151,28 @@ check('xml: süreler tam sayı', [...tx.matchAll(/<duration>([^<]+)<\/duration>/
   check('volta parantezi çatal değil', op(recognizeGroup([poly([[10, -1.2], [10, -2.6], [16, -2.6]])], hctx)), null);
   check('dar < aksan gibi küçük işaret çatal değil', op(recognizeGroup([poly([[11.4, 5.6], [10, 6], [11.4, 6.4]])], hctx)), null);
 }
+// --- kalemle nüans (portenin altına) ---
+{
+  const dctx = { pd: createPDollar(), notes: [{ id: 'nn', x: 14, heads: [{ p: 4, y: 2 }], stemDir: 'up' }], symbols: [], system: 'west', bars: [20] };
+  const sc = (st, k, dx, dy) => st.map(s => s.map(p => ({ x: p.x * k + dx, y: p.y * k + dy })));
+  const P = x => [poly([[x + 0.18, 0], [x, 1.6], [x + 0.06, 0.5], [x + 0.2, 0.12], [x + 0.45, 0], [x + 0.7, 0.25], [x + 0.6, 0.72], [x + 0.28, 0.86], [x + 0.06, 0.62]])];
+  const F = x => [poly([[x + 0.8, -0.5], [x + 0.5, -0.75], [x + 0.32, -0.4], [x + 0.15, 0.6], [x, 1.6], [x - 0.3, 1.7]]), poly([[x - 0.15, 0.12], [x + 0.6, 0.08]])];
+  const M = x => [poly([[x, 1], [x, 0.1], [x + 0.06, 0.35], [x + 0.22, 0.05], [x + 0.4, 0.08], [x + 0.43, 0.4], [x + 0.43, 1], [x + 0.45, 0.35], [x + 0.62, 0.05], [x + 0.8, 0.08], [x + 0.85, 0.4], [x + 0.87, 1]])];
+  const txt = r => { const o = r.ops[0]; return o && o.op === 'addSymbol' && o.symbol.type === 'text' ? `${o.symbol.place}:${o.symbol.text}@${Math.round(o.symbol.x)}` : r.label; };
+  check('kalemle p', txt(recognizeGroup(sc(P(0), 0.9, 13.7, 5.4), dctx)), 'below:p@14');
+  check('kalemle f', txt(recognizeGroup(sc(F(0), 0.9, 13.8, 5.6), dctx)), 'below:f@14');
+  check('kalemle mf', txt(recognizeGroup(sc([...M(0), ...F(1.3)], 0.9, 13.2, 5.4), dctx)), 'below:mf@14');
+  check('kalemle pp', txt(recognizeGroup(sc([...P(0), ...P(0.95)], 0.9, 13.2, 5.4), dctx)), 'below:pp@14');
+  check('kalemle mp', txt(recognizeGroup(sc([...M(0), ...P(1.1)], 0.9, 13.0, 5.4), dctx)), 'below:mp@14');
+  check('kalemle ff', txt(recognizeGroup(sc([...F(0), ...F(0.9)], 0.9, 13.4, 5.6), dctx)), 'below:ff@14');
+  // alçak birlik nota (ek çizgileriyle) nüans değil
+  const ell = (cx, cy, rx, ry) => Array.from({ length: 25 }, (_, i) => { const t = i / 24 * 2 * Math.PI; return { x: cx + rx * Math.cos(t), y: cy + ry * Math.sin(t) }; });
+  const low = recognizeGroup([poly([[13, 5], [15, 5]]), poly([[13, 6], [15, 6]]), ell(14, 6.5, 0.6, 0.42)], dctx);
+  check('alçak birlik nota nüans değil', /Nüans/.test(low.label || ''), false);
+  // öğretilmiş sözcük: kullanıcının "cresc." örneği şablon olur
+  const word = [poly([[0.6, 0.2], [0.2, 0.1], [0, 0.6], [0.3, 1], [0.6, 0.9]]), poly([[0.8, 1], [0.85, 0.2], [1.1, 0.1]]), poly([[1.3, 0.6], [1.7, 0.5], [1.5, 0.1], [1.25, 0.5], [1.5, 1], [1.8, 0.9]]), poly([[2.3, 0.2], [2.0, 0.2], [2.1, 0.5], [2.3, 0.8], [2.0, 1]]), poly([[2.9, 0.2], [2.6, 0.1], [2.45, 0.6], [2.7, 1], [2.95, 0.85]]), poly([[3.1, 0.95], [3.12, 1.0]])];
+  const tctx = { ...dctx, pd: createPDollar([{ name: 'w_cresc', strokes: word }]) };
+  check('öğretilmiş cresc.', txt(recognizeGroup(sc(word, 1, 12, 5.5), tctx)), 'below:cresc.@12');
+}
 console.log(`\nİşaretler: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

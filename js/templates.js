@@ -20,6 +20,11 @@ export const ORN_LABELS = { trill: 'Tril', mordent: 'Mordan', mordentLower: 'Ter
 // dönüş işaretleri: senyö ve coda portenin üstüne, D.C./Fin/Son portenin altına yazılır
 export const NAV_ABOVE = ['segno', 'coda'];
 export const NAV_BELOW = ['navDC', 'navFin', 'navSon'];
+// nüanslar (portenin altına) ve yazılar: harfler hazır şablonla, sözcükler (cresc., dim., rit., a tempo) yalnız
+// Öğret ile kullanıcının kendi el yazısından tanınır
+export const DYN_CLASSES = ['dyn_pp', 'dyn_p', 'dyn_mp', 'dyn_mf', 'dyn_f', 'dyn_ff'];
+export const WORD_CLASSES = ['w_cresc', 'w_dim', 'w_rit', 'w_atempo'];
+export const DYN_TEXT = { dyn_pp: 'pp', dyn_p: 'p', dyn_mp: 'mp', dyn_mf: 'mf', dyn_f: 'f', dyn_ff: 'ff', w_cresc: 'cresc.', w_dim: 'dim.', w_rit: 'rit.', w_atempo: 'a tempo' };
 
 // Öğret listesindeki adlar (AEU'da düz ♭ = küçük mücenneb, düz ♯ = bakiye)
 export const SYMBOL_LABELS = {
@@ -38,6 +43,8 @@ export const SYMBOL_LABELS = {
   trest: 'Otuzikilik sus',
   trill: 'Tril (tr)', mordent: 'Mordan', mordentLower: 'Ters mordan (çizgili)', turn: 'Grupetto (∽)',
   segno: 'Senyö (𝄋)', coda: 'Coda (𝄌)', navDC: 'D.C.', navFin: 'Fin', navSon: 'Son',
+  dyn_pp: 'Nüans pp', dyn_p: 'Nüans p', dyn_mp: 'Nüans mp', dyn_mf: 'Nüans mf', dyn_f: 'Nüans f', dyn_ff: 'Nüans ff',
+  w_cresc: 'cresc.', w_dim: 'dim.', w_rit: 'rit.', w_atempo: 'a tempo',
   n1: 'Rakam 1', n2: 'Rakam 2', n3: 'Rakam 3', n4: 'Rakam 4', n5: 'Rakam 5',
   n6: 'Rakam 6', n7: 'Rakam 7', n8: 'Rakam 8', n9: 'Rakam 9', n0: 'Rakam 0',
 };
@@ -256,8 +263,24 @@ function navTemplates() {
 // Rakamlar el yazısında sağa/sola yatık yazılır: her rakam şablonunun eğik kopyaları
 const stretch = (strokes, k) => strokes.map(st => st.map(p => ({ x: p.x * k, y: p.y })));
 const shear = (strokes, k) => strokes.map(st => st.map(p => ({ x: p.x - k * (p.y - 1), y: p.y })));
+// nüans harfleri (el yazısı; x yüksekliği 1, p ve f aşağı uzar)
+const pS = x => [poly([[x + 0.15, 0], [x, 1.6], [x + 0.05, 0.55], [x + 0.15, 0.15], [x + 0.42, 0], [x + 0.68, 0.2], [x + 0.6, 0.7], [x + 0.3, 0.85], [x + 0.08, 0.65]])];
+const pT = x => [poly([[x + 0.12, 0], [x, 1.6]]), poly([[x + 0.1, 0.2], [x + 0.4, 0], [x + 0.68, 0.2], [x + 0.6, 0.7], [x + 0.3, 0.85], [x + 0.08, 0.65]])];
+const fT = x => [poly([[x + 0.75, -0.55], [x + 0.5, -0.75], [x + 0.3, -0.45], [x + 0.15, 0.6], [x, 1.6], [x - 0.25, 1.75], [x - 0.35, 1.55]]), poly([[x - 0.1, 0.1], [x + 0.55, 0.1]])];
+const fS = x => [fT(x)[0]];
+const mS = x => [poly([[x, 1], [x + 0.02, 0.1], [x + 0.05, 0.35], [x + 0.2, 0.05], [x + 0.38, 0.05], [x + 0.42, 0.35], [x + 0.42, 1], [x + 0.44, 0.35], [x + 0.6, 0.05], [x + 0.78, 0.05], [x + 0.84, 0.35], [x + 0.86, 1]])];
+const DYN_BASE = [
+  ['dyn_p', pS(0)], ['dyn_p', pT(0)],
+  ['dyn_pp', [...pS(0), ...pS(0.9)]], ['dyn_pp', [...pT(0), ...pT(0.9)]],
+  ['dyn_f', fT(0)], ['dyn_f', fS(0)],
+  ['dyn_ff', [...fT(0), ...fT(0.85)]], ['dyn_ff', [...fS(0), ...fS(0.85)]],
+  ['dyn_mp', [...mS(0), ...pS(1.05)]], ['dyn_mp', [...mS(0), ...pT(1.05)]],
+  ['dyn_mf', [...mS(0), ...fT(1.25)]], ['dyn_mf', [...mS(0), ...fS(1.25)]],
+];
 export const DEFAULT_TEMPLATES = [
   ...BASE_TEMPLATES,
+  // nüanslar çoğunlukla sağa yatık yazılır
+  ...DYN_BASE, ...DYN_BASE.map(([n, st]) => [n, shear(st, 0.3)]),
   ...BASE_TEMPLATES.filter(([n]) => DIGIT_CLASSES.includes(n)).flatMap(([n, st]) => [[n, shear(st, 0.25)], [n, shear(st, -0.2)]]),
   // geniş yazılmış rakamlar (en ≈ boy); "1" hariç
   ...BASE_TEMPLATES.filter(([n]) => DIGIT_CLASSES.includes(n) && n !== 'n1').map(([n, st]) => [n, stretch(st, 1.7)]),

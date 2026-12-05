@@ -10,8 +10,10 @@ import { templatesFromAttempt } from './calibrate.js';
 export const CATEGORIES = [
   ['grup', 'Kirişli gruplar'], ['nota', 'Tek notalar'], ['sus', 'Suslar'], ['ariza', 'Arızalar'],
   ['donanim', 'Donanımlar'], ['olcu', 'Ölçüler'], ['cizgi', 'Ölçü çizgileri'], ['susleme', 'Süslemeler'],
-  ['diger', 'Legato, bağ, üçleme, 1./2. son'], ['donus', 'Senyö, Coda, D.C., Fin, Son'],
+  ['diger', 'Legato, bağ, üçleme, 1./2. son'], ['donus', 'Senyö, Coda, D.C., Fin, Son'], ['nuans', 'Nüanslar, çatallar, cresc., rit.'],
 ];
+// nüans/yazı sınıfı → yazı (Öğret şablonu adı)
+const DYN_CLASS = { pp: 'dyn_pp', p: 'dyn_p', mp: 'dyn_mp', mf: 'dyn_mf', f: 'dyn_f', ff: 'dyn_ff', 'cresc.': 'w_cresc', 'dim.': 'w_dim', 'rit.': 'w_rit', 'a tempo': 'w_atempo' };
 
 const N = (d, extra = {}) => ({ d, ...extra });
 const g = (id, name, notes, extra = {}) => ({ id, cat: 'grup', name, notes, beam: true, ...extra });
@@ -86,6 +88,12 @@ export const LIB_ITEMS = [
   { id: 'v_dc', cat: 'donus', name: 'D.C. (başa dön)', nav: 'dc', hint: 'Bir ölçü çizgisi yazın, sonra çizginin soluna, portenin altına D.C.' },
   { id: 'v_fin', cat: 'donus', name: 'Fin', nav: 'fine', text: 'Fin', hint: 'Bir ölçü çizgisi yazın, sonra çizginin soluna, portenin altına Fin' },
   { id: 'v_son', cat: 'donus', name: 'Son', nav: 'fine', text: 'Son', hint: 'Bir ölçü çizgisi yazın, sonra çizginin soluna, portenin altına Son' },
+  // --- nüanslar ve çatallar (portenin altına) ---
+  ...['p', 'mf', 'f', 'mp', 'pp', 'ff'].map(d => ({ id: 'y_' + d, cat: 'nuans', name: 'Nüans ' + d, dyn: d, hint: `Bir nota yazın, sonra notanın altına, portenin altına ${d}` })),
+  { id: 'y_hcresc', cat: 'nuans', name: 'Crescendo çatalı (<)', hair: 'cresc', hint: 'Portenin altına, soldan sağa açılan < çatalı' },
+  { id: 'y_hdim', cat: 'nuans', name: 'Decrescendo çatalı (>)', hair: 'dim', hint: 'Portenin altına, sağa doğru kapanan > çatalı' },
+  ...['cresc.', 'dim.'].map(w => ({ id: 'y_' + DYN_CLASS[w], cat: 'nuans', name: w, dyn: w, hint: `Bir nota yazın, sonra portenin altına ${w}` })),
+  ...['rit.', 'a tempo'].map(w => ({ id: 'y_' + DYN_CLASS[w], cat: 'nuans', name: w, dyn: w, above: true, hint: `Bir nota yazın, sonra portenin üstüne ${w}` })),
 ];
 
 // ---------- örnek resimler ----------
@@ -158,6 +166,8 @@ export function libRef(item) {
   if (item.tie) return simpleRef(HEAD(1.5, 2) + STEM_DOWN(1.5, 2) + HEAD(4.5, 2) + STEM_DOWN(4.5, 2) + `<path d="M1.9 1.3 Q3 0.3 4.1 1.3" fill="none" stroke="currentColor" stroke-width="0.16"/>`);
   if (item.orn) { const w = ORN_W[item.orn]; return simpleRef(HEAD(3, 1) + STEM_DOWN(3, 1) + `<path transform="translate(${3 - w / 2} -0.9) scale(0.004 -0.004)" d="${ORN_GLYPHS[item.orn]}" fill="currentColor"/>`); }
   if (item.nav === 'segno' || item.nav === 'coda') return simpleRef(HEAD(3, 1) + STEM_DOWN(3, 1) + navSvg(item.nav, 3, -1.4));
+  if (item.hair) return simpleRef(HEAD(1.5, 2) + STEM_DOWN(1.5, 2) + `<path d="${item.hair === 'cresc' ? 'M5.5 5.2 L1.2 5.8 L5.5 6.4' : 'M1.2 5.2 L5.5 5.8 L1.2 6.4'}" fill="none" stroke="currentColor" stroke-width="0.12"/>`);
+  if (item.dyn) return simpleRef(HEAD(3, 2) + STEM_DOWN(3, 2) + `<text x="${item.above ? 2.4 : 3}" y="${item.above ? -1.6 : 6.6}" font-size="${item.dyn.length > 2 ? 1.3 : 1.8}" font-style="italic" font-weight="700" text-anchor="${item.above ? 'start' : 'middle'}" font-family="Georgia, serif" fill="currentColor">${item.dyn}</text>`);
   if (item.nav) return simpleRef(HEAD(2, 3) + `<line x1="2.56" x2="2.56" y1="3" y2="-0.3" stroke="currentColor" stroke-width="0.12"/>` + BL(4.8) + `<text x="4.6" y="5.9" font-size="1.3" font-style="italic" font-weight="700" text-anchor="end" fill="currentColor">${item.nav === 'dc' ? 'D.C.' : item.text}</text>`);
   return '';
 }
@@ -188,6 +198,8 @@ export function libMatches(item, syms) {
   if (item.tie) return notes.length === 2 && !!notes[0].tie;
   if (item.orn) return notes.length === 1 && notes[0].orn === item.orn;
   if (item.nav) return other.some(s => s.type === 'nav' && s.kind === item.nav && (!item.text || (s.text || 'Son') === item.text));
+  if (item.dyn) return other.some(s => s.type === 'text' && s.text === item.dyn);
+  if (item.hair) return other.some(s => s.type === 'hairpin' && s.kind === item.hair);
   return false;
 }
 
@@ -197,6 +209,13 @@ export function libTemplates(item, strokes, syms, zones) {
   if (item.rest) return templatesFromAttempt({ type: 'rest', dur: item.rest }, strokes, syms, zones);
   if (item.acc) return templatesFromAttempt({ type: 'acc', acc: item.acc }, strokes, syms, zones);
   if (item.time) return templatesFromAttempt({ type: 'timesig', num: item.time[0], den: item.time[1] }, strokes, syms, zones);
+  if (item.dyn) {
+    // nüans portenin altında, rit./a tempo üstünde: yalnız o bölgedeki çizgiler
+    const S = strokes.map(st => st.pts.map(([x, y]) => ({ x, y }))).filter(st => st.length);
+    const bx = st => { const ys = st.map(p => p.y); return { minY: Math.min(...ys), maxY: Math.max(...ys) }; };
+    const pick = item.above ? S.filter(st => bx(st).maxY < -0.3) : S.filter(st => bx(st).minY > 4.5);
+    return pick.length && pick.length <= 10 ? [{ name: DYN_CLASS[item.dyn], strokes: pick }] : [];
+  }
   if (item.orn || item.nav) {
     // işaretin çizgileri: süsleme notanın üstünde, senyö/coda portenin üstünde, D.C./Fin/Son portenin altında
     const S = strokes.map(st => st.pts.map(([x, y]) => ({ x, y }))).filter(st => st.length);

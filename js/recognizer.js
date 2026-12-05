@@ -3,7 +3,7 @@
 // y = 0 üst çizgi, y = 4 alt çizgi. Porte konumu p = 8 - 2y (0 = alt çizgi, 8 = üst çizgi).
 
 import { PDollar } from './pdollar.js';
-import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW } from './templates.js';
+import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW, DYN_CLASSES, WORD_CLASSES, DYN_TEXT } from './templates.js';
 import { accsFor, accLabel } from './accidentals.js';
 
 export const HEAD_RX = 0.62;
@@ -345,6 +345,8 @@ export function recognizeGroup(strokes, ctx) {
   if (gbox.maxY < -0.3 || gbox.minY > 4.3) {
     // ters mordanın dikey çizgisi coda'nın ya da "1. son"un çizgisi sanılmasın
     if (lowerMordentLine(strokes)) { const orn = recognizeOrnament(strokes, gbox, ctx); if (orn) return orn; }
+    const dyn = recognizeDynamic(strokes, gbox, ctx);
+    if (dyn) return dyn;
     const nav = recognizeNav(strokes, gbox, ctx);
     if (nav) return nav;
     const ab = recognizeAboveBelow(strokes, gbox, ctx);
@@ -912,6 +914,34 @@ export function recognizeHairpin(strokes, gbox) {
   }
   if (Math.min(n0, n1) < 0.25 * pts.length) return null;
   return { ops: [{ op: 'addSymbol', symbol: { type: 'hairpin', x: gbox.minX, endX: gbox.maxX, kind, place: gbox.cy < 2 ? 'above' : 'below' } }], label: kind === 'cresc' ? 'Crescendo (<)' : 'Decrescendo (>)' };
+}
+
+// ---------- nüans ve yazı (pp, p, mp, mf, f, ff; öğretilmişse cresc., dim., rit., a tempo) ----------
+// Nüans harfleri portenin altına yazılır. D.C./Fin/Son ile yarışır (onlar kazanırsa dönüş işareti tanınır).
+// Sözcükler hazır şablonla değil, Öğret ile kullanıcının el yazısından tanınır; rit. ve a tempo üste de yazılabilir.
+function recognizeDynamic(strokes, gbox, ctx) {
+  const below = gbox.minY > 4.5, above = gbox.maxY < -0.3;
+  if (!below && !above) return null;
+  if (strokes.length > 10 || gbox.h < 0.6 || gbox.h > 3.6 || gbox.w < 0.35 || gbox.w > 9) return null;
+  // alçak nota sapı porteye uzanır (grup portenin dışında kalmaz); sapsız alçak/yüksek nota: başın içinden ya da
+  // üstünden/altından geçen ek çizgisi (yatay çizgi) olur
+  {
+    const prims = strokes.flatMap((st, i) => decompose(st, i));
+    const heads = prims.filter(p => p.kind === 'head'), lines = prims.filter(p => p.kind === 'hline' && p.box.w >= 0.9);
+    if (heads.some(h => lines.some(l => l.box.minX < h.box.cx && l.box.maxX > h.box.cx && Math.abs(l.box.cy - h.box.cy) < 1.3 && l.strokeIndex !== h.strokeIndex))) return null;
+  }
+  const words = above ? ['w_rit', 'w_atempo'] : WORD_CLASSES;
+  const rivals = above ? [...NAV_ABOVE, ...ORN_CLASSES, ...DIGIT_CLASSES] : NAV_BELOW;
+  const res = ctx.pd.recognize(strokes, [...(above ? [] : DYN_CLASSES), ...words, ...rivals]);
+  if (!res || !DYN_TEXT[res.name] || res.score > PD_THRESHOLD * 0.95) return null;
+  const text = DYN_TEXT[res.name];
+  const isDyn = DYN_CLASSES.includes(res.name);
+  let x = isDyn ? gbox.cx : gbox.minX;
+  if (isDyn) {
+    const near = (ctx.notes || []).slice().sort((a, b) => Math.abs(a.x - gbox.cx) - Math.abs(b.x - gbox.cx))[0];
+    if (near && Math.abs(near.x - gbox.cx) < 1.5) x = near.x;
+  }
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'text', x, place: above ? 'above' : 'below', text } }], label: isDyn ? `Nüans ${text}` : text };
 }
 
 // ---------- 1./2. son ----------
