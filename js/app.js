@@ -1215,7 +1215,7 @@ function openEditor() {
   const ed = $('editor');
   ed.hidden = false;
   const isNote = s.type === 'note', isRest = s.type === 'rest';
-  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta', 'nav', 'clef'].includes(s.type);
+  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta', 'nav', 'clef', 'text', 'hairpin'].includes(s.type);
   $('edTie').style.display = isNote ? '' : 'none';
   $('edLyric').style.display = isNote ? '' : 'none';
   $('edOrn').style.display = isNote ? '' : 'none';

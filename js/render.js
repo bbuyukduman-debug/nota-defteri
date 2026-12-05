@@ -4,7 +4,7 @@ import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
-import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole } from './model.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -282,7 +282,8 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     }
     if (geoms.get(s.id)) geoms.get(s.id).box = box;
   }
-  return { geoms, beams, tuplets };
+  const lyricY = placeTexts(syms, geoms, tuplets);
+  return { geoms, beams, tuplets, lyricY };
 }
 
 /** Dönüş işareti: senyö (𝄋) ve coda (𝄌) ortası (x, y) verilir; D.C./Fin/Son yazısı sağ ucu x'te, taban çizgisi y'de */
@@ -303,6 +304,86 @@ export function navSvg(kind, x, y, text) {
       `<circle cx="${f(x - 0.98 * k)}" cy="${f(y + 0.12 * k)}" r="0.17" fill="currentColor"/><circle cx="${f(x + 0.98 * k)}" cy="${f(y - 0.12 * k)}" r="0.17" fill="currentColor"/>`;
   }
   return `<text class="navtext" x="${f(x)}" y="${f(y)}" text-anchor="end">${text || (kind === 'dc' ? 'D.C.' : 'Son')}</text>`;
+}
+
+/** Yazının görünümü: nüans kalın italik ve büyük (notanın altında ortalı), öteki yazılar notadan başlar */
+export function textLook(s) {
+  const role = textRole(s.text);
+  if (role.kind === 'dyn') return { role, cls: 'dyn', fs: 2.1, anchor: 'middle', w: [...s.text].length * 1.05 + 0.2 };
+  const bold = s.bold != null ? s.bold : role.kind === 'tempo';
+  const cls = 'stext' + (bold ? ' b' : '') + (s.italic ? ' i' : '');
+  return { role, cls, fs: 1.45, anchor: 'start', w: [...String(s.text || '')].length * 0.78 * (bold ? 1.08 : 1) + (s.box ? 0.9 : 0) + 0.1 };
+}
+
+/**
+ * Yazıları ve çatalları yerleştirir: üsttekiler notaların, voltaların, senyönün üstünde (çakışanlar üst üste dizilir);
+ * alttakiler portenin ve notaların altında, birbirine değen nüans/çatal zinciri aynı hizada. Güfte satırının
+ * yüksekliğini döndürür (alttaki yazıların altında kalır).
+ */
+function placeTexts(syms, geoms, tuplets) {
+  const others = [...geoms.values()].filter(g => g.box && g.type !== 'text' && g.type !== 'hairpin').map(g => g.box)
+    .concat(tuplets.map(t => t.box));
+  const overl = (b, x1, x2) => b.maxX > x1 && b.minX < x2;
+  const items = [];
+  for (const s of syms) {
+    if (s.type === 'text') {
+      const L = textLook(s);
+      const below = s.place === 'below';
+      const x1 = L.anchor === 'middle' ? s.x - L.w / 2 : s.x - 0.2, x2 = x1 + L.w + (L.anchor === 'middle' ? 0 : 0.2);
+      items.push({ s, L, below, x1, x2 });
+    } else if (s.type === 'hairpin') {
+      const x2 = s.endX != null ? s.endX : s.x + 6;
+      items.push({ s, below: s.place !== 'above', x1: s.x, x2: Math.max(s.x + 1, x2), hair: true });
+    }
+  }
+  // üst
+  const placedUp = [];
+  for (const it of items.filter(i => !i.below).sort((a, b) => a.x1 - b.x1)) {
+    const h = it.hair ? 1.3 : it.L.fs * 0.85;
+    let bottom = Math.min(-1.2, ...others.filter(b => overl(b, it.x1, it.x2)).map(b => b.minY - 0.35));
+    for (const p of placedUp) if (overl(p, it.x1, it.x2) && p.maxY > bottom - h - 0.1 && p.minY < bottom + 0.1) bottom = Math.min(bottom, p.minY - 0.25);
+    const box = { minX: it.x1, maxX: it.x2, minY: bottom - h, maxY: bottom };
+    placedUp.push(box);
+    setGeom(it, box, bottom);
+  }
+  // alt: zincirler (aralarında 1,5'ten az boşluk olan nüans/çatal) aynı hizada
+  const lows = items.filter(i => i.below).sort((a, b) => a.x1 - b.x1);
+  const chains = [];
+  for (const it of lows) {
+    const c = chains[chains.length - 1];
+    if (c && it.x1 <= c.x2 + 1.5) { c.items.push(it); c.x2 = Math.max(c.x2, it.x2); } else chains.push({ items: [it], x2: it.x2 });
+  }
+  // çatal, aynı zincirdeki nüans yazılarına değmez
+  for (const c of chains) for (const it of c.items) if (it.hair) {
+    for (const o of c.items) if (!o.hair) {
+      if (o.x2 > it.x1 && o.x1 <= it.x1 + 0.5) it.x1 = o.x2 + 0.3;
+      else if (o.x1 < it.x2 && o.x2 >= it.x2 - 0.5) it.x2 = o.x1 - 0.3;
+    }
+    if (it.x2 - it.x1 < 1) it.x2 = it.x1 + 1;
+  }
+  const placedDn = [];
+  let lowest = -Infinity;
+  for (const c of chains) {
+    let top = 5.0;
+    for (const it of c.items) top = Math.max(top, ...others.filter(b => overl(b, it.x1, it.x2)).map(b => b.maxY + 0.35));
+    const h = Math.max(...c.items.map(it => (it.hair ? 1.3 : it.L.fs * 0.85)));
+    for (const p of placedDn) if (c.items.some(it => overl(p, it.x1, it.x2)) && p.minY < top + h + 0.1 && p.maxY > top - 0.1) top = Math.max(top, p.maxY + 0.25);
+    for (const it of c.items) {
+      const box = { minX: it.x1, maxX: it.x2, minY: top, maxY: top + h };
+      placedDn.push(box);
+      setGeom(it, box, top + h);
+      lowest = Math.max(lowest, top + h);
+    }
+  }
+  function setGeom(it, box, base) {
+    if (it.hair) geoms.set(it.s.id, { type: 'hairpin', sym: it.s, x1: it.x1, x2: it.x2, y: (box.minY + box.maxY) / 2, box });
+    else geoms.set(it.s.id, { type: 'text', sym: it.s, look: it.L, y: base - (it.below ? 0.15 * it.L.fs : 0.12), box });
+  }
+  // güfte: notaların altında; alttaki yazılar varsa onların da altında
+  const low = Math.max(4, ...[...geoms.values()].filter(g => g.type === 'note' && g.box).map(g => g.box.maxY));
+  let ly = Math.min(8.3, Math.max(6.7, low + 1.7));
+  if (lowest > -Infinity) ly = Math.max(ly, lowest + 1.6);
+  return ly;
 }
 
 /** Süsleme işaretinin taban çizgisi (portenin ve notanın üstünde) */
@@ -664,6 +745,16 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         body += slurPath(a);
       } else if (geo.type === 'nav') {
         body += navSvg(s.kind, s.kind === 'segno' || s.kind === 'coda' ? s.x : geo.right, geo.y, geo.text);
+      } else if (geo.type === 'text') {
+        const L = geo.look, b = geo.box;
+        const tx = L.anchor === 'middle' ? s.x : s.x + (s.box ? 0.35 : 0);
+        if (s.box) body += `<rect x="${f(b.minX + 0.15)}" y="${f(b.minY - 0.05)}" width="${f(b.maxX - b.minX - 0.3)}" height="${f(b.maxY - b.minY + 0.1)}" fill="none" stroke="currentColor" stroke-width="0.1"/>`;
+        body += `<text class="${L.cls}" x="${f(tx)}" y="${f(geo.y)}"${L.anchor === 'middle' ? ' text-anchor="middle"' : ''}>${esc(s.text)}</text>`;
+      } else if (geo.type === 'hairpin') {
+        const { x1, x2, y } = geo, o = 0.55;
+        body += s.kind === 'dim'
+          ? `<path d="M${f(x1)} ${f(y - o)} L${f(x2)} ${f(y)} L${f(x1)} ${f(y + o)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`
+          : `<path d="M${f(x2)} ${f(y - o)} L${f(x1)} ${f(y)} L${f(x2)} ${f(y + o)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`;
       } else if (geo.type === 'volta') {
         const vy = geo.y;
         body += `<path d="M${f(s.x)} ${f(vy + 1.3)} L${f(s.x)} ${f(vy)} L${f(geo.end)} ${f(vy)} L${f(geo.end)} ${f(vy + 1.3)}" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
@@ -742,8 +833,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     // güfte: hece notanın altında ortalanır; kelime içinde tire, uzatılan hecede çizgi
     const lyr = staffNotes.filter(q => q.sym.lyric);
     if (lyr.length) {
-      const low = Math.max(4, ...staffNotes.map(q => q.box ? q.box.maxY : 4));
-      const by = Math.min(8.3, Math.max(6.7, low + 1.7));
+      const by = lay.lyricY;
       const wOf = t => Math.max(0.6, [...t].length * 0.72);
       let body = '';
       lyr.forEach((q, i) => {

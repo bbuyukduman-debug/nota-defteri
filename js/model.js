@@ -31,6 +31,8 @@ export function newDoc(layout = 'lines') {
 /** Eski (v1) belgeleri yeni biçime çevir: menüden seçilen donanım/ölçü → porte sembolleri */
 export function migrate(d) {
   // n'leme: notada tupletN yoksa üçlemedir (eski eserler değişmeden okunur)
+  // yazı ({type:'text', place:'above'|'below', text, bold, italic, box}) ve çatal ({type:'hairpin', kind:'cresc'|'dim',
+  // endX}) yeni sembol türleridir; eski eserlerde yoktur, dönüştürme gerekmez
   if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
   if (!d || d.version >= 2) return d;
   d.version = 2;
@@ -133,7 +135,7 @@ export function beatsOf(sym) {
 }
 
 // Zamanı olmayan işaretler (bağ yayı, 1./2. son parantezi): çalma sırasına girmez
-const MARK_TYPES = new Set(['slur', 'volta', 'nav']);
+const MARK_TYPES = new Set(['slur', 'volta', 'nav', 'text', 'hairpin']);
 
 // ---------- dönüş işaretleri (senyö, coda, D.C., Fin/Son) ----------
 // Görevleri sıradan çıkar (eserlerdeki MuseScore yazımı gibi):
@@ -267,6 +269,7 @@ export function buildEvents(doc) {
     i = j;
   }
   applyTies(events, doc);
+  applyExpression(doc, events);
   return events;
 }
 
@@ -391,3 +394,69 @@ export function pitchesForNote(doc, noteId) {
 }
 
 export { ACCS };
+
+// ---------- yazılar: nüans, tempo, ifade ----------
+export const DYNAMICS = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sf', 'sfz', 'fp'];
+const DYN_VEL = { ppp: 0.3, pp: 0.4, p: 0.52, mp: 0.66, mf: 0.8, f: 0.92, ff: 1, fff: 1.08 };
+export const TEMPO_WORDS = { 'ağır': 56, 'ağırca': 66, 'orta': 80, 'yürükçe': 100, 'yürük': 120, 'çok yürük': 144 };
+const lowerTr = t => t.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
+/**
+ * Yazının anlamı: { kind: 'dyn', level } | { kind: 'tempo', bpm } | { kind: 'rit' } | { kind: 'atempo' } |
+ * { kind: 'cresc' } | { kind: 'dim' } | { kind: 'words' }
+ */
+export function textRole(text) {
+  const t = String(text || '').trim();
+  if (DYNAMICS.includes(t)) return { kind: 'dyn', level: t };
+  const m = t.match(/(?:♩|q)?\s*=\s*(\d{2,3})\b/) || t.match(/^(\d{2,3})$/);
+  if (m) return { kind: 'tempo', bpm: Math.max(20, Math.min(300, +m[1])) };
+  const l = lowerTr(t).replace(/[.\s]+$/, '');
+  if (TEMPO_WORDS[l]) return { kind: 'tempo', bpm: TEMPO_WORDS[l] };
+  if (/^(rit|ritard|ritardando|rall|rallentando|ağırlaşarak|yavaşlayarak)$/.test(l)) return { kind: 'rit' };
+  if (/^a ?tempo$/.test(l)) return { kind: 'atempo' };
+  if (/^(cresc|crescendo|kuvvetlenerek)$/.test(l)) return { kind: 'cresc' };
+  if (/^(dim|decresc|diminuendo|decrescendo|hafifleyerek)$/.test(l)) return { kind: 'dim' };
+  return { kind: 'words' };
+}
+
+/**
+ * Çalma için her olaya tempo (çeyrek/dk) ve ses gücü (vel) ekler. Tempo yazısı o noktadan sonrasını değiştirir;
+ * rit. tempoyu yavaş yavaş %75'e indirir, a tempo son tempoya döner. Nüans gücü belirler; çatal ve cresc./dim.
+ * gücü bir sonraki nüansa (yoksa ±0,2) doğru kaydırır.
+ */
+export function applyExpression(doc, events) {
+  const key = s => (s.staff || 0) * 1e6 + s.x;
+  const marks = [];
+  for (const s of doc.symbols) {
+    if (s.type === 'text') { const r = textRole(s.text); if (r.kind !== 'words') marks.push({ k: key(s), ...r }); }
+    else if (s.type === 'hairpin') marks.push({ k: key(s), kind: s.kind === 'dim' ? 'dim' : 'cresc', k2: (s.staff || 0) * 1e6 + (s.endX != null ? s.endX : s.x + 6) });
+  }
+  marks.sort((a, b) => a.k - b.k);
+  const base = doc.tempo || 90;
+  let tempo = base, markTempo = base, vel = 0.8, mi = 0;
+  let vRamp = null, tRamp = null; // { k0, k1, from, to }
+  const nextDyn = (from, lo, hi) => marks.find((m, i) => i >= from && m.kind === 'dyn' && m.k >= lo && m.k <= hi);
+  const at = (r, k) => r.from + (r.to - r.from) * Math.max(0, Math.min(1, (k - r.k0) / Math.max(1e-6, r.k1 - r.k0)));
+  for (const ev of events) {
+    const k = key(ev.syms[0]);
+    while (mi < marks.length && marks[mi].k <= k + 0.3) {
+      const m = marks[mi++];
+      if (vRamp) { vel = at(vRamp, m.k); vRamp = null; }
+      if (m.kind === 'dyn') { if (DYN_VEL[m.level]) vel = DYN_VEL[m.level]; }
+      else if (m.kind === 'tempo') { tempo = markTempo = m.bpm; tRamp = null; }
+      else if (m.kind === 'atempo') { tempo = markTempo; tRamp = null; }
+      else if (m.kind === 'rit') { tRamp = { k0: m.k, k1: m.k + 16, from: tempo, to: tempo * 0.75 }; }
+      else if (m.kind === 'cresc' || m.kind === 'dim') {
+        const k1 = m.k2 != null ? m.k2 : (nextDyn(mi, m.k, m.k + 1e5) || { k: m.k + 20 }).k;
+        const tgt = nextDyn(mi, k1 - 1.5, k1 + 4);
+        const to = tgt && DYN_VEL[tgt.level] ? DYN_VEL[tgt.level] : Math.max(0.3, Math.min(1.08, vel + (m.kind === 'cresc' ? 0.2 : -0.2)));
+        vRamp = { k0: m.k, k1, from: vel, to };
+      }
+    }
+    if (tRamp) { tempo = at(tRamp, k); }
+    let v = vel;
+    if (vRamp) { v = at(vRamp, k); if (k >= vRamp.k1) { vel = vRamp.to; vRamp = null; v = vel; } }
+    ev.tempo = tempo;
+    ev.vel = v;
+  }
+  return events;
+}
