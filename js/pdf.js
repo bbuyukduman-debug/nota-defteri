@@ -108,22 +108,20 @@ export function buildPdf(images, w = PX_W, h = PX_H, title = '') {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-/** Eserin PDF dosyası (Blob). onProgress(i, n) sayfa ilerlemesi için. */
-export async function makePdf(doc, container, onProgress = () => {}) {
+/** Sayfaları sırayla tuvale çizer; her sayfa için onPage(canvas, i, n) çağrılır (PDF ve önizleme için) */
+export async function renderPages(doc, container, onPage, scale = 1) {
   printDoc(doc, container);
   container.classList.add('pdfmake');
   try {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
     const pages = [...container.querySelectorAll('.page')];
     const canvas = document.createElement('canvas');
-    canvas.width = PX_W; canvas.height = PX_H;
+    canvas.width = Math.round(PX_W * scale); canvas.height = Math.round(PX_H * scale);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
-    const images = [];
     for (let i = 0; i < pages.length; i++) {
-      onProgress(i, pages.length);
-      const page = pages[i], origin = page.getBoundingClientRect(), k = PX_W / origin.width;
+      const page = pages[i], origin = page.getBoundingClientRect(), k = canvas.width / origin.width;
       ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, PX_W, PX_H);
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
       for (const svg of page.querySelectorAll('svg.printline')) {
         const r = svg.getBoundingClientRect();
         const w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k));
@@ -131,11 +129,17 @@ export async function makePdf(doc, container, onProgress = () => {}) {
         ctx.drawImage(img, Math.round((r.left - origin.left) * k), Math.round((r.top - origin.top) * k), w, h);
       }
       drawTexts(ctx, page, k, origin);
-      images.push(await pageImage(canvas));
+      await onPage(canvas, i, pages.length);
     }
-    return buildPdf(images, PX_W, PX_H, doc.title || '');
   } finally {
     container.classList.remove('pdfmake');
     container.innerHTML = '';
   }
+}
+
+/** Eserin PDF dosyası (Blob). onProgress(i, n) sayfa ilerlemesi için. */
+export async function makePdf(doc, container, onProgress = () => {}) {
+  const images = [];
+  await renderPages(doc, container, async (canvas, i, n) => { onProgress(i, n); images.push(await pageImage(canvas)); });
+  return buildPdf(images, PX_W, PX_H, doc.title || '');
 }

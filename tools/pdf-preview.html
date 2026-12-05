@@ -1,0 +1,18 @@
+<!doctype html>
+<!-- Geliştirici aracı: bir eser dosyasının PDF sayfasını tam boy görüntü olarak gösterir (dizgi denetimi için).
+     Kullanım: tools/pdf-preview.html?doc=<kökteki eser.json>&page=0&scale=1  (başsız tarayıcıyla ekran görüntüsü alınır) -->
+<html lang="tr"><head><meta charset="utf-8"><link rel="stylesheet" href="../css/style.css">
+<style>html, body { margin: 0; background: #fff; overflow: hidden; } #out { display: block; }</style></head>
+<body><div id="print" class="print"></div><img id="out" alt="">
+<script type="module">
+import { renderPages } from '../js/pdf.js';
+import { migrate } from '../js/model.js';
+const q = new URLSearchParams(location.search);
+const page = +(q.get('page') || 0), scale = +(q.get('scale') || 1);
+const doc = migrate(await (await fetch('../' + encodeURIComponent(q.get('doc')), { cache: 'reload' })).json());
+await renderPages(doc, document.getElementById('print'), (c, i, n) => {
+  document.title = `${i + 1}/${n}`;
+  if (i === page) document.getElementById('out').src = c.toDataURL('image/png');
+}, scale);
+document.body.dataset.done = '1';
+</script></body></html>
