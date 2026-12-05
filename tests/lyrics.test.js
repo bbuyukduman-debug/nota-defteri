@@ -48,6 +48,10 @@ check('mevcut söz', existingUnits(lyricTargets(d, 'a')).length, 1);
   check('klavye: tire bir sonraki notaya uzatır, boş boşluk notayı sözsüz bırakır', L(), 'sa na gon _ _ ca . yor . .');
   check('klavye: imleç sonraki notada', cur, 'i');
   check('klavye: sonda null', keyStep(m, 'j', 'son', ' '), null);
+  // saz düğmesi: nota sözsüz (uzatma da biter), sonraki notaya geçilir
+  check('klavye saz: sonraki nota', keyStep(m, 'd', '', 'saz'), 'e');
+  check('klavye saz: art arda', keyStep(m, 'e', 'xx', 'saz'), 'f');
+  check('klavye saz: notalar sözsüz', L(), 'sa na gon . . ca . yor . son');
 }
 console.log(`\nGüfte: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

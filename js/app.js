@@ -1573,6 +1573,7 @@ function sozKeyGo(id, staff) {
   sozKey.touched = false;
   const box = $('lyricKey');
   box.hidden = false;
+  $('lyricKeySaz').hidden = false;
   selected = id;
   render();
   placeKeyBox();
@@ -1586,6 +1587,9 @@ function placeKeyBox() {
   const box = $('lyricKey');
   box.style.left = `${Math.max(4, p.x - box.offsetWidth / 2)}px`;
   box.style.top = `${p.y - box.offsetHeight / 2}px`;
+  const saz = $('lyricKeySaz');
+  saz.style.left = `${box.offsetLeft + box.offsetWidth + 6}px`;
+  saz.style.top = `${p.y - saz.offsetHeight / 2}px`;
 }
 function sozKeyLive(text) {
   const s = doc.symbols.find(q => q.id === sozKey.cur);
@@ -1643,6 +1647,24 @@ $('lyricKey').addEventListener('input', () => {
   render();
   placeKeyBox();
 });
+// Saz düğmesi: bu nota sözsüz, sonraki notaya geç (kutuya yazılmış hece atılır). Odak kutuda kalır, klavye kapanmaz
+$('lyricKeySaz').addEventListener('pointerdown', e => e.preventDefault());
+$('lyricKeySaz').addEventListener('mousedown', e => e.preventDefault());
+$('lyricKeySaz').onclick = () => {
+  if (!sozKey) return;
+  const prev = { cur: sozKey.cur, staff: sozKey.staff, lyr: lyricState() };
+  const next = keyStep(doc, sozKey.cur, '', 'saz');
+  if (!next) { $('lyricKey').value = ''; closeSozKey(true); toast('Eserin sonuna gelindi'); render(); return; }
+  sozKey.hist.push(prev);
+  sozKey.touched = false;
+  sozKey.cur = next;
+  sozKey.staff = doc.symbols.find(q => q.id === next).staff;
+  selected = next;
+  $('lyricKey').focus();
+  setKeyBox('', false);
+  render();
+  placeKeyBox();
+};
 $('lyricKey').addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); closeSozKey(true); toast('Söz kaydedildi'); }
   else if (e.key === 'Escape') { e.preventDefault(); closeSozKey(false); }
@@ -1653,6 +1675,7 @@ function closeSozKey(keep) {
   sozKey = null;
   const box = $('lyricKey');
   box.hidden = true;
+  $('lyricKeySaz').hidden = true;
   box.blur();
   selected = null;
   if (!keep) { restoreLyricState(o.lyr); render(); return; }

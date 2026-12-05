@@ -128,7 +128,11 @@ export function keyStep(doc, curId, text, sep) {
   let i = seq.findIndex(n => n.id === curId);
   if (i < 0) return null;
   const t = (text || '').trim(), n = seq[i];
-  if (sep === '-') {
+  if (sep === 'saz') {
+    // saz: bu nota sözsüz (önceki hecenin uzatması da biter)
+    delete n.lyric;
+    i += 1;
+  } else if (sep === '-') {
     if (t) {
       n.lyric = { text: t, hyphen: false };
       if (seq[i + 1]) seq[i + 1].lyric = { cont: true };

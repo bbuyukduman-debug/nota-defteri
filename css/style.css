@@ -203,6 +203,11 @@ dialog::backdrop { background: rgba(10,14,24,.45); }
   border: 2px solid var(--select); border-radius: 8px; background: var(--paper, #fff); color: var(--ink, #111);
 }
 .lyrickey[hidden] { display: none; }
+.lyrickeysaz {
+  position: fixed; z-index: 21; font-size: 16px; padding: 5px 10px; border-radius: 8px;
+  border: 2px solid var(--select); background: var(--chrome-2); color: var(--chrome-text);
+}
+.lyrickeysaz[hidden] { display: none; }
 .lyricbarbtns button { font-size: 15px; padding: 6px 14px; }
 .lyricinfo.over { color: var(--bad); font-weight: 600; }
 
