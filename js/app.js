@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf } from './model.js';
+import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS } from './model.js';
 import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
@@ -626,7 +626,15 @@ svg.addEventListener('pointerdown', e => {
       return;
     }
     if (!touchDraws()) {
-      touchScroll = { id: e.pointerId, x: e.clientX, y: e.clientY, left: sheet.scrollLeft, top: sheet.scrollTop };
+      touchScroll = { id: e.pointerId, x: e.clientX, y: e.clientY, left: sheet.scrollLeft, top: sheet.scrollTop, t0: Date.now() };
+      if (mode === 'select' && !sozMode) {
+        const ts = touchScroll, pt0 = eventPoint(e, svg.getBoundingClientRect());
+        ts.hold = setTimeout(() => {
+          if (touchScroll !== ts || Math.abs(sheet.scrollTop - ts.top) + Math.abs(sheet.scrollLeft - ts.left) > 8) return;
+          touchScroll = null;
+          openTextAt(pt0);
+        }, 550);
+      }
       return;
     }
     if (!touchHintShown && !settings.finger) { touchHintShown = true; toast('Dokunarak yazılıyor — kaydırmak için iki parmak kullanın'); }
@@ -643,13 +651,26 @@ svg.addEventListener('pointerdown', e => {
 
   if (mode === 'select') {
     if (pasteArmed) { pasteAt(pt); return; }
-    // dokunuş ya da kement: kalkışta karar verilir
     try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+    // seçili yazı/çatal: sürükleyerek taşı
+    const hs = selected && hitTest(pt).hit;
+    const ss = hs && hs.id === selected ? hs.g.sym : null;
+    if (ss && (ss.type === 'text' || ss.type === 'hairpin')) {
+      current = { id: e.pointerId, drag: true, sym: ss, x0: pt.x, sx: ss.x, ex: ss.endX, moved: false, rect };
+      return;
+    }
+    // dokunuş ya da kement: kalkışta karar verilir; kıpırdamadan uzun basış → yazı
     const el = document.createElementNS(NS, 'polyline');
     el.setAttribute('class', 'lassoline');
     inkG.appendChild(el);
     el.setAttribute('points', `${pt.x},${pt.y}`);
     current = { id: e.pointerId, pts: [pt], el, lasso: true, rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
+    const lp0 = current;
+    lp0.hold = setTimeout(() => {
+      if (current !== lp0 || pathLen(lp0.pts) > 0.4) return;
+      current = null; lp0.el.remove();
+      openTextAt(lp0.pts[0]);
+    }, 550);
     return;
   }
 
@@ -679,6 +700,15 @@ svg.addEventListener('pointermove', e => {
   }
   if (!current || e.pointerId !== current.id) return;
   if (e.pointerType === 'pen') penSeenAt = Date.now();
+  if (current.drag) {
+    const c = current, dx = eventPoint(e, c.rect).x - c.x0;
+    if (!c.moved && Math.abs(dx) < 0.3) return;
+    if (!c.moved) { pushUndo(); c.moved = true; }
+    c.sym.x = Math.round((c.sx + dx) * 10) / 10;
+    if (c.ex != null) c.sym.endX = Math.round((c.ex + dx) * 10) / 10;
+    render();
+    return;
+  }
   const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   let attr = current.el.getAttribute('points');
   for (const ce of (evs.length ? evs : [e])) {
@@ -706,7 +736,8 @@ function finishCurrent() {
   const st = current;
   current = null;
   if (!st) return;
-  if (st.lasso) { finishLasso(st); return; }
+  if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
+  if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) { st.el.remove(); commitErase(); return; }
   if (st.pts.length < 2) { st.el.remove(); return; }
   addStrokeToGroup(st);
@@ -714,13 +745,25 @@ function finishCurrent() {
 function endPointer(e) {
   const wasTwoFinger = !!twoFinger;
   releaseTouch(e);
-  if (touchScroll && e.pointerId === touchScroll.id) { touchScroll = null; return; }
+  if (touchScroll && e.pointerId === touchScroll.id) {
+    const ts = touchScroll;
+    touchScroll = null;
+    clearTimeout(ts.hold);
+    // seç modunda kısa parmak dokunuşu: yazıya dokunulduysa düzenleyici (kaydırma olmadıysa)
+    if (mode === 'select' && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) {
+      const pt = eventPoint(e, svg.getBoundingClientRect());
+      const h = hitTest(pt).hit;
+      if (h && (h.g.sym.type === 'text' || h.g.sym.type === 'hairpin')) { selected = h.id; render(); openEditor(); }
+    }
+    return;
+  }
   if (wasTwoFinger) return;
   if (!current || e.pointerId !== current.id) return;
   if (e.pointerType === 'pen') penSeenAt = Date.now();
   const st = current;
   current = null;
-  if (st.lasso) { finishLasso(st); return; }
+  if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
+  if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) {
     st.el.remove();
     commitErase();
@@ -1231,6 +1274,9 @@ function openEditor() {
     $('edTuplet').textContent = `${tupletName(n)} kaldır`;
     [...document.querySelectorAll('[data-edtup]')].forEach(b => b.classList.toggle('on', +b.dataset.edtup === n));
   }
+  $('edText').style.display = s.type === 'text' ? '' : 'none';
+  $('edNudgeL').style.display = $('edNudgeR').style.display = s.type === 'text' || s.type === 'hairpin' ? '' : 'none';
+  $('edHairShort').style.display = $('edHairLong').style.display = $('edHairFlip').style.display = s.type === 'hairpin' ? '' : 'none';
   $('edBarKind').style.display = s.type === 'bar' ? '' : 'none';
   $('edClefChg').style.display = s.type === 'bar' ? '' : 'none';
   if (s.type === 'bar') $('edClefChg').textContent = changesAfter(doc, s).clef ? 'Anahtar değişikliğini kaldır' : 'Anahtar değiştir';
@@ -1264,6 +1310,10 @@ function openEditor() {
   else if (s.type === 'clef') info = `Anahtar değişikliği: ${s.clef === 'bass' ? 'Fa' : 'Sol'} anahtarı (silince önceki anahtara döner, notaların sesi korunur)`;
   else if (s.type === 'timesig') info = `Ölçü ${s.num || '?'}/${s.den || '?'}`;
   else if (s.type === 'slur') info = 'Legato bağı';
+  else if (s.type === 'text') {
+    const r = textRole(s.text);
+    info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
+  } else if (s.type === 'hairpin') info = (s.kind === 'dim' ? 'Decrescendo çatalı (>)' : 'Crescendo çatalı (<)') + ' · kalemle sürükleyerek taşıyın';
   else if (s.type === 'volta') info = `${s.n}. son`;
   else if (s.type === 'nav') info = s.kind === 'segno' ? 'Senyö' : s.kind === 'coda' ? 'Coda' : s.kind === 'dc' ? 'D.C. (başa dön)' : `${s.text || 'Son'} (dönüşten sonra burada biter)`;
   else if (s.type === 'bar') {
@@ -1706,6 +1756,93 @@ $('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.for
 const BAR_KINDS = ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final'];
 $('edBarKind').onclick = () => editSel(s => { s.kind = BAR_KINDS[(BAR_KINDS.indexOf(s.kind) + 1) % BAR_KINDS.length]; });
 $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
+// ---------- yazı (nüans, tempo, ifade) ve çatal ----------
+// Seç modunda portenin üstüne ya da altına uzun basılınca yazı kutusu açılır; yeri türünü belirler
+// (üst: tempo, bölüm, saz; alt: nüans, ifade). Yazıya dokununca düzenleyici; seçili yazı kalemle sürüklenir.
+const TILES_UP = ['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 'Ağır', 'Ağırca', 'Orta', 'Yürükçe', 'Yürük', 'rit.', 'a tempo', '( Saz…… )', 'Zemin', 'Nakarat', 'Meyan', 'Aranağme'];
+const TILES_DN = ['pp', 'p', 'mp', 'mf', 'f', 'ff', '<', '>', 'cresc.', 'dim.', 'rit.', 'a tempo', 'espressivo'];
+const BOXED = new Set(['Zemin', 'Nakarat', 'Meyan', 'Aranağme']);
+let textEd = null; // { id|null, staff, x, place, bold, italic, box }
+function snapX(staff, x) {
+  const n = doc.symbols.filter(q => q.staff === staff && (q.type === 'note' || q.type === 'rest'))
+    .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
+  return n && Math.abs(n.x - x) < 1.6 ? n.x : Math.round(x * 10) / 10;
+}
+function openTextAt(pt) {
+  const { staff, lp, hit } = hitTest(pt);
+  if (hit && hit.g.sym.type === 'text') { selected = hit.id; render(); openTextDlg(hit.g.sym); return; }
+  if (lp.x < CLEF_END) return;
+  closeEditor();
+  openTextDlg(null, { staff, x: snapX(staff, lp.x), place: lp.y < 2 ? 'above' : 'below' });
+}
+function openTextDlg(sym, at) {
+  textEd = sym ? { id: sym.id, staff: sym.staff, x: sym.x, place: sym.place || 'above', bold: sym.bold, italic: !!sym.italic, box: !!sym.box }
+    : { id: null, ...at, bold: undefined, italic: false, box: false };
+  $('textIn').value = sym ? sym.text : '';
+  $('textDel').hidden = !sym;
+  textDlgSync();
+  $('textDlg').showModal();
+  setTimeout(() => $('textIn').focus(), 50);
+}
+function textDlgSync() {
+  const t = textEd, up = t.place === 'above';
+  $('textDlgTitle').textContent = up ? 'Yazı — portenin üstü (tempo, bölüm, saz)' : 'Yazı — portenin altı (nüans, ifade)';
+  $('textPlace').textContent = up ? 'Alta al' : 'Üste al';
+  $('textLyric').hidden = up || !!t.id;
+  const role = textRole($('textIn').value);
+  const bold = t.bold != null ? t.bold : role.kind === 'tempo';
+  $('textB').classList.toggle('on', bold);
+  $('textI').classList.toggle('on', t.italic);
+  $('textBox').classList.toggle('on', t.box);
+  $('textTiles').innerHTML = (up ? TILES_UP : TILES_DN).map(v => {
+    const cls = DYNAMICS.includes(v) ? ' class="dyn"' : '';
+    const label = v === '<' ? '&lt; çatal' : v === '>' ? 'çatal &gt;' : v;
+    return `<button type="button"${cls} data-tile="${v.replace(/"/g, '&quot;')}">${label}</button>`;
+  }).join('');
+}
+function textApply(text) {
+  const t = textEd;
+  const v = (text != null ? text : $('textIn').value).trim();
+  $('textDlg').close();
+  textEd = null;
+  if (v === '<' || v === '>') { // çatal
+    pushUndo();
+    doc.symbols.push({ id: newId(), type: 'hairpin', staff: t.staff, x: t.x, endX: t.x + 6, kind: v === '<' ? 'cresc' : 'dim', place: t.place });
+    changed();
+    toast('Çatal eklendi — uzunluğunu Seç modunda dokunup ayarlayın');
+    return;
+  }
+  const old = t.id && doc.symbols.find(q => q.id === t.id);
+  if (!v) { if (old) { pushUndo(); doc.symbols = doc.symbols.filter(q => q !== old); changed(); } return; }
+  pushUndo();
+  const sym = old || { id: newId(), type: 'text', staff: t.staff, x: t.x };
+  sym.text = v; sym.place = t.place;
+  if (t.bold != null) sym.bold = t.bold; else delete sym.bold;
+  if (t.italic) sym.italic = true; else delete sym.italic;
+  if (t.box || (!old && text != null && BOXED.has(v))) sym.box = true; else delete sym.box;
+  if (!old) doc.symbols.push(sym);
+  changed();
+  if (old) openEditor();
+}
+$('textIn').addEventListener('input', () => textEd && textDlgSync());
+$('textIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); textApply(); } });
+$('textTiles').addEventListener('click', e => { const b = e.target.closest('[data-tile]'); if (b && textEd) textApply(b.dataset.tile); });
+$('textOk').onclick = () => textEd && textApply();
+$('textDel').onclick = () => { if (textEd) { $('textIn').value = ''; textApply(); closeEditor(); } };
+$('textPlace').onclick = () => { textEd.place = textEd.place === 'above' ? 'below' : 'above'; textDlgSync(); };
+$('textB').onclick = () => { const role = textRole($('textIn').value); const cur = textEd.bold != null ? textEd.bold : role.kind === 'tempo'; textEd.bold = !cur; textDlgSync(); };
+$('textI').onclick = () => { textEd.italic = !textEd.italic; textDlgSync(); };
+$('textBox').onclick = () => { textEd.box = !textEd.box; textDlgSync(); };
+$('textLyric').onclick = () => { $('textDlg').close(); textEd = null; $('sozDlg').showModal(); };
+$('textDlg').addEventListener('close', () => { textEd = null; });
+$('edText').onclick = () => { const s = selSym(); if (s && s.type === 'text') openTextDlg(s); };
+const nudge = dx => editSel(s => { s.x = Math.round((s.x + dx) * 10) / 10; if (s.type === 'hairpin' && s.endX != null) s.endX = Math.round((s.endX + dx) * 10) / 10; });
+$('edNudgeL').onclick = () => nudge(-0.5);
+$('edNudgeR').onclick = () => nudge(0.5);
+$('edHairLong').onclick = () => editSel(s => { s.endX = (s.endX != null ? s.endX : s.x + 6) + 1; });
+$('edHairShort').onclick = () => editSel(s => { s.endX = Math.max(s.x + 1, (s.endX != null ? s.endX : s.x + 6) - 1); });
+$('edHairFlip').onclick = () => editSel(s => { s.kind = s.kind === 'dim' ? 'cresc' : 'dim'; });
+
 $('edDelete').onclick = () => {
   const s = selSym(); if (!s) return;
   pushUndo();

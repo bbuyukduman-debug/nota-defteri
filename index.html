@@ -94,6 +94,12 @@
       <button id="edToGrace">Çarpma yap</button>
       <button id="edDelGrace">Çarpmayı kaldır</button>
       <button id="edDelHead">Bu sesi sil</button>
+      <button id="edText">Yazıyı düzenle</button>
+      <button id="edNudgeL" title="Sola kaydır">◀</button>
+      <button id="edNudgeR" title="Sağa kaydır">▶</button>
+      <button id="edHairShort" title="Çatalı kısalt">Kısalt</button>
+      <button id="edHairLong" title="Çatalı uzat">Uzat</button>
+      <button id="edHairFlip">&lt; ↔ &gt;</button>
       <button id="edTie">Bağ</button>
       <button id="edTuplet">Üçlemeyi kaldır</button>
       <button id="edBarKind">Türünü değiştir</button>
@@ -208,6 +214,19 @@
   </dialog>
 
   <!-- söz yöntemi seçimi -->
+  <!-- Yazı: Seç modunda portenin üstüne/altına uzun basınca -->
+  <dialog id="textDlg">
+    <form method="dialog" class="menu textdlg">
+      <h2 id="textDlgTitle">Yazı</h2>
+      <div class="row"><input id="textIn" lang="tr" autocomplete="off" spellcheck="false" placeholder="Yazın ya da aşağıdan seçin">
+        <button type="button" id="textPlace" title="Yazıyı portenin üstüne/altına al">Alta al</button></div>
+      <div class="row texttiles" id="textTiles"></div>
+      <div class="row"><button type="button" id="textB" title="Kalın"><b>K</b></button><button type="button" id="textI" title="İtalik"><i>İ</i></button><button type="button" id="textBox" title="Kutu içinde">Kutu</button>
+        <button type="button" id="textLyric">Söz yaz…</button></div>
+      <div class="buttons"><button type="button" id="textDel" class="danger">Sil</button><button value="cancel">Vazgeç</button><button type="button" id="textOk" class="primary">Tamam</button></div>
+    </form>
+  </dialog>
+
   <dialog id="sozDlg">
     <form method="dialog" class="menu">
       <h2>Söz</h2>
