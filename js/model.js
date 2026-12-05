@@ -30,6 +30,7 @@ export function newDoc(layout = 'lines') {
 
 /** Eski (v1) belgeleri yeni biçime çevir: menüden seçilen donanım/ölçü → porte sembolleri */
 export function migrate(d) {
+  // n'leme: notada tupletN yoksa üçlemedir (eski eserler değişmeden okunur)
   if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
   if (!d || d.version >= 2) return d;
   d.version = 2;
@@ -103,10 +104,19 @@ export function pitchName(d, acc, system) {
   return LETTERS[letterOf(d)] + octaveOf(d) + (acc && acc !== 'natural' ? ' ' + accShort(acc, system) : '');
 }
 
+/** n'leme: n nota, kaç notanın süresinde çalınır (tupletN yoksa üçleme) */
+export const TUPLET_NORMAL = { 2: 3, 3: 2, 4: 3, 5: 4, 6: 4, 7: 4, 8: 6, 9: 8 };
+export function tupletRatio(sym) {
+  const n = sym.tupletN || 3;
+  return { n, normal: TUPLET_NORMAL[n] || 2 };
+}
+
 export function beatsOf(sym) {
   const b = DUR_BEATS[sym.dur] || 1;
   const dotted = sym.dots === 2 ? b * 1.75 : sym.dots === 1 ? b * 1.5 : b;
-  return sym.tuplet ? dotted * 2 / 3 : dotted; // üçleme: 3 nota 2'nin süresinde
+  if (!sym.tuplet) return dotted;
+  const { n, normal } = tupletRatio(sym); // ör. üçleme: 3 nota 2'nin süresinde
+  return dotted * normal / n;
 }
 
 // Zamanı olmayan işaretler (bağ yayı, 1./2. son parantezi): çalma sırasına girmez

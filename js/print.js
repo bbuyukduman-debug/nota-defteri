@@ -8,7 +8,7 @@ import { kunyeHtml, kunyeHeightMm } from './kunye.js';
 import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END } from './render.js';
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
-import { isHeaderKeysig, clefAt, moveKeyAccs } from './model.js';
+import { isHeaderKeysig, clefAt, moveKeyAccs, beatsOf } from './model.js';
 
 const PAGE_H = 297;                        // A4 (mm)
 const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
@@ -16,8 +16,6 @@ const PAGE_W_MM = 180;                     // 210 − 2 × 15 mm yazı alanı
 export const SPACE_MM = 1.75;              // porte aralığı (porte yüksekliği 7 mm)
 const W = Math.floor(PAGE_W_MM / SPACE_MM); // satır genişliği (aralık)
 const MARKS = new Set(['slur', 'volta']);
-const BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
-const beatsOf = s => (BEATS[s.dur] || 1) * (s.dots === 2 ? 1.75 : s.dots === 1 ? 1.5 : 1) * (s.tuplet ? 2 / 3 : 1);
 
 const MAX_STRETCH = 1.45;
 const SLOT = new Set(['note', 'rest', 'bar', 'clef', 'keysig', 'timesig']);

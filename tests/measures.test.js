@@ -163,5 +163,19 @@ check('kirişli grupta ortak yön', ['a', 'b', 'c'].map(id => bl.geoms.get(id).d
   check('satır geçişi', l.symbols.filter(s => s.auto).map(s => s.staff), [1]);
 }
 
+// ---- n'leme oranları: 5'leme (5 onaltılık = 1 vuruş), 6'lama, 7'leme, eski üçleme ----
+{
+  const nlet = (n, dur, count) => {
+    const d = doc('4/4 q q q |');
+    for (let k = 0; k < count; k++) d.symbols.push({ id: 'x' + k, type: 'note', staff: 0, x: 20 + k * 1.2, dur, dots: 0, heads: [{ p: 4, acc: null }], tuplet: 'N', ...(n !== 3 ? { tupletN: n } : {}) });
+    d.symbols.find(s => s.type === 'bar').x = 31;
+    return checkMeasures(d)[0].status;
+  };
+  check("5'leme onaltılık: ölçü tam", nlet(5, '16', 5), 'ok');
+  check("6'lama onaltılık: ölçü tam", nlet(6, '16', 6), 'ok');
+  check("7'leme onaltılık: ölçü tam", nlet(7, '16', 7), 'ok');
+  check('tupletN yok = üçleme', nlet(3, '8', 3), 'ok');
+  check("4'leme sekizlik (3 sekizlik süresinde) ölçüyü doldurmaz", nlet(4, '8', 4), checkMeasures(doc('4/4 q q q 8 8 8 |'))[0].status);
+}
 console.log(`\nÖlçü denetimi: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
