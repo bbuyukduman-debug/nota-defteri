@@ -1523,20 +1523,31 @@ if (window.visualViewport) window.visualViewport.addEventListener('resize', () =
 sheet.addEventListener('scroll', () => { if (sozPen) placeLyricBar(); if (sozKey) placeKeyBox(); });
 
 // --- klavyeyle: nota nota ---
+// Kutunun başında görünmez bir işaret durur: boş kutuda geri silme tuşu onu siler, böylece Android klavyesinde
+// de (tuş olayı gelmese bile) "önceki hamleyi geri al" anlaşılır
+const KEY_MARK = '​';
+const keyText = s => (s && s.lyric && !s.lyric.cont ? s.lyric.text : '');
+function setKeyBox(text, selectAll) {
+  const box = $('lyricKey');
+  const cur = sozKey && doc.symbols.find(q => q.id === sozKey.cur);
+  box.placeholder = cur && cur.lyric ? (cur.lyric.cont ? '—' : cur.lyric.text) : 'hece';
+  box.value = KEY_MARK + text;
+  if (selectAll && text) box.setSelectionRange(1, box.value.length);
+  else box.setSelectionRange(box.value.length, box.value.length);
+}
 function sozKeyGo(id, staff) {
-  if (!sozKey) sozKey = { lyr: lyricState(), cur: null };
+  if (!sozKey) sozKey = { lyr: lyricState(), cur: null, hist: [] };
+  else if (sozKey.cur && sozKey.cur !== id) sozKey.hist.push({ cur: sozKey.cur, staff: sozKey.staff, lyr: lyricState() });
   sozKey.cur = id;
   sozKey.staff = staff;
-  const s = doc.symbols.find(q => q.id === id);
+  sozKey.touched = false;
   const box = $('lyricKey');
-  box.value = s && s.lyric && !s.lyric.cont ? s.lyric.text : '';
-  box.placeholder = s && s.lyric && s.lyric.cont ? '—' : 'hece';
   box.hidden = false;
   selected = id;
   render();
   placeKeyBox();
   box.focus();
-  box.select();
+  setKeyBox(keyText(doc.symbols.find(q => q.id === id)), true);
 }
 function placeKeyBox() {
   if (!sozKey) return;
@@ -1553,29 +1564,52 @@ function sozKeyLive(text) {
   if (t) s.lyric = { text: t, hyphen: false };
   else if (s.lyric && !s.lyric.cont) delete s.lyric;
 }
+/** Boş kutuda geri silme: son hamle (boşluk, tire ya da notaya dokunma) geri alınır, önceki hece düzenlenebilir olur */
+function sozKeyBack() {
+  const h = sozKey.hist.pop();
+  if (!h) { setKeyBox('', false); return; }
+  restoreLyricState(h.lyr);
+  sozKey.cur = h.cur;
+  sozKey.staff = h.staff;
+  sozKey.touched = true;
+  selected = h.cur;
+  setKeyBox(keyText(doc.symbols.find(q => q.id === h.cur)), false);
+}
 $('lyricKey').addEventListener('input', () => {
   if (!sozKey) return;
   const box = $('lyricKey');
-  let v = box.value;
+  const raw = box.value;
+  if (!raw.startsWith(KEY_MARK)) {
+    // işaret silindi: kutu boşken geri silmeye basıldı
+    if (raw.replace(/​/g, '') === '') sozKeyBack();
+    else setKeyBox(raw.replace(/​/g, ''), false);
+    render();
+    placeKeyBox();
+    return;
+  }
+  let v = raw.replace(/​/g, '');
   let moved = false;
   // Android klavyesi tuş olayı göndermez: boşluk ve tire yazının içinden yakalanır
   while (/[ -]/.test(v)) {
     const m = v.match(/[ -]/);
     const before = v.slice(0, m.index);
     v = v.slice(m.index + 1);
-    const next = keyStep(doc, sozKey.cur, before, m[0]);
+    const prev = { cur: sozKey.cur, staff: sozKey.staff, lyr: lyricState() };
+    // dokunulmamış boş kutu: notadaki eski hece korunur (boşlukla üstünden geçilebilir)
+    const keep = !sozKey.touched && !before ? keyText(doc.symbols.find(q => q.id === sozKey.cur)) : before;
+    const next = keyStep(doc, sozKey.cur, keep, m[0]);
     moved = true;
     if (!next) { box.value = ''; closeSozKey(true); toast('Eserin sonuna gelindi'); return; }
+    sozKey.hist.push(prev);
+    sozKey.touched = false;
     sozKey.cur = next;
-    const ns = doc.symbols.find(q => q.id === next);
-    sozKey.staff = ns.staff;
+    sozKey.staff = doc.symbols.find(q => q.id === next).staff;
   }
   if (moved) {
-    const s = doc.symbols.find(q => q.id === sozKey.cur);
-    if (v) { box.value = v; sozKeyLive(v); }
-    else { box.value = s && s.lyric && !s.lyric.cont ? s.lyric.text : ''; box.placeholder = s && s.lyric && s.lyric.cont ? '—' : 'hece'; box.select(); }
+    if (v) { sozKey.touched = true; setKeyBox(v, false); sozKeyLive(v); }
+    else setKeyBox('', false);
     selected = sozKey.cur;
-  } else sozKeyLive(v);
+  } else { sozKey.touched = true; sozKeyLive(v); }
   render();
   placeKeyBox();
 });
