@@ -71,5 +71,27 @@ check('el yazısı izi yazdırılmaz', p.symbols.some(s => s.ink), false);
   balancePages(pages, 250, 20, 3);
   check('sayfalar dengeli (7+7)', pages.map(p => p.lines.length), [7, 7]);
 }
+// --- yazı ve çatal notalarla birlikte yerleşir ---
+{
+  const t = newDoc('scroll'); t.system = 'west';
+  let x = 12, k = 0;
+  for (let m = 0; m < 20; m++) {
+    for (let j = 0; j < 4; j++) { t.symbols.push({ id: 'q' + (k++), type: 'note', staff: 0, x, heads: [{ p: 3, acc: null }], dur: 'q', dots: 0 }); x += 2.5; }
+    t.symbols.push({ id: 'c' + m, type: 'bar', staff: 0, x: x - 0.6, kind: 'single' }); x += 1;
+  }
+  const q = id => t.symbols.find(s => s.id === id);
+  t.symbols.push({ id: 'dy', type: 'text', staff: 0, x: q('q41').x, place: 'below', text: 'p' });
+  t.symbols.push({ id: 'hp', type: 'hairpin', staff: 0, x: q('q41').x + 1.5, endX: q('q46').x, kind: 'cresc' });
+  t.symbols.push({ id: 'tx', type: 'text', staff: 0, x: q('q44').x - 0.5, place: 'above', text: 'Nakarat' });
+  const pd = buildPrintDoc(t);
+  const P = type => pd.symbols.find(s => s.type === type && (type !== 'text' || s.text === (type === 'text' ? arguments[1] : '')));
+  const dyn = pd.symbols.find(s => s.type === 'text' && s.text === 'p'), hp = pd.symbols.find(s => s.type === 'hairpin'), tx = pd.symbols.find(s => s.type === 'text' && s.text === 'Nakarat');
+  const notes = pd.symbols.filter(s => s.type === 'note');
+  const n41 = notes[41], n44 = notes[44], n46 = notes[46];
+  check('nüans notasının altında', dyn.staff === n41.staff && Math.abs(dyn.x - n41.x) < 0.01, true);
+  check('üst yazı notasına göre kayması korunur (satır gerilmesiyle)', tx.staff === n44.staff && tx.x < n44.x - 0.25 && tx.x > n44.x - 0.8, true);
+  check('çatal bittiği notaya kadar', hp.staff === n46.staff && Math.abs(hp.endX - n46.x) < 0.01, true);
+  void P;
+}
 console.log(`\nYazdırma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

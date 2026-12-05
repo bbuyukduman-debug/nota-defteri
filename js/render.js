@@ -309,7 +309,7 @@ export function navSvg(kind, x, y, text) {
 /** Yazının görünümü: nüans kalın italik ve büyük (notanın altında ortalı), öteki yazılar notadan başlar */
 export function textLook(s) {
   const role = textRole(s.text);
-  if (role.kind === 'dyn') return { role, cls: 'dyn', fs: 2.1, anchor: 'middle', w: [...s.text].length * 1.05 + 0.2 };
+  if (role.kind === 'dyn') return { role, cls: 'dyn', fs: 2.1, anchor: 'middle', w: [...s.text].length * 1.2 + 0.3 };
   const bold = s.bold != null ? s.bold : role.kind === 'tempo';
   const cls = 'stext' + (bold ? ' b' : '') + (s.italic ? ' i' : '');
   return { role, cls, fs: 1.45, anchor: 'start', w: [...String(s.text || '')].length * 0.78 * (bold ? 1.08 : 1) + (s.box ? 0.9 : 0) + 0.1 };
@@ -356,8 +356,8 @@ function placeTexts(syms, geoms, tuplets) {
   // çatal, aynı zincirdeki nüans yazılarına değmez
   for (const c of chains) for (const it of c.items) if (it.hair) {
     for (const o of c.items) if (!o.hair) {
-      if (o.x2 > it.x1 && o.x1 <= it.x1 + 0.5) it.x1 = o.x2 + 0.3;
-      else if (o.x1 < it.x2 && o.x2 >= it.x2 - 0.5) it.x2 = o.x1 - 0.3;
+      if (o.x2 > it.x1 && o.x1 <= it.x1 + 0.5) it.x1 = o.x2 + 0.4;
+      else if (o.x1 < it.x2 && o.x2 >= it.x2 - 0.5) it.x2 = o.x1 - 0.4;
     }
     if (it.x2 - it.x1 < 1) it.x2 = it.x1 + 1;
   }
