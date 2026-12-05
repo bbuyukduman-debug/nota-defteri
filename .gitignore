@@ -10,3 +10,5 @@ tanima-kaydi-*.json
 /*.mxl
 /örnek notalar/
 /yazim-kutuphanesi-*.json
+/*.json
+!/package.json
