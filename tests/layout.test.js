@@ -192,5 +192,17 @@ function linesDoc(clefs, keys = []) {
   check('yay aradaki başların altında', ua.maxY > Math.max(ug.get('q').bot, ug.get('r').bot) + 0.4, true);
 }
 
+// --- kiriş eğimi: toplamda en çok ~1 aralık; iç bükey grupta yatay ---
+{
+  const note = (id, x, p, beam) => ({ id, type: 'note', staff: 0, x, dur: 's', dots: 0, heads: [{ p, acc: null }], beam });
+  const d = newDoc('scroll');
+  d.system = 'west';
+  [0, 1, 2, 3, 4, 5, 6, 7].forEach(i => d.symbols.push(note('r' + i, 14 + i * 1.6, 1 + i, 'up')));
+  d.symbols.push(note('c0', 30, 3, 'cv'), note('c1', 31.6, 6, 'cv'), note('c2', 33.2, 2, 'cv'));
+  const { beams } = layoutStaff(d, 0);
+  const rise = b => Math.abs(b.slope * (b.gs[b.gs.length - 1].stemX - b.x0));
+  check('uzun yükselen grupta kiriş en çok 1 aralık eğik', rise(beams.find(b => b.id === 'up')) <= 1.0001, true);
+  check('iç bükey grupta kiriş yatay', beams.find(b => b.id === 'cv').slope, 0);
+}
 console.log(`\nTek porte: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

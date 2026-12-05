@@ -142,7 +142,15 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     }
     const x0 = gs[0].stemX, x1 = gs[gs.length - 1].stemX;
     let slope = (gs[gs.length - 1].tip - gs[0].tip) / Math.max(0.1, x1 - x0);
-    slope = Math.max(-0.25, Math.min(0.25, slope));
+    // eğim sınırı: aralık başına en çok 0,25 ve toplamda en çok ~1 aralık; içteki bir nota iki uçtan da
+    // kirişe yakınsa (iç bükey grup) kiriş yatay
+    const lim = Math.min(0.25, 1.0 / Math.max(1, x1 - x0));
+    slope = Math.max(-lim, Math.min(lim, slope));
+    if (gs.length > 2) {
+      const ext = g => (dir === 'up' ? g.top : -g.bot);
+      const ends = Math.min(ext(gs[0]), ext(gs[gs.length - 1]));
+      if (gs.slice(1, -1).some(g => ext(g) < ends - 0.01)) slope = 0;
+    }
     let y0 = gs[0].tip;
     // tüm saplar en az 2.8 olsun
     for (const g of gs) {
