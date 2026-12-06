@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic } from './model.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
@@ -54,6 +54,7 @@ let library = Lib.loadLibrary();
 let docId = Lib.currentId();
 if (!docId || !library.some(e => e.id === docId)) docId = library.length ? library[0].id : null;
 let doc = (docId && migrate(Lib.loadDoc(docId))) || newDoc('scroll');
+compactInk(doc); // eski eserlerin sık noktalı izi sadeleşir (sonraki kayıtta küçülür)
 if (!docId) { docId = Lib.newId(); library.unshift({ id: docId, title: doc.title, updated: Date.now() }); Lib.saveLibrary(library); }
 Lib.setCurrentId(docId);
 let templates = store.get('nd.templates', []);
@@ -154,6 +155,7 @@ function openPiece(id) {
   if (!d) { toast('Eser bulunamadı', true); return; }
   docId = id; Lib.setCurrentId(id);
   doc = Object.assign(newDoc(), migrate(d));
+  compactInk(doc);
   ({ undo: undoStack, redo: redoStack } = Lib.loadUndo(id));
   pendingAcc = []; pendingGrace = []; selected = null; accButtonsFor = null; multi = new Set(); pasteArmed = false;
   closeEditor(); updateUndoButtons();
@@ -981,7 +983,7 @@ function finalizeGroup() {
   }
 }
 
-function roundInk(strokes) { return strokes.map(s => s.map(p => [Math.round(p.x * 100) / 100, Math.round(p.y * 100) / 100])); }
+function roundInk(strokes) { return strokes.map(s => simplifyStroke(s.map(p => [p.x, p.y]))); }
 
 /** Tanıma sonucunu belgeye uygula; ses için nota id'leri döndürür */
 function applyOp(op, staff, strokes) {

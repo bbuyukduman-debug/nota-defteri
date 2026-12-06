@@ -496,3 +496,37 @@ export function applyExpression(doc, events) {
   }
   return events;
 }
+
+// ---------- el yazısı izi (ink) ----------
+// Eserde saklanan iz yalnız "El yazısını soluk göster" için çizilir. Kalemin sık noktaları gereksiz yer kaplar:
+// şekilden en çok `eps` aralık sapan ara noktalar atılır (Douglas–Peucker), koordinatlar 0,01'e yuvarlanır.
+export const INK_EPS = 0.015;
+export function simplifyStroke(st, eps = INK_EPS) {
+  if (st.length < 3) return st.map(([x, y]) => [Math.round(x * 100) / 100, Math.round(y * 100) / 100]);
+  const keep = new Uint8Array(st.length);
+  keep[0] = keep[st.length - 1] = 1;
+  const stack = [[0, st.length - 1]];
+  while (stack.length) {
+    const [i0, i1] = stack.pop();
+    const [ax, ay] = st[i0], [bx, by] = st[i1];
+    const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy);
+    let dmax = -1, idx = -1;
+    for (let i = i0 + 1; i < i1; i++) {
+      const [px, py] = st[i];
+      const d = L > 1e-9 ? Math.abs(dx * (ay - py) - (ax - px) * dy) / L : Math.hypot(px - ax, py - ay);
+      if (d > dmax) { dmax = d; idx = i; }
+    }
+    if (dmax > eps) { keep[idx] = 1; stack.push([i0, idx], [idx, i1]); }
+  }
+  const out = [];
+  for (let i = 0; i < st.length; i++) if (keep[i]) out.push([Math.round(st[i][0] * 100) / 100, Math.round(st[i][1] * 100) / 100]);
+  return out;
+}
+/** Belgedeki bütün izleri sadeleştir (belgeyi değiştirir). Döndürür: atılan nokta sayısı */
+export function compactInk(doc) {
+  let removed = 0;
+  for (const s of doc.symbols || []) if (Array.isArray(s.ink)) {
+    s.ink = s.ink.map(st => { const o = simplifyStroke(st); removed += st.length - o.length; return o; });
+  }
+  return removed;
+}
