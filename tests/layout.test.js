@@ -204,26 +204,23 @@ function linesDoc(clefs, keys = []) {
   check('uzun yükselen grupta kiriş en çok 1 aralık eğik', rise(beams.find(b => b.id === 'up')) <= 1.0001, true);
   check('iç bükey grupta kiriş yatay', beams.find(b => b.id === 'cv').slope, 0);
 }
-// --- üçleme rakamı yerleşimde (satır yüksekliğine katılır; PDF'te kırpılmaz) ---
+// --- üçleme: baş tarafında yay + rakam (sap aşağıysa üstte, yukarıysa altta); satır yüksekliğine katılır ---
 {
   const d = newDoc('scroll');
   d.system = 'west';
   [0, 1, 2].forEach(i => d.symbols.push({ id: 't' + i, type: 'note', staff: 0, x: 14 + i * 2, dur: 'e', dots: 0, heads: [{ p: 9, acc: null }], beam: 'b', tuplet: 'tp' }));
   const { tuplets, geoms } = layoutStaff(d, 0);
   check('üçleme yerleşimi var', tuplets.length, 1);
-  check('rakam ve parantez nota başlarının üstünde', tuplets[0].box.maxY < Math.min(...[0, 1, 2].map(i => geoms.get('t' + i).top)), true);
-  check('parantez portenin içine inmez', tuplets[0].line <= -1.0, true);
-  // yukarı saplı grupta kirişin üstünde; yay parantezin üstünden geçer
+  check('sap aşağı: yay ve rakam başların üstünde', [tuplets[0].above, tuplets[0].box.maxY < Math.min(...[0, 1, 2].map(i => geoms.get('t' + i).top))], [true, true]);
+  // yukarı saplı grup: başların altında (kirişin tarafında değil)
   const u = newDoc('scroll');
   u.system = 'west';
   [0, 1, 2].forEach(i => u.symbols.push({ id: 'u' + i, type: 'note', staff: 0, x: 14 + i * 2, dur: 'e', dots: 0, heads: [{ p: 1, acc: null }], beam: 'b', tuplet: 'tq' }));
-  u.symbols.push({ id: 'z0', type: 'note', staff: 0, x: 11, dur: 'q', dots: 0, heads: [{ p: 9, acc: null }] }, { id: 'z1', type: 'note', staff: 0, x: 21, dur: 'q', dots: 0, heads: [{ p: 9, acc: null }] });
-  u.symbols.push({ id: 'sl', type: 'slur', staff: 0, x: 11, from: 'z0', to: 'z1' });
   const ul = layoutStaff(u, 0);
-  check('yukarı saplı grupta parantez kirişin üstünde', ul.tuplets[0].box.maxY < Math.min(...[0, 1, 2].map(i => ul.geoms.get('u' + i).tip)), true);
-  check('yay parantezin üstünden geçer', ul.geoms.get('sl').arc.minY < ul.tuplets[0].box.minY, true);
+  check('sap yukarı: yay ve rakam başların altında', [ul.tuplets[0].above, ul.tuplets[0].box.minY > Math.max(...[0, 1, 2].map(i => ul.geoms.get('u' + i).bot))], [false, true]);
+  check('alttaki üçleme güfte satırını aşağı iter', ul.lyricY >= ul.tuplets[0].box.maxY + 1, true);
 }
-// --- n'leme parantezi notaların yerine göre eğik ---
+// --- üçleme yayı notaların yerine göre eğik ---
 {
   const mk = (ps, id) => {
     const d = newDoc('scroll');
@@ -231,14 +228,14 @@ function linesDoc(clefs, keys = []) {
     ps.forEach((p, i) => d.symbols.push({ id: id + i, type: 'note', staff: 0, x: 14 + i * 2, dur: 'e', dots: 0, heads: [{ p, acc: null }], beam: 'b', tuplet: 'g' + id }));
     return layoutStaff(d, 0);
   };
-  const up = mk([9, 11, 13], 'a');
-  const t = up.tuplets[0];
-  check('çıkan grupta parantez sağa doğru yükselir', t.y2 < t.y1 - 0.3, true);
-  check('eğik parantez her notanın üstünde', [0, 1, 2].every(i => { const g = up.geoms.get('a' + i); return t.y1 + t.slope * (g.heads[0].x - t.x1) < g.top - 0.4; }), true);
-  const dn = mk([13, 11, 9], 'b').tuplets[0];
-  check('inen grupta parantez sağa doğru alçalır', dn.y2 > dn.y1 + 0.3, true);
-  check('eğik parantez portenin içine inmez', Math.max(dn.y1, dn.y2) <= -1.0, true);
-  check('içbükey grupta parantez düz', mk([9, 14, 9], 'c').tuplets[0].slope, 0);
+  const yOf = (t, x) => { const u = (x - t.x1) / (t.x2 - t.x1); return t.base + t.slope * (x - t.x1) + (t.above ? -1 : 1) * t.bulge * 4 * u * (1 - u); };
+  const up = mk([9, 11, 13], 'a'), t = up.tuplets[0];
+  check('çıkan grupta (üstte) yay sağa doğru yükselir', t.slope < -0.1, true);
+  check('üstteki yay her notanın üstünde', [0, 1, 2].every(i => { const g = up.geoms.get('a' + i); return yOf(t, g.heads[0].x) < g.top - 0.2; }), true);
+  check('inen grupta (üstte) yay sağa doğru alçalır', mk([13, 11, 9], 'b').tuplets[0].slope > 0.1, true);
+  const lo = mk([0, 2, 3], 'd'), tl = lo.tuplets[0];
+  check('alttaki yay her notanın altında', [0, 1, 2].every(i => { const g = lo.geoms.get('d' + i); return yOf(tl, g.heads[0].x) > g.bot + 0.2; }), true);
+  check('içbükey grupta yay düz', mk([9, 14, 9], 'c').tuplets[0].slope, 0);
   check('aynı yükseklikte düz', mk([10, 10, 10], 'e').tuplets[0].slope, 0);
 }
 console.log(`\nTek porte: ${pass} geçti, ${fail} kaldı`);

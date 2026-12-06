@@ -162,9 +162,9 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     beams.push({ id, dir, gs, x0, y0, slope });
   }
 
-  // n'lemeler: rakam her zaman grubun üstünde, iki ucu aşağı kıvrık köşeli parantezin ortasında; parantez
-  // notaların (yukarı saplıysa sap/kirişin) üstünde, portenin üst çizgisinin altına inmez. Satır yüksekliğine
-  // katılır; yay, volta ve senyö parantezin üstünden geçer (notanın üst sınırına eklenir)
+  // n'lemeler: notaların baş tarafında (sap yukarıysa altta, aşağıysa üstte; sapsızsa üstte) ince bir yay, rakam
+  // yayın ortasındaki boşlukta. Yay notalara, arızalara ve artikülasyonlara değmez; ilk ve son notanın yerine göre
+  // eğik (eğim sınırlı, içbükey grupta düz). Satır yüksekliğine katılır; yay, volta, senyö ve güfte onu aşar.
   const tuplets = [];
   {
     const byId = new Map();
@@ -173,27 +173,35 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       byId.get(n.tuplet).push(geoms.get(n.id));
     }
     for (const grp of byId.values()) {
-      const x1 = Math.min(...grp.map(q => Math.min(...q.heads.map(h => h.x)) - HEAD_RX - 0.05));
-      const x2 = Math.max(...grp.map(q => Math.max(...q.heads.map(h => h.x)) + HEAD_RX + 0.05, ...grp.map(q => (q.hasStem ? q.stemX + 0.05 : -Infinity))));
-      // parantez ilk ve son notanın yerine göre eğik (kiriş gibi): eğim sınırlı, içbükey grupta düz
-      const exts = grp.map(q => noteExtent(q, true)), cx = grp.map(q => q.heads[0].x);
+      const stems = grp.filter(q => q.hasStem);
+      const ups = stems.filter(q => q.dir === 'up').length;
+      const above = !stems.length || ups * 2 < stems.length; // sap aşağı (ya da sapsız) → üstte
+      const s = above ? -1 : 1;
+      const x1 = Math.min(...grp.map(q => Math.min(...q.heads.map(h => h.x)) - HEAD_RX + 0.1));
+      const x2 = Math.max(...grp.map(q => Math.max(...q.heads.map(h => h.x)) + HEAD_RX - 0.1));
+      const exts = grp.map(q => noteExtent(q, above)), cx = grp.map(q => q.heads[0].x);
       const k = grp.length - 1, len = cx[k] - cx[0];
       let slope = len > 0.5 ? (exts[k] - exts[0]) / len : 0;
-      const lim = Math.min(0.3, 1.2 / Math.max(len, 0.01));
+      const lim = Math.min(0.25, 1.0 / Math.max(len, 0.01));
       slope = Math.max(-lim, Math.min(lim, slope));
-      const concave = exts.some((e, i) => i > 0 && i < k && e < exts[0] + (exts[k] - exts[0]) * (cx[i] - cx[0]) / (len || 1) - 0.3);
+      const concave = exts.some((e, i) => i > 0 && i < k && s * (e - (exts[0] + (exts[k] - exts[0]) * (cx[i] - cx[0]) / (len || 1))) > 0.3);
       if (concave) slope = 0;
-      let a = Math.min(...exts.map((e, i) => e - 0.55 - slope * (cx[i] - x1)));
-      // rakamın altındaki notalar: rakam (aşağı sarkan 3, 5, 7, 9) başa değmesin
-      const n = grp[0].sym.tupletN || 3, mx = (x1 + x2) / 2, half = 0.5 * String(n).length + 0.35;
-      exts.forEach((e, i) => { if (Math.abs(cx[i] - mx) < half + HEAD_RX + 0.2) a = Math.min(a, e - 1.05 - slope * (mx - x1)); });
-      a = Math.min(a, -1.0 - Math.max(0, slope * (x2 - x1))); // portenin üst çizgisinin altına inmez
-      const yAt = x => a + slope * (x - x1);
-      const y1 = yAt(x1), y2 = yAt(x2), line = (y1 + y2) / 2;
-      grp.forEach((q, i) => { q.tupTop = yAt(cx[i]) - 0.65; });
-      tuplets.push({ grp, n, x1, x2, y1, y2, line, slope,
-        hook1: Math.min(exts[0], y1 + 0.55), hook2: Math.min(exts[k], y2 + 0.55),
-        box: { minX: x1, maxX: x2, minY: Math.min(y1, y2) - 0.7, maxY: Math.max(y1, y2) + 0.6 } });
+      const n = grp[0].sym.tupletN || 3, mx = (x1 + x2) / 2, half = 0.45 * String(n).length + 0.3;
+      const bulge = Math.min(0.75, 0.3 + 0.06 * (x2 - x1));
+      // taban çizgisi: bütün notaların dışında (yayın uçları 0,25 aralık notalara yaklaşır)
+      let base = s < 0 ? Math.min(...exts.map((e, i) => e - 0.1 - slope * (cx[i] - x1))) : Math.max(...exts.map((e, i) => e + 0.1 - slope * (cx[i] - x1)));
+      // rakam ortadaki notaya değmesin
+      exts.forEach((e, i) => {
+        if (Math.abs(cx[i] - mx) >= half + HEAD_RX + 0.2) return;
+        const need = e + s * 1.4 - s * bulge - slope * (mx - x1);
+        base = s < 0 ? Math.min(base, need) : Math.max(base, need);
+      });
+      const yAt = (x, t) => base + slope * (x - x1) + s * bulge * 4 * t * (1 - t);
+      const apex = yAt(mx, 0.5);
+      grp.forEach((q, i) => { const t = (cx[i] - x1) / ((x2 - x1) || 1); if (above) q.tupTop = yAt(cx[i], t) - 0.2; else q.tupBot = yAt(cx[i], t) + 0.2; });
+      const ends = [yAt(x1, 0), yAt(x2, 1)];
+      tuplets.push({ grp, n, x1, x2, above, base, slope, bulge, half, apex,
+        box: { minX: x1, maxX: x2, minY: above ? apex - 0.75 : Math.min(...ends) - 0.1, maxY: above ? Math.max(...ends) + 0.1 : apex + 0.75 } });
     }
   }
 
@@ -377,7 +385,7 @@ function placeTexts(syms, geoms, tuplets) {
     else geoms.set(it.s.id, { type: 'text', sym: it.s, look: it.L, y: base - (it.below ? 0.15 * it.L.fs : 0.12), box });
   }
   // güfte: notaların altında; alttaki yazılar varsa onların da altında
-  const low = Math.max(4, ...[...geoms.values()].filter(g => g.type === 'note' && g.box).map(g => g.box.maxY));
+  const low = Math.max(4, ...[...geoms.values()].filter(g => g.type === 'note' && g.box).map(g => g.box.maxY), ...tuplets.map(t => t.box.maxY));
   let ly = Math.min(8.3, Math.max(6.7, low + 1.7));
   if (lowest > -Infinity) ly = Math.max(ly, lowest + 1.6);
   return ly;
@@ -448,6 +456,7 @@ export function articSvg(m) {
 function noteExtent(g, above) {
   let y = above ? g.top - 0.45 : g.bot + 0.45;
   if (above && g.tupTop != null) y = Math.min(y, g.tupTop - 0.1);
+  if (!above && g.tupBot != null) y = Math.max(y, g.tupBot + 0.1);
   if (g.hasStem && (g.dir === 'up') === above) y = above ? Math.min(y, g.tip - (g.beamed ? 0.5 : 0.1)) : Math.max(y, g.tip + (g.beamed ? 0.5 : 0.1));
   for (const a of g.accPos || []) {
     const flatFam = ['flat', 'b1', 'b4', 'b8'].includes(a.acc);
@@ -876,14 +885,16 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     }
     prevLast = staffNotes.length ? staffNotes[staffNotes.length - 1] : null;
 
-    // n'lemeler: rakam grubun üstünde, notaların yerine göre eğik köşeli parantezin ortasında
-    for (const { grp, n, x1, x2, y1, y2, line, slope, hook1, hook2 } of lay.tuplets) {
+    // n'lemeler: baş tarafında ince yay, ortasındaki boşlukta rakam
+    for (const { grp, n, x1, x2, base, slope, bulge, half, apex, above } of lay.tuplets) {
       if (!vis(x1, x2)) continue;
       const sel = grp.some(q => isSel(q.sym.id)) ? ' selected' : '';
-      const m = (x1 + x2) / 2, half = 0.5 * String(n).length + 0.35;
-      const yl = line - slope * half, yr = line + slope * half;
-      let body = `<text class="tupletnum" x="${f(m)}" y="${f(line + 0.62)}" text-anchor="middle">${n}</text>`;
-      body += `<path d="M${f(x1)} ${f(hook1)} L${f(x1)} ${f(y1)} L${f(m - half)} ${f(yl)} M${f(m + half)} ${f(yr)} L${f(x2)} ${f(y2)} L${f(x2)} ${f(hook2)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`;
+      const sgn = above ? -1 : 1, mx = (x1 + x2) / 2, W = x2 - x1;
+      const pt = t => { const x = x1 + W * t; return `${f(x)} ${f(base + slope * (x - x1) + sgn * bulge * 4 * t * (1 - t))}`; };
+      const piece = (t0, t1) => { const N = 10; let d = `M${pt(t0)}`; for (let i = 1; i <= N; i++) d += ` L${pt(t0 + (t1 - t0) * i / N)}`; return d; };
+      const gap = Math.min(0.45, (half + 0.1) / (W || 1));
+      let body = `<path d="${piece(0, 0.5 - gap)} ${piece(0.5 + gap, 1)}" stroke="currentColor" stroke-width="0.09" fill="none" stroke-linecap="round"/>`;
+      body += `<text class="tupletnum" x="${f(mx)}" y="${f(apex + 0.6)}" text-anchor="middle">${n}</text>`;
       g += `<g class="sym${sel}">${body}</g>`;
     }
 
