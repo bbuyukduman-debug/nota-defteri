@@ -73,13 +73,13 @@ export function timeMap(events, tempo) {
   const sec = [], spb = [];
   let t = 0, prev = null;
   events.forEach((ev, i) => {
-    if (prev) t += (ev.time - prev.time) * spb[i - 1];
+    if (prev) t += ((ev.time - prev.time) + (prev.hold || 0)) * spb[i - 1];
     sec.push(t);
     spb.push(60 / (ev.tempo || tempo));
     prev = ev;
   });
   const n = events.length;
-  return { sec, spb, end: n ? sec[n - 1] + events[n - 1].beats * spb[n - 1] : 0 };
+  return { sec, spb, end: n ? sec[n - 1] + (events[n - 1].beats + (events[n - 1].hold || 0)) * spb[n - 1] : 0 };
 }
 
 export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}) {
@@ -93,20 +93,22 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
   const schedule = offset => {
     events.forEach((ev, ei) => {
       if (ev.time < fromTime - 1e-6) return;
-      const spb = tm.spb[ei], vel = ev.vel != null ? ev.vel : 0.8;
+      const spb = tm.spb[ei], vel0 = ev.vel != null ? ev.vel : 0.8;
       const start = t0 + offset + tm.sec[ei] - fromSec;
       if (ev.kind === 'note') {
         // çarpma: vuruşun üstünde, asıl notadan kısa bir süre çalar
         let lead = 0;
         if (ev.graces) {
           const gd = Math.min(0.09, ev.beats * spb / (ev.graces.length + 2));
-          ev.graces.forEach((g, i) => voice(g.midi, start + i * gd, gd * 1.1, 0.75 * vel));
+          ev.graces.forEach((g, i) => voice(g.midi, start + i * gd, gd * 1.1, 0.75 * vel0));
           lead = ev.graces.length * gd;
         }
         ev.pitches.forEach((p, pi) => {
           if (p.tieCont) return; // bağlı devam: yeniden basılmaz
-          const dur = Math.max(0.08, (p.soundBeats ?? p.beats) * spb * 0.95 - lead);
+          // fermata (ev.hold) sesi uzatır; staccato yarı boy, tenuto tam boy (p.len), aksan daha güçlü (p.velAdd)
+          const dur = Math.max(0.08, ((p.soundBeats ?? p.beats) + (ev.hold || 0)) * spb * (p.len ?? 0.95) - lead);
           const st = start + lead;
+          const vel = Math.min(1.2, vel0 + (p.velAdd || 0));
           // süsleme yalnız akorun en üst sesinde
           const top = pi === ev.pitches.length - 1;
           if (!p.orn || !top) { voice(p.midi, st, dur, vel); return; }
@@ -120,7 +122,7 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
           for (const [m, d] of seq) { if (d > 0.02) voice(m, t, d * 1.02, 0.94 * vel); t += d; }
         });
       }
-      if (ev.kind !== 'bar') timeline.push({ start, end: start + ev.beats * spb, ids: ev.syms.map(s => s.id) });
+      if (ev.kind !== 'bar') timeline.push({ start, end: start + (ev.beats + (ev.hold || 0)) * spb, ids: ev.syms.map(s => s.id) });
     });
   };
   // döngü: geçiş bitmeden bir sonrakini kesintisiz zamanla

@@ -268,6 +268,7 @@ export function buildEvents(doc) {
           const d = diatonic(clef, h.p);
           const acc = accFor(d, h.acc);
           const pe = { d, acc, midi: midiFor(d, acc), symId: n.id, beats: beatsOf(n) };
+          if (n.artic && n.artic.length) pe.artic = n.artic;
           if (n.orn) {
             // süsleme komşu sesleri: dizideki (donanım/ölçü arızalı) üst ve alt perde
             pe.orn = n.orn;
@@ -284,6 +285,26 @@ export function buildEvents(doc) {
   }
   applyTies(events, doc);
   applyExpression(doc, events);
+  applyArticulation(events);
+  return events;
+}
+
+/**
+ * Artikülasyonun çalmaya etkisi: staccato sesi yarı boyda keser, tenuto tam boyda tutar, aksan daha güçlü basar
+ * (pitch.len, pitch.velAdd). Fermata olayı uzatır (ev.hold: eklenen vuruş, en çok 3); sonraki olaylar o kadar gecikir.
+ */
+export function applyArticulation(events) {
+  for (const ev of events) {
+    if (ev.kind !== 'note') continue;
+    let ferm = false;
+    for (const p of ev.pitches) {
+      const a = p.artic || [];
+      if (a.includes('staccato')) p.len = 0.5; else if (a.includes('tenuto')) p.len = 1.0;
+      if (a.includes('accent')) p.velAdd = 0.18;
+      if (a.includes('fermata')) ferm = true;
+    }
+    if (ferm) ev.hold = Math.min(3, Math.max(1, ev.beats));
+  }
   return events;
 }
 

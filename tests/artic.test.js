@@ -1,5 +1,6 @@
 // Artikülasyon (staccato, tenuto, aksan, fermata) testleri.
-import { newDoc, migrate, toggleArtic, ARTICS } from '../js/model.js';
+import { newDoc, migrate, toggleArtic, ARTICS, buildEvents } from '../js/model.js';
+import { timeMap } from '../js/audio.js';
 import { layoutStaff, articMarks, renderSheet } from '../js/render.js';
 import { recognizeGroup, createPDollar, yFromPos } from '../js/recognizer.js';
 
@@ -61,6 +62,21 @@ function doc(notes) {
   const d = doc([{ ps: [2], artic: ['accent'] }, { ps: [3] }]);
   const plain = layoutStaff(doc([{ ps: [2] }, { ps: [3] }]), 0).lyricY;
   check('aksanlı notada güfte aşağı iner', layoutStaff(d, 0).lyricY > plain, true);
+}
+
+// --- çalma ---
+{
+  const d = doc([{ ps: [4], artic: ['staccato'] }, { ps: [4], artic: ['tenuto', 'accent'] }, { ps: [4], artic: ['fermata'] }, { ps: [4] }]);
+  d.tempo = 60;
+  const ev = buildEvents(d).filter(e => e.kind === 'note');
+  check('staccato yarı boy', ev[0].pitches[0].len, 0.5);
+  check('tenuto tam boy', ev[1].pitches[0].len, 1);
+  check('aksan güçlü', ev[1].pitches[0].velAdd > 0, true);
+  check('fermata olayı uzatır', ev[2].hold, 1);
+  check('işaretsiz nota etkilenmez', [ev[3].pitches[0].len, ev[3].pitches[0].velAdd, ev[3].hold], [undefined, undefined, undefined]);
+  const tm = timeMap(ev, 60);
+  check('fermatadan sonraki nota gecikir', tm.sec.map(v => Math.round(v * 100) / 100), [0, 1, 2, 4]);
+  check('bitiş', tm.end, 5);
 }
 
 // --- kalemle tanıma (sentetik şekiller) ---
