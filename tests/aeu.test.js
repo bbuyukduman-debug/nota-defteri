@@ -107,6 +107,19 @@ for (let trial = 0; trial < 8; trial++) {
   check('Batı sisteminde yükseltme yok', up(recognizeGroup([line(7.65, y - 1.1, 8.5, y - 1.25)], { ...ctx, system: 'west' })) !== 'note:b4', true);
 }
 
+// ---- donanım alanında küçük yakınlaştırma: ♭ (si, mi) + uzun çizgi = bakiye ----
+for (let trial = 0; trial < 6; trial++) {
+  const zones = { keyStart: 3, keyEnd: 7, timeEnd: 9, musicStart: 9 };
+  const marks = [
+    { target: { kind: 'keysig', id: 'k', p: 4 }, acc: 'flat', left: 3.8, y: yFromPos(4) },
+    { target: { kind: 'keysig', id: 'k', p: 7 }, acc: 'flat', left: 4.8, y: yFromPos(7) },
+  ];
+  const kctx = { notes: [], symbols: [], pd, system: 'aeu', zones, accMarks: marks };
+  const up = r => r.ops.map(o => o.op === 'upgradeAcc' ? `${o.target.p}:${o.acc}` : o.op).join(',');
+  check('donanımda si ♭ + uzun çizgi = bakiye', up(recognizeGroup([line(3.1, yFromPos(4) - 1.0, 5.9, yFromPos(4) - 1.3)], kctx)), '4:b4');
+  check('donanımda mi ♭ + uzun çizgi = bakiye', up(recognizeGroup([line(4.0, yFromPos(7) - 1.1, 6.6, yFromPos(7) - 1.4)], kctx)), '7:b4');
+}
+
 // ---- perde hesabı ----
 const close = (a, b) => Math.abs(a - b) < 0.01;
 check('AEU La4 = 69', close(pitchMidi(5, 4, null, 'aeu'), 69), true);

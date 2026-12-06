@@ -805,9 +805,13 @@ function cornerInk(strokeList) {
 // Elle yazımda bakiye bemolü önce düz bemol yazılıp sonra sapına çizgi çekilerek yazılır.
 // ctx.accMarks: sayfadaki arızalar [{target, acc, left, y}] (left = glifin sol kenarı, y = perde çizgisi)
 const UPGRADE = { flat: 'b4', b4: 'b8', sharp: 'd8', d1: 'd5' };
-export function recognizeAccUpgrade(strokes, gbox, ctx) {
+/** loose: donanım alanı. Orada başka bir şey yazılmaz; küçük yakınlaştırmada (porte aralığı az piksel) aynı el hareketi
+ *  aralık cinsinden uzun bir çizgi olur, bu yüzden uzun ve biraz eğik çizgi de kabul edilir. Çizgi birden çok
+ *  arızanın sapını kesiyorsa yüksekliği belirler (si ♭ ile mi ♭ yan yana). */
+export function recognizeAccUpgrade(strokes, gbox, ctx, loose = false) {
   if (ctx.system !== 'aeu' || !ctx.accMarks || !ctx.accMarks.length || strokes.length !== 1) return null;
-  if (gbox.h > 0.9 || gbox.w < 0.3 || gbox.w > 1.9 || gbox.h > gbox.w * 1.1) return null;
+  if (gbox.w < 0.3 || gbox.h > gbox.w * 1.1) return null;
+  if (loose ? gbox.w > 3.6 || gbox.h > Math.max(0.9, 0.4 * gbox.w) : gbox.h > 0.9 || gbox.w > 1.9) return null;
   let best = null, bd = Infinity;
   for (const m of ctx.accMarks) {
     const next = UPGRADE[m.acc];
@@ -825,7 +829,8 @@ export function recognizeAccUpgrade(strokes, gbox, ctx) {
     } else {
       // bemol ailesi: sap glifin sol kenarında; çizgi sapın üst bölümünü (halkanın üstünü) kesmeli
       ok = gbox.minX < m.left + 0.4 && gbox.maxX > m.left - 0.05 && gbox.cy > m.y - 2.6 && gbox.cy < m.y - 0.2;
-      d = Math.abs(gbox.cx - (m.left + 0.15)) + 0.3 * Math.abs(gbox.cy - (m.y - 1.2));
+      d = loose ? Math.abs(gbox.cy - (m.y - 1.2)) + 0.3 * Math.abs(gbox.cx - (m.left + 0.15))
+        : Math.abs(gbox.cx - (m.left + 0.15)) + 0.3 * Math.abs(gbox.cy - (m.y - 1.2));
     }
     if (ok && d < bd) { bd = d; best = { m, next }; }
   }
@@ -1209,7 +1214,7 @@ function repeatKind(kind, side) {
 // ---------- donanım alanı ----------
 // Bu alana yazılan her şey arıza olarak okunur ve satırın donanımına eklenir.
 function recognizeKeyZone(strokes, gbox, ctx) {
-  const up = recognizeAccUpgrade(strokes, gbox, ctx); // ♭ + çizgi = bakiye vb.
+  const up = recognizeAccUpgrade(strokes, gbox, ctx, true); // ♭ + çizgi = bakiye vb.
   if (up) return up;
   const prims = strokes.flatMap((s, i) => decompose(s, i));
   markFlatBowls(prims, ctx.system === 'aeu');
