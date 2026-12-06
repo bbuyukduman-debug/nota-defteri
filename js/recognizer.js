@@ -349,6 +349,11 @@ export function recognizeGroup(strokes, ctx) {
   }
 
   // 3) portenin üstünde/altında: üçleme rakamı "3", 1./2. son ("1", "2" ve parantez çizgisi)
+  // üste yazılan sözcük (rit., a tempo) üst çizgiye değecek kadar alçak olabilir
+  if (gbox.maxY >= -0.3 && wordJustAbove(strokes, gbox)) {
+    const dyn = recognizeDynamic(strokes, gbox, ctx);
+    if (dyn) return dyn;
+  }
   if (gbox.maxY < -0.3 || gbox.minY > 4.3) {
     // ters mordanın dikey çizgisi coda'nın ya da "1. son"un çizgisi sanılmasın
     if (lowerMordentLine(strokes)) { const orn = recognizeOrnament(strokes, gbox, ctx); if (orn) return orn; }
@@ -1010,8 +1015,13 @@ function recognizeArticulation(strokes, gbox, ctx) {
 // ---------- nüans ve yazı (pp, p, mp, mf, f, ff; öğretilmişse cresc., dim., rit., a tempo) ----------
 // Nüans harfleri portenin altına yazılır. D.C./Fin/Son ile yarışır (onlar kazanırsa dönüş işareti tanınır).
 // Sözcükler hazır şablonla değil, Öğret ile kullanıcının el yazısından tanınır; rit. ve a tempo üste de yazılabilir.
+/** Portenin üstüne yazılmış, alt ucu üst çizgiye değen sözcük: çok hamleli, geniş, gövdesi çizginin belirgin üstünde
+ *  (tek bir yüksek nota başı değil) */
+function wordJustAbove(strokes, gbox) {
+  return strokes.length >= 3 && gbox.w >= 1.2 && gbox.maxY < 0.15 && gbox.minY < -0.8 && gbox.cy < -0.5;
+}
 function recognizeDynamic(strokes, gbox, ctx) {
-  const below = gbox.minY > 4.5, above = gbox.maxY < -0.3;
+  const below = gbox.minY > 4.5, above = gbox.maxY < -0.3 || wordJustAbove(strokes, gbox);
   if (!below && !above) return null;
   if (strokes.length > 10 || gbox.h < 0.6 || gbox.h > 3.6 || gbox.w < 0.35 || gbox.w > 9) return null;
   // alçak nota sapı porteye uzanır (grup portenin dışında kalmaz); sapsız alçak/yüksek nota: başın içinden ya da

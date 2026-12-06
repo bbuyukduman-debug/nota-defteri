@@ -221,7 +221,7 @@ export function libTemplates(item, strokes, syms, zones) {
     // nüans portenin altında, rit./a tempo üstünde: yalnız o bölgedeki çizgiler
     const S = strokes.map(st => st.pts.map(([x, y]) => ({ x, y }))).filter(st => st.length);
     const bx = st => { const ys = st.map(p => p.y); return { minY: Math.min(...ys), maxY: Math.max(...ys) }; };
-    const pick = item.above ? S.filter(st => bx(st).maxY < -0.3) : S.filter(st => bx(st).minY > 4.5);
+    const pick = item.above ? S.filter(st => bx(st).maxY < 0.15) : S.filter(st => bx(st).minY > 4.5);
     return pick.length && pick.length <= 10 ? [{ name: DYN_CLASS[item.dyn], strokes: pick }] : [];
   }
   if (item.art) {

@@ -173,6 +173,15 @@ check('xml: süreler tam sayı', [...tx.matchAll(/<duration>([^<]+)<\/duration>/
   const word = [poly([[0.6, 0.2], [0.2, 0.1], [0, 0.6], [0.3, 1], [0.6, 0.9]]), poly([[0.8, 1], [0.85, 0.2], [1.1, 0.1]]), poly([[1.3, 0.6], [1.7, 0.5], [1.5, 0.1], [1.25, 0.5], [1.5, 1], [1.8, 0.9]]), poly([[2.3, 0.2], [2.0, 0.2], [2.1, 0.5], [2.3, 0.8], [2.0, 1]]), poly([[2.9, 0.2], [2.6, 0.1], [2.45, 0.6], [2.7, 1], [2.95, 0.85]]), poly([[3.1, 0.95], [3.12, 1.0]])];
   const tctx = { ...dctx, pd: createPDollar([{ name: 'w_cresc', strokes: word }]) };
   check('öğretilmiş cresc.', txt(recognizeGroup(sc(word, 1, 12, 5.5), tctx)), 'below:cresc.@12');
+  // öğretilmiş "rit." portenin üstüne; alt ucu üst çizgiye değecek kadar alçak yazılmış olabilir
+  const rit = [poly([[0, 1], [0.05, 0.3], [0.2, 0.1], [0.5, 0.15]]), poly([[0.8, 0.4], [0.82, 1]]), poly([[0.8, 0.05], [0.81, 0.08]]),
+    poly([[1.3, -0.3], [1.25, 0.95], [1.45, 1]]), poly([[1.0, 0.3], [1.6, 0.3]]), poly([[1.85, 0.95], [1.87, 1.0]])];
+  const rctx = { ...dctx, pd: createPDollar([{ name: 'w_rit', strokes: rit }]) };
+  check('öğretilmiş rit. (üstte)', txt(recognizeGroup(sc(rit, 1, 12, -2.6), rctx)), 'above:rit.@12');
+  check('üst çizgiye değen rit.', txt(recognizeGroup(sc(rit, 1, 12, -1.15), rctx)), 'above:rit.@12');
+  // üst çizginin hemen üstündeki tek nota başı sözcük değil
+  const hi = recognizeGroup([ell(14, -0.5, 0.6, 0.42)], rctx);
+  check('üst çizgi üstündeki nota başı rit. değil', /rit/.test(txt(hi) || ''), false);
 }
 console.log(`\nİşaretler: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);
