@@ -14,6 +14,8 @@ export const CATEGORIES = [
   ['artik', 'Artikülasyonlar'],
 ];
 // nüans/yazı sınıfı → yazı (Öğret şablonu adı)
+// sözcüklerin hazır şablonu yoktur: ilk örnek tanınmaz, Kaydet'le kişisel şablon olur
+const WORD_FIRST = 'İlk seferde tanınmaz: yanlış tanınsa da silmeden Kaydet’e basın, sonrakileri sizin yazınızdan tanır.';
 const DYN_CLASS = { pp: 'dyn_pp', p: 'dyn_p', mp: 'dyn_mp', mf: 'dyn_mf', f: 'dyn_f', ff: 'dyn_ff', 'cresc.': 'w_cresc', 'dim.': 'w_dim', 'rit.': 'w_rit', 'a tempo': 'w_atempo' };
 
 const N = (d, extra = {}) => ({ d, ...extra });
@@ -93,8 +95,8 @@ export const LIB_ITEMS = [
   ...['p', 'mf', 'f', 'mp', 'pp', 'ff'].map(d => ({ id: 'y_' + d, cat: 'nuans', name: 'Nüans ' + d, dyn: d, hint: `Bir nota yazın, sonra notanın altına, portenin altına ${d}` })),
   { id: 'y_hcresc', cat: 'nuans', name: 'Crescendo çatalı (<)', hair: 'cresc', hint: 'Portenin altına, soldan sağa açılan < çatalı' },
   { id: 'y_hdim', cat: 'nuans', name: 'Decrescendo çatalı (>)', hair: 'dim', hint: 'Portenin altına, sağa doğru kapanan > çatalı' },
-  ...['cresc.', 'dim.'].map(w => ({ id: 'y_' + DYN_CLASS[w], cat: 'nuans', name: w, dyn: w, hint: `Bir nota yazın, sonra portenin altına ${w}` })),
-  ...['rit.', 'a tempo'].map(w => ({ id: 'y_' + DYN_CLASS[w], cat: 'nuans', name: w, dyn: w, above: true, hint: `Bir nota yazın, sonra portenin üstüne ${w}` })),
+  ...['cresc.', 'dim.'].map(w => ({ id: 'y_' + DYN_CLASS[w], cat: 'nuans', name: w, dyn: w, hint: `Bir nota yazın, sonra portenin altına ${w}. ${WORD_FIRST}` })),
+  ...['rit.', 'a tempo'].map(w => ({ id: 'y_' + DYN_CLASS[w], cat: 'nuans', name: w, dyn: w, above: true, hint: `Bir nota yazın, sonra portenin üstüne ${w}. ${WORD_FIRST}` })),
   // --- artikülasyonlar (sapın karşı yanına; fermata üste) ---
   { id: 'a_staccato', cat: 'artik', name: 'Staccato (nokta)', art: 'staccato', hint: 'Bir dörtlük nota yazın, sonra başın sapsız yanına (sap yukarıysa altına) küçük nokta' },
   { id: 'a_tenuto', cat: 'artik', name: 'Tenuto (çizgi)', art: 'tenuto', hint: 'Bir dörtlük nota yazın, sonra başın sapsız yanına kısa yatay çizgi' },
