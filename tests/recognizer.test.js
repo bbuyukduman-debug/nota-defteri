@@ -353,5 +353,19 @@ check('sapla arasında boşluk kalan küçük baş', sum(recognizeGroup([spiral(
   check('16\'lık grupta eğik alt çizgili natürel', sum(recognizeGroup(st, ctxEmpty)), '16:10 16:9 16:8n 16:7 beam1');
 }
 
+// hızlı karalanmış dolu baş: dar, eğik, ileri geri giden halka (~1,1–1,3 tur; kullanıcının küçük yakınlaştırmadaki
+// dörtlükleri). Yuvarlak halka aynı tur sayısında boş kalır.
+{
+  const y3 = yFromPos(3);
+  const thin = (cx, cy, turns) => Array.from({ length: 61 }, (_, i) => {
+    const a = turns * 2 * Math.PI * i / 60, u = 0.55 * Math.cos(a), v = 0.09 * Math.sin(a);
+    return { x: cx + (u - v) * 0.707, y: cy - (u + v) * 0.707 };
+  });
+  for (const turns of [1.1, 1.25]) {
+    check(`dar eğik karalama (${turns} tur) + sap = dörtlük`, sum(recognizeGroup([thin(5, y3, turns), line(5.6, y3, 5.6, y3 - 3.4)], ctxEmpty)), 'q:3');
+    check(`yuvarlak halka (${turns} tur) + sap = ikilik`, sum(recognizeGroup([ellipse(5, y3, 0.55, 0.42, turns), line(5.6, y3, 5.6, y3 - 3.4)], ctxEmpty)), 'h:3');
+  }
+}
+
 console.log(`\n${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

@@ -102,6 +102,23 @@ export function strokeFeatures(pts) {
   return { ...b, L, chord, straight: L > 0 ? chord / L : 1, maxDim: Math.max(b.w, b.h), minDim: Math.min(b.w, b.h) };
 }
 
+/** Karalanmış (dolu) baş mı: tur sayısı eşiğin altında kalsa da (hızlı karalama) biçimden anlaşılır.
+ *  Kullanıcı örnekleri: boş baş yuvarlak bir halkadır (kendi eğik ekseninde en/boy ≥ 0,5, ortası boş); dolu baş
+ *  ileri geri giden dar bir karalamadır (en/boy çoğunlukla < 0,3) ya da ortası da taranmıştır. */
+function headShape(pts) {
+  const q = resample(pts, 0.03), n = q.length;
+  const mx = q.reduce((a, p) => a + p.x, 0) / n, my = q.reduce((a, p) => a + p.y, 0) / n;
+  let sxx = 0, syy = 0, sxy = 0;
+  for (const p of q) { sxx += (p.x - mx) ** 2; syy += (p.y - my) ** 2; sxy += (p.x - mx) * (p.y - my); }
+  const th = 0.5 * Math.atan2(2 * sxy, sxx - syy), c = Math.cos(th), s = Math.sin(th);
+  const U = q.map(p => (p.x - mx) * c + (p.y - my) * s), V = q.map(p => -(p.x - mx) * s + (p.y - my) * c);
+  const asp = (Math.max(...V) - Math.min(...V)) / (Math.max(...U) - Math.min(...U) || 1);
+  const b = bbox(pts), rx = b.w / 2 || 1, ry = b.h / 2 || 1;
+  const inner = q.filter(p => Math.hypot((p.x - b.cx) / rx, (p.y - b.cy) / ry) < 0.5).length / Math.max(1, n);
+  return { asp, inner };
+}
+const scribbled = (pts, r) => { if (r < 0.95) return false; const h = headShape(pts); return h.asp < 0.3 || (h.asp < 0.45 && h.inner >= 0.22); };
+
 // ---------- temel parça (primitive) sınıflandırma ----------
 function classifyPart(pts, strokeIndex) {
   const f = strokeFeatures(pts);
@@ -124,7 +141,7 @@ function classifyPart(pts, strokeIndex) {
   if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= (f.maxDim <= 0.8 ? Math.min(1.15, fillSmall() - 0.05) : 1.45)) && r >= 0.7) {
     // dolu baş: karalama ≥ ~1,2–1,4 tur. Küçük yazılmış başta kalem izi başı zaten doldurur, eşik düşük.
     // (kullanıcı örnekleri: boş baş ≤ 1,1 tur; hızlı karalanmış küçük dolu baş 1,2–1,6 tur)
-    return { ...base, kind: 'head', filled: r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) };
+    return { ...base, kind: 'head', filled: r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r) };
   }
   return { ...base, kind: 'curve' };
 }
@@ -547,7 +564,7 @@ function promoteFor(prims, v) {
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
   const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
-  b.filled = b.kind === 'dot' || ratio(b) >= fillR || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
+  b.filled = b.kind === 'dot' || ratio(b) >= fillR || scribbled(b.pts, ratio(b)) || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
   b.kind = 'head'; b.promoted = true; b.promotedFor = v;
   b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + 1.2, y: cy + 0.42 }]);
 }
