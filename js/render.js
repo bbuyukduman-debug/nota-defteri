@@ -540,13 +540,14 @@ function ellPath(x, y, rx, ry, deg) {
   return `M${f(x + dx)} ${f(y + dy)}A${f(rx)} ${f(ry)} ${deg} 1 0 ${f(x - dx)} ${f(y - dy)}A${f(rx)} ${f(ry)} ${deg} 1 0 ${f(x + dx)} ${f(y + dy)}Z`;
 }
 function noteheadSvg(x, y, dur) {
-  // içi boş başlarda delik boyanmaz (evenodd): porte ve ek çizgileri başın içinden geçer
+  // içi boş başlarda delik boyanmaz (evenodd): porte ve ek çizgileri başın içinden geçer. Delik uzun: halka uçlarda
+  // ince, kenarlarda kalın (basılı notadaki gibi); birlikte delik dik, üstü hafif sola yatık
   if (dur === 'w') {
-    return `<path d="${ellPath(x, y, 0.78, 0.5, 0)}${ellPath(x, y, 0.36, 0.27, -50)}" fill="currentColor" fill-rule="evenodd"/>`;
+    return `<path d="${ellPath(x, y, 0.76, 0.5, 0)}${ellPath(x, y, 0.46, 0.31, 70)}" fill="currentColor" fill-rule="evenodd"/>`;
   }
   const rot = `transform="rotate(-20 ${f(x)} ${f(y)})"`;
   if (dur === 'h') {
-    return `<path d="${ellPath(x, y, HEAD_RX, 0.44, -20)}${ellPath(x, y, 0.5, 0.2, -30)}" fill="currentColor" fill-rule="evenodd"/>`;
+    return `<path d="${ellPath(x, y, HEAD_RX + 0.01, 0.42, -23)}${ellPath(x, y, 0.58, 0.22, -32)}" fill="currentColor" fill-rule="evenodd"/>`;
   }
   return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${HEAD_RX}" ry="0.44" ${rot} fill="currentColor"/>`;
 }
