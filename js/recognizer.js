@@ -911,7 +911,10 @@ export function recognizeHairpin(strokes, gbox) {
   let kind = null;
   if (sR >= 0.45 && sL < 0.35 * sR) kind = 'cresc';
   else if (sL >= 0.45 && sR < 0.35 * sL) kind = 'dim';
+  // kollar farklı uzunlukta olabilir (biri öbüründen kısa biter): açık uç kısa kolun ucunda ölçülür
+  if (!kind) kind = hairpinArms(strokes, gbox, 1) ? 'cresc' : hairpinArms(strokes, gbox, -1) ? 'dim' : null;
   if (!kind) return null;
+  if (!(sR >= 0.45 && sL < 0.35 * sR) && !(sL >= 0.45 && sR < 0.35 * sL)) return hairpinOp(kind, gbox);
   const apex = kind === 'cresc' ? { x: gbox.minX, y: (L.min + L.max) / 2 } : { x: gbox.maxX, y: (R.min + R.max) / 2 };
   const open = kind === 'cresc' ? R : L, ox = kind === 'cresc' ? gbox.maxX : gbox.minX;
   const lines = [{ x: ox, y: open.min }, { x: ox, y: open.max }].map(e => {
@@ -925,7 +928,40 @@ export function recognizeHairpin(strokes, gbox) {
     if (d0 < d1) n0++; else n1++;
   }
   if (Math.min(n0, n1) < 0.25 * pts.length) return null;
+  return hairpinOp(kind, gbox);
+}
+function hairpinOp(kind, gbox) {
   return { ops: [{ op: 'addSymbol', symbol: { type: 'hairpin', x: gbox.minX, endX: gbox.maxX, kind, place: gbox.cy < 2 ? 'above' : 'below' } }], label: kind === 'cresc' ? 'Crescendo (<)' : 'Decrescendo (>)' };
+}
+/** Tepeden açılan iki düz kol (sx = 1: tepe solda "<", sx = -1: tepe sağda ">"). Hamleler tepede bölünür; kollar
+ *  farklı uzunlukta olabilir, ayrı hamlelerse tepede birleşmeyebilir. Kısa parçalar (kanca, uç titremesi) sayılmaz. */
+function hairpinArms(strokes, gbox, sx) {
+  const S = strokes.map(st => resample(st, 0.06).map(p => ({ x: sx * p.x, y: p.y })));
+  const all = S.flat();
+  const apex = all.reduce((m, p) => (p.x < m.x ? p : m), all[0]);
+  const segs = [];
+  for (const st of S) {
+    let i = 0;
+    st.forEach((p, j) => { if (p.x < st[i].x) i = j; });
+    if (st[i].x - apex.x < 0.5 && i > 0 && i < st.length - 1) segs.push(st.slice(0, i + 1), st.slice(i));
+    else segs.push(st);
+  }
+  const plen = sg => sg.reduce((a, p, j) => a + (j ? Math.hypot(p.x - sg[j - 1].x, p.y - sg[j - 1].y) : 0), 0);
+  const arms = segs.filter(sg => plen(sg) >= 0.25 * gbox.w);
+  if (arms.length !== 2) return false;
+  const lines = [];
+  for (const arm of arms) {
+    const near = arm.reduce((m, p) => (p.x < m.x ? p : m), arm[0]), far = arm.reduce((m, p) => (p.x > m.x ? p : m), arm[0]);
+    if (Math.hypot(near.x - apex.x, near.y - apex.y) > 0.6 || far.x - apex.x < 0.45 * gbox.w) return false;
+    const dx = far.x - apex.x, dy = far.y - apex.y, l = Math.hypot(dx, dy);
+    const tol = Math.max(0.2, 0.06 * l);
+    if (arm.some(p => Math.abs((p.x - apex.x) * dy - (p.y - apex.y) * dx) / l > tol)) return false; // kol düz
+    lines.push({ far, k: dy / dx });
+  }
+  // açıklık: kısa kolun ucunda öbür kolun yüksekliğiyle arası
+  const [a, b] = lines[0].far.x < lines[1].far.x ? lines : [lines[1], lines[0]];
+  const xs = a.far.x - apex.x, sep = Math.abs(a.far.y - (apex.y + b.k * xs));
+  return sep >= Math.max(0.4, 0.12 * xs);
 }
 
 // ---------- artikülasyon ----------

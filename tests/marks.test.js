@@ -149,6 +149,14 @@ check('xml: süreler tam sayı', [...tx.matchAll(/<duration>([^<]+)<\/duration>/
   check('alttaki yay çatal değil', op(recognizeGroup([arc(10, 16, 5.6, 0.9)], hctx)), null);
   check('düz çizgi çatal değil', op(recognizeGroup([poly([[10, 6], [16, 6.1]])], hctx)), null);
   check('volta parantezi çatal değil', op(recognizeGroup([poly([[10, -1.2], [10, -2.6], [16, -2.6]])], hctx)), null);
+  // kollar farklı uzunlukta: üst kol kısa ve eğik, alt kol uzun ve yataya yakın (tek hamle, sağ üstten başlar)
+  const u1 = op(recognizeGroup([poly([[13.0, 5.0], [10, 5.9], [15, 6.0]])], hctx));
+  check('kısa kollu < crescendo', u1 && [u1.kind, Math.round(u1.x), Math.round(u1.endX)], ['cresc', 10, 15]);
+  const u2 = op(recognizeGroup([poly([[13.2, 4.85], [12.5, 5.05]]), poly([[12.3, 5.1], [9.6, 5.9], [15, 6.2]])], hctx));
+  check('üst kolu iki parça < crescendo', u2 && u2.kind, 'cresc');
+  const u3 = op(recognizeGroup([poly([[10, 5.0], [15, 5.9], [12, 6.9]])], hctx));
+  check('kısa kollu > decrescendo', u3 && u3.kind, 'dim');
+  check('dalgalı uzun çizgi çatal değil', op(recognizeGroup([poly([[13, 5.0], [10, 5.9], [11.5, 6.4], [13, 5.8], [15, 6.2]])], hctx)), null);
   check('dar < aksan gibi küçük işaret çatal değil', op(recognizeGroup([poly([[11.4, 5.6], [10, 6], [11.4, 6.4]])], hctx)), null);
 }
 // --- kalemle nüans (portenin altına) ---
