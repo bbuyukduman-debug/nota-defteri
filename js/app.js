@@ -21,6 +21,7 @@ import { importMuseScore } from './importmscx.js';
 import { kunyeOf, hasKunye, setKunye, kunyeHtml } from './kunye.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
+import { respaceRow, rowSignature } from './spacing.js';
 import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
@@ -46,7 +47,7 @@ const store = {
 };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -106,7 +107,9 @@ function changed() {
   doc.symbols = doc.symbols.filter(s => s.type !== 'slur' || (ids.has(s.from) && ids.has(s.to)));
   // ölçü işareti varsa ölçü dolunca çizgi kendiliğinden (yazım kütüphanesi/öğret modlarında kapalı)
   if (settings.autoBars && !(rhythm || calib || wlib)) autoBarlines(doc, newId);
+  fixSpacing();
   normalizeLayout();
+  spaceSigs.set(doc, spacingSigs());
   render();
   if (rhythm) rhythmStatus();
   if (calib) calibStatus();
@@ -285,6 +288,26 @@ function logFix(s, action, before, after, extra = {}) {
   logRec({ kind: 'fix', rid: s.rid, id: s.id, action, from: before, to: after || null, ...extra });
 }
 
+// Sabit nota aralığı: yalnız değişen satırlar dizilir (eski belgeler açılınca kendiliğinden değişmez).
+// Belgenin son hâlindeki satır imzaları belge nesnesine göre tutulur; geri al / aç yeni nesne verir, ilk çizimde kaydedilir.
+const spaceSigs = new WeakMap();
+function spacingSigs() {
+  const courtesy = courtesyAccs(doc);
+  return doc.staves.map((_, si) => rowSignature(doc, si, zonesFor(doc, si).musicStart, courtesy));
+}
+function fixSpacing(all = false) {
+  if (!settings.fixedSpacing || rhythm || calib || wlib) return false;
+  const old = spaceSigs.get(doc);
+  if (!old && !all) return false;
+  const courtesy = courtesyAccs(doc);
+  let moved = false;
+  doc.staves.forEach((_, si) => {
+    const start = zonesFor(doc, si).musicStart;
+    if (all || old[si] !== rowSignature(doc, si, start, courtesy)) moved = respaceRow(doc, si, start, courtesy) || moved;
+  });
+  return moved;
+}
+
 // Nota alanı satır başı alanlarının (donanım genişledikçe) sağında kalsın: gerekirse satırın notalarını sağa kaydır.
 function normalizeLayout() {
   const courtesy = courtesyAccs(doc);
@@ -339,7 +362,8 @@ function headSigAt(x) { const k = keysigAt(doc, 0, x); return clefAt(doc, 0, x) 
 function followWriting(strokes) {
   const xs = strokes.flat().map(p => p.x);
   if (!xs.length) return;
-  const px = Math.max(...xs) * S();
+  // sabit aralıkta yazılan sembol kalemin değdiği yerden sola dizilmiş olabilir: son sembole göre
+  const px = (settings.fixedSpacing ? Math.min(Math.max(...xs), lastX() + 2) : Math.max(...xs)) * S();
   if (px > sheet.scrollLeft + sheet.clientWidth * 0.75) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth * 0.4), behavior: 'smooth' });
 }
 function lastX() { return Math.max(0, ...doc.symbols.map(s => s.endX != null ? s.endX : s.x)); }
@@ -373,6 +397,7 @@ function topOverflow(lay) {
   return Math.max(0, -minY - STAFF_TOP + 0.5);
 }
 function render() {
+  if (!spaceSigs.has(doc)) spaceSigs.set(doc, spacingSigs());
   const s = S();
   const w = sheetWidthPx();
   const h = doc.staves.length * SYS_H * s;
