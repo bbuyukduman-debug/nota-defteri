@@ -84,7 +84,14 @@ function replay(s) {
         }
       } else lastBar = null;
     }
-    const notes = syms.filter(x => x.type === 'note').map(n => ({ ...n, heads: n.heads.map(h => ({ x: n.x, y: (8 - parseInt(h.p)) / 2, p: parseInt(h.p) })) }));
+    // sap yönü ve ucu uygulamadaki dizgi gibi (render.js stemDirFor): artikülasyon ve süsleme sapın yönüne bakar
+    const notes = syms.filter(x => x.type === 'note').map(n => {
+      const ps = n.heads.map(h => parseInt(h.p)), mx = Math.max(...ps), mn = Math.min(...ps);
+      const dir = n.beam ? n.stemDir : (mx - 4) > (4 - mn) ? 'down' : (mx - 4) === (4 - mn) ? (mx >= 4 ? 'down' : 'up') : 'up';
+      const stem = n.hasStem !== false && n.dur !== 'w';
+      const tip = stem ? { x: n.x + (dir === 'up' ? 0.56 : -0.56), y: dir === 'up' ? (8 - mx) / 2 - 3.5 : (8 - mn) / 2 + 3.5 } : null;
+      return { ...n, stemDir: dir, tip, artic: n.artic || [], heads: n.heads.map(h => ({ x: n.x, y: (8 - parseInt(h.p)) / 2, p: parseInt(h.p) })) };
+    });
     const timesigs = syms.filter(x => x.type === 'timesig').map(x => ({ id: x.id, x: x.x, num: x.num, den: x.den, box: x.box }));
     const r = recognizeGroup(g.strokes, { notes, timesigs, symbols: [], pd, system: s.system || 'aeu', headerEnd: -10, zones: g.minX < 11 ? { keyStart: 3.4, keyEnd: 7.5, timeEnd: 11, musicStart: 11 } : undefined });
     for (const o of r.ops) {
