@@ -666,7 +666,11 @@ svg.addEventListener('pointerdown', e => {
     const hs = selected && hitTest(pt).hit;
     const ss = hs && hs.id === selected ? hs.g.sym : null;
     if (ss && (ss.type === 'text' || ss.type === 'hairpin')) {
-      current = { id: e.pointerId, drag: true, sym: ss, x0: pt.x, sx: ss.x, ex: ss.endX, moved: false, rect };
+      // çatalın ucundan tutulursa o uç uzar/kısalır, ortasından tutulursa çatal taşınır
+      const g = hs.g, lx = hs.lp.x;
+      const part = ss.type !== 'hairpin' ? 'move' : Math.abs(lx - g.x2) <= HAIR_GRAB && Math.abs(lx - g.x2) <= Math.abs(lx - g.x1) ? 'end'
+        : Math.abs(lx - g.x1) <= HAIR_GRAB ? 'start' : 'move';
+      current = { id: e.pointerId, drag: true, part, sym: ss, x0: pt.x, sx: ss.x, ex: ss.type === 'hairpin' ? hairEnd(ss) : ss.endX, moved: false, rect };
       return;
     }
     // dokunuş ya da kement: kalkışta karar verilir; kıpırdamadan uzun basış → yazı
@@ -714,8 +718,13 @@ svg.addEventListener('pointermove', e => {
     const c = current, dx = eventPoint(e, c.rect).x - c.x0;
     if (!c.moved && Math.abs(dx) < 0.3) return;
     if (!c.moved) { pushUndo(); c.moved = true; }
-    c.sym.x = Math.round((c.sx + dx) * 10) / 10;
-    if (c.ex != null) c.sym.endX = Math.round((c.ex + dx) * 10) / 10;
+    const r1 = v => Math.round(v * 10) / 10;
+    if (c.part === 'end') c.sym.endX = r1(Math.max(c.sx + HAIR_MIN, c.ex + dx));
+    else if (c.part === 'start') c.sym.x = r1(Math.min(c.ex - HAIR_MIN, c.sx + dx));
+    else {
+      c.sym.x = r1(c.sx + dx);
+      if (c.ex != null) c.sym.endX = r1(c.ex + dx);
+    }
     render();
     return;
   }
@@ -1088,6 +1097,10 @@ function commitErase() {
 }
 
 // ---------- seçim ve düzenleyici ----------
+// çatal: uçlarındaki tutamaçtan sürüklenerek uzatılır/kısaltılır
+const HAIR_GRAB = 0.9, HAIR_MIN = 1;
+const hairEnd = s => (s.endX != null ? s.endX : s.x + 6);
+
 function hitTest(pt) {
   const staff = staffOfY(pt.y);
   const lay = layouts[staff];
@@ -1327,7 +1340,7 @@ function openEditor() {
   else if (s.type === 'text') {
     const r = textRole(s.text);
     info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
-  } else if (s.type === 'hairpin') info = (s.kind === 'dim' ? 'Decrescendo çatalı (>)' : 'Crescendo çatalı (<)') + ' · kalemle sürükleyerek taşıyın';
+  } else if (s.type === 'hairpin') info = (s.kind === 'dim' ? 'Decrescendo çatalı (>)' : 'Crescendo çatalı (<)') + ' · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın';
   else if (s.type === 'volta') info = `${s.n}. son`;
   else if (s.type === 'nav') info = s.kind === 'segno' ? 'Senyö' : s.kind === 'coda' ? 'Coda' : s.kind === 'dc' ? 'D.C. (başa dön)' : `${s.text || 'Son'} (dönüşten sonra burada biter)`;
   else if (s.type === 'bar') {
@@ -1881,8 +1894,8 @@ $('edText').onclick = () => { const s = selSym(); if (s && s.type === 'text') op
 const nudge = dx => editSel(s => { s.x = Math.round((s.x + dx) * 10) / 10; if (s.type === 'hairpin' && s.endX != null) s.endX = Math.round((s.endX + dx) * 10) / 10; });
 $('edNudgeL').onclick = () => nudge(-0.5);
 $('edNudgeR').onclick = () => nudge(0.5);
-$('edHairLong').onclick = () => editSel(s => { s.endX = (s.endX != null ? s.endX : s.x + 6) + 1; });
-$('edHairShort').onclick = () => editSel(s => { s.endX = Math.max(s.x + 1, (s.endX != null ? s.endX : s.x + 6) - 1); });
+$('edHairLong').onclick = () => editSel(s => { s.endX = hairEnd(s) + 1; });
+$('edHairShort').onclick = () => editSel(s => { s.endX = Math.max(s.x + HAIR_MIN, hairEnd(s) - 1); });
 $('edHairFlip').onclick = () => editSel(s => { s.kind = s.kind === 'dim' ? 'cresc' : 'dim'; });
 
 $('edDelete').onclick = () => {

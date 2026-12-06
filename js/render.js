@@ -810,6 +810,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         body += s.kind === 'dim'
           ? `<path d="M${f(x1)} ${f(y - o)} L${f(x2)} ${f(y)} L${f(x1)} ${f(y + o)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`
           : `<path d="M${f(x2)} ${f(y - o)} L${f(x1)} ${f(y)} L${f(x2)} ${f(y + o)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`;
+        // seçiliyken iki uçta tutamaç (uçtan sürükleyince uzar/kısalır)
+        if (opts.selected === id && !(opts.multi && opts.multi.size) && !doc.print) body += [x1, x2].map(hx => `<circle class="hhandle" cx="${f(hx)}" cy="${f(y)}" r="0.32"/>`).join('');
       } else if (geo.type === 'volta') {
         const vy = geo.y;
         body += `<path d="M${f(s.x)} ${f(vy + 1.3)} L${f(s.x)} ${f(vy)} L${f(geo.end)} ${f(vy)} L${f(geo.end)} ${f(vy + 1.3)}" stroke="currentColor" stroke-width="0.11" fill="none"/>` +
