@@ -177,5 +177,21 @@ check('kirişli grupta ortak yön', ['a', 'b', 'c'].map(id => bl.geoms.get(id).d
   check('tupletN yok = üçleme', nlet(3, '8', 3), 'ok');
   check("4'leme sekizlik (3 sekizlik süresinde) ölçüyü doldurmaz", nlet(4, '8', 4), checkMeasures(doc('4/4 q q q 8 8 8 |'))[0].status);
 }
+// otomatik ölçü çizgisi sonraki notaları kaydırınca içinden geçilen çatal uzar, ucu yazıldığı notada kalır
+{
+  const nid = (() => { let k = 0; return () => 'h' + (k++); })();
+  const d = doc('4/4 q q q q q q');
+  const n5 = d.symbols.filter(s => s.type === 'note')[4];
+  const gap = 23.0 - n5.x;
+  d.symbols.push({ id: 'hp', type: 'hairpin', staff: 0, x: 15, endX: 23.0, kind: 'cresc', place: 'below' },
+    { id: 'hq', type: 'hairpin', staff: 0, x: 12, endX: 16, kind: 'dim', place: 'below' },
+    { id: 'hr', type: 'hairpin', staff: 0, x: 24.6, endX: 27, kind: 'dim', place: 'below' });
+  const r0 = d.symbols.find(s => s.id === 'hr').x;
+  autoBarlines(d, nid);
+  const hp = d.symbols.find(s => s.id === 'hp'), hq = d.symbols.find(s => s.id === 'hq'), hr = d.symbols.find(s => s.id === 'hr');
+  check('içinden geçilen çatal uzar (ucu notada kalır)', [hp.x, Math.round((hp.endX - n5.x) * 100) / 100], [15, Math.round(gap * 100) / 100]);
+  check('önceki çatal değişmez', [hq.x, hq.endX], [12, 16]);
+  check('sonraki çatal kayar, boyu korunur', [hr.x > r0, Math.round((hr.endX - hr.x) * 100) / 100], [true, 2.4]);
+}
 console.log(`\nÖlçü denetimi: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

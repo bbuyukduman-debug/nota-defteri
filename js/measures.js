@@ -209,6 +209,8 @@ export function autoBarlines(doc, newId) {
     if (next && leftOf(next) < want + 0.9) {
       const d = want + 0.9 - leftOf(next);
       for (const s of doc.symbols) {
+        // içinden geçilen çatal uzar (ucu yazıldığı notada kalır)
+        if (s.type === 'hairpin' && s.staff === a.staff && s.x < next.x - 0.01 && (s.endX != null ? s.endX : s.x + 6) >= next.x - 0.01) { s.endX = (s.endX != null ? s.endX : s.x + 6) + d; continue; }
         if (s.staff !== a.staff || isHeaderKeysig(s) || s.type === 'slur' || s.x < next.x - 0.01 || s === bar) continue;
         s.x += d;
         if (s.endX != null) s.endX += d;

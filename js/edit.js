@@ -264,6 +264,8 @@ const NO_TIME = new Set(['slur', 'volta', 'nav']);
 function shiftRow(doc, staff, x, d) {
   if (Math.abs(d) < 1e-9) return;
   for (const s of doc.symbols) {
+    // içinden geçilen çatal uzar/kısalır (ucu yazıldığı notada kalır)
+    if (s.type === 'hairpin' && s.staff === staff && s.x < x - 0.01 && (s.endX != null ? s.endX : s.x + 6) >= x - 0.01) { s.endX = Math.max(s.x + 1, (s.endX != null ? s.endX : s.x + 6) + d); continue; }
     if (s.staff !== staff || isHeaderKeysig(s) || s.type === 'slur' || s.x < x - 0.01) continue;
     s.x += d;
     if (s.endX != null) s.endX += d;
