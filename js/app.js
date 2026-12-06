@@ -366,6 +366,12 @@ function sheetWidthPx() {
 }
 function widthSpaces() { return sheetWidthPx() / S(); }
 
+/** İlk portenin üst çizgisinin üstündeki çizimin satır payını (STAFF_TOP) aşan kısmı (aralık) */
+function topOverflow(lay) {
+  let minY = 0;
+  if (lay) for (const g of lay.geoms.values()) if (g.box && g.box.minY < minY) minY = g.box.minY;
+  return Math.max(0, -minY - STAFF_TOP + 0.5);
+}
 function render() {
   const s = S();
   const w = sheetWidthPx();
@@ -383,6 +389,9 @@ function render() {
   $('addStaff').parentElement.hidden = scroll;
   $('toScroll').hidden = isScroll(doc);
   layouts = res.layouts;
+  // ilk portenin üstüne taşan işaretler (senyö, coda, 1./2. son, yay, yazı) künyenin ya da araç çubuğunun altında
+  // kalmasın: gerektiği kadar üst boşluk (dokunma koordinatları porte resminin ekrandaki yerinden hesaplanır)
+  svg.style.marginTop = (p => (p > 0 ? Math.round(p * s) + 'px' : ''))(topOverflow(layouts[0]));
   let extra = '';
   for (const pa of pendingAcc) {
     extra += `<g style="color:var(--pending)" transform="translate(0 ${pa.staff * SYS_H + STAFF_TOP})">${accidentalSvg(pa.acc, pa.x - 0.5, pa.y)}</g>`;
