@@ -1,6 +1,9 @@
 // Artikülasyon (staccato, tenuto, aksan, fermata) testleri.
 import { newDoc, migrate, toggleArtic, ARTICS, buildEvents } from '../js/model.js';
 import { timeMap } from '../js/audio.js';
+import { toMusicXML } from '../js/musicxml.js';
+import { importMusicXML } from '../js/importxml.js';
+import { importMuseScore } from '../js/importmscx.js';
 import { layoutStaff, articMarks, renderSheet } from '../js/render.js';
 import { recognizeGroup, createPDollar, yFromPos } from '../js/recognizer.js';
 
@@ -77,6 +80,31 @@ function doc(notes) {
   const tm = timeMap(ev, 60);
   check('fermatadan sonraki nota gecikir', tm.sec.map(v => Math.round(v * 100) / 100), [0, 1, 2, 4]);
   check('bitiş', tm.end, 5);
+}
+
+// --- MusicXML ve MuseScore ---
+{
+  const d = doc([{ ps: [4], artic: ['staccato', 'accent'] }, { ps: [4], artic: ['tenuto'] }, { ps: [4], artic: ['fermata'] }, { ps: [4] }]);
+  d.symbols.unshift({ id: 't', type: 'timesig', staff: 0, x: 9, num: 4, den: 4 });
+  const xml = toMusicXML(d);
+  check('MusicXML: staccato + aksan', xml.includes('<articulations><staccato/><accent/></articulations>'), true);
+  check('MusicXML: tenuto', xml.includes('<articulations><tenuto/></articulations>'), true);
+  check('MusicXML: fermata', xml.includes('<fermata type="upright"/>'), true);
+  const back = importMusicXML(xml, 60).doc.symbols.filter(s => s.type === 'note').map(s => s.artic || []);
+  check('MusicXML gidiş-dönüş', back, [['staccato', 'accent'], ['tenuto'], ['fermata'], []]);
+  const ext = xml.replace('<articulations><tenuto/></articulations>', '<articulations><detached-legato/><strong-accent/></articulations>');
+  check('portato ve marcato', importMusicXML(ext, 60).doc.symbols.filter(s => s.type === 'note')[1].artic, ['staccato', 'tenuto', 'accent']);
+}
+{
+  const note = (pitch, tpc) => `<Note><pitch>${pitch}</pitch><tpc>${tpc}</tpc></Note>`;
+  const chord = (extra) => `<Chord>${extra}<durationType>quarter</durationType>${note(71, 19)}</Chord>`;
+  const art = st => `<Articulation><subtype>${st}</subtype></Articulation>`;
+  const m = `<?xml version="1.0" encoding="UTF-8"?><museScore version="4.60"><Score><Division>480</Division><Part id="1"><trackName>P</trackName></Part>
+<Staff id="1"><Measure><voice><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig>
+${chord(art('articStaccatoBelow'))}${chord(art('articTenutoAbove') + art('articAccentAbove'))}<Fermata><subtype>fermataAbove</subtype></Fermata>${chord('')}${chord(art('articMarcatoAbove'))}
+</voice></Measure></Staff></Score></museScore>`;
+  const r = await importMuseScore('a.mscx', m, 60);
+  check('MuseScore artikülasyon ve fermata', r.doc.symbols.filter(s => s.type === 'note').map(s => s.artic || []), [['staccato'], ['tenuto', 'accent'], ['fermata'], ['accent']]);
 }
 
 // --- kalemle tanıma (sentetik şekiller) ---

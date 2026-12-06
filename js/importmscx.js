@@ -245,8 +245,9 @@ export function mscxToMusicXML(mscxText) {
     const noteRecs = [];
     const grid = beamGrid(time); // kiriş grupları (dörtlük cinsinden sınırlar)
     const groupOf = p => { let i = 0; while (i < grid.length - 1 && p >= grid[i] - 1e-6) i++; return i; };
-    let pendDirs = [];
+    let pendDirs = [], pendFerm = false;
     for (const el of voice.children) {
+      if (el.name === 'Fermata') { pendFerm = true; continue; } // MuseScore 3.1+: fermata akordan önce, ayrı öğe
       if (['Dynamic', 'StaffText', 'Expression', 'SystemText', 'Tempo', 'Spanner'].includes(el.name)) {
         const isFirstTempo = el.name === 'Tempo' && mi === 0 && pos === 0 && !noteRecs.length;
         const d = msDirection(el, isFirstTempo);
@@ -273,6 +274,7 @@ export function mscxToMusicXML(mscxText) {
       else if (!grace) beamGroup = null;
       rec.beamGroup = beamable && beamMode !== 'no' ? beamGroup : null;
       if (pendDirs.length && !grace) { rec.pre = pendDirs; pendDirs = []; }
+      if (pendFerm && !grace) { rec.fermata = true; pendFerm = false; }
       noteRecs.push(rec);
       if (!grace) pos += beats;
     }
@@ -304,6 +306,17 @@ export function mscxToMusicXML(mscxText) {
           st === 'ornamentMordent' ? '<mordent/>' : st === 'ornamentTurn' ? '<turn/>' : '';
         if (ox) chordNota += `<ornaments>${ox}</ornaments>`;
       }
+      // artikülasyon: articStaccatoAbove, articTenutoBelow, articAccentAbove, articMarcato…, eski sürümlerde fermata da
+      const arts = new Set();
+      for (const o of kids(el, 'Articulation')) {
+        const st = txt(o, 'subtype') || '';
+        if (/fermata/i.test(st)) { rec.fermata = true; continue; }
+        if (/Staccat|Spiccato/.test(st) || /^staccato/i.test(st)) arts.add('staccato');
+        if (/Tenuto/.test(st) || /^tenuto/i.test(st)) arts.add('tenuto');
+        if (/Accent|Marcato/.test(st) || /^(sforzato|marcato)/i.test(st)) arts.add('accent');
+      }
+      if (arts.size) chordNota += `<articulations>${[...arts].map(a => `<${a}/>`).join('')}</articulations>`;
+      if (rec.fermata) chordNota += '<fermata type="upright"/>';
       if (rec.tupletStart) chordNota += '<tuplet type="start"/>';
       if (rec.tupletStop) chordNota += '<tuplet type="stop"/>';
       let lyric = '';

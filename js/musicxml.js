@@ -281,6 +281,9 @@ export function toMusicXML(doc) {
           for (const n of slurStart.get(first.id) || []) nota += `<slur type="start" number="${n}" placement="above"/>`;
           if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
           if (first.orn && ORN_XML[first.orn]) nota += `<ornaments>${ORN_XML[first.orn]}</ornaments>`;
+          const art = (first.artic || []).filter(a => a !== 'fermata');
+          if (art.length) nota += `<articulations>${art.map(a => `<${a}/>`).join('')}</articulations>`;
+          if ((first.artic || []).includes('fermata')) nota += '<fermata type="upright"/>';
         }
         const notations = nota ? `<notations>${nota}</notations>` : '';
         const lyric = k === 0 ? lyricXml(first) : '';

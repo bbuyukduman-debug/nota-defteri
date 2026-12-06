@@ -3,7 +3,7 @@
 // süre/nokta/akor, bağ, legato, üçleme, kiriş, çarpma, süsleme, tekrar, 1./2. son, güfte, tempo.
 
 import { parseCredits } from './kunye.js';
-import { newDoc, CLEFS } from './model.js';
+import { newDoc, CLEFS, ARTICS } from './model.js';
 import { ACCS } from './accidentals.js';
 import { zonesFor, CLEF_END } from './render.js';
 
@@ -138,6 +138,7 @@ export async function unzipMxl(buf) {
 const STEPS = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
 const TYPES = { whole: 'w', half: 'h', quarter: 'q', eighth: '8', '16th': '16', '32nd': '32', breve: 'w', '64th': '32' };
 const SMUFL = Object.fromEntries(Object.entries(ACCS).map(([k, v]) => [v.smufl, k]));
+const ARTIC_XML = { staccato: ['staccato'], staccatissimo: ['staccato'], spiccato: ['staccato'], tenuto: ['tenuto'], accent: ['accent'], 'strong-accent': ['accent'], 'detached-legato': ['staccato', 'tenuto'] };
 const ORN = { 'trill-mark': 'trill', 'inverted-mordent': 'mordent', mordent: 'mordentLower', turn: 'turn' };
 const SHARP_P = { 3: 8, 0: 5, 4: 9, 1: 6, 5: 3, 2: 7, 6: 4 }; // harf → sol anahtarında diyez konumu
 const FLAT_P = { 6: 4, 2: 7, 5: 3, 1: 6, 4: 2, 0: 5, 3: 1 };
@@ -442,6 +443,11 @@ export function importMusicXML(xmlText, lineWidth = 60) {
           }
           const orn = kid(nota, 'ornaments');
           if (orn) for (const o of orn.children) if (ORN[o.name]) sym.orn = ORN[o.name];
+          // artikülasyon: staccatissimo staccato, strong-accent aksan, detached-legato (portato) staccato + tenuto sayılır
+          const art = kid(nota, 'articulations'), got = new Set(sym.artic || []);
+          if (art) for (const a of art.children) for (const k of ARTIC_XML[a.name] || []) got.add(k);
+          if (kid(nota, 'fermata')) got.add('fermata');
+          if (got.size) sym.artic = ARTICS.filter(k => got.has(k));
           for (const t of kids(nota, 'tuplet')) if (t.attrs.type === 'start') { tupletId = 't' + id++; tupletCount = 0; }
         }
         // kiriş
