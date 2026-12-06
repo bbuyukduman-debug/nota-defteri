@@ -4,6 +4,8 @@ import { timeMap } from '../js/audio.js';
 import { toMusicXML } from '../js/musicxml.js';
 import { importMusicXML } from '../js/importxml.js';
 import { importMuseScore } from '../js/importmscx.js';
+import { LIB_ITEMS, libMatches, libTemplates, libRef } from '../js/writelib.js';
+import { SYMBOL_LABELS } from '../js/templates.js';
 import { layoutStaff, articMarks, renderSheet } from '../js/render.js';
 import { recognizeGroup, createPDollar, yFromPos } from '../js/recognizer.js';
 
@@ -107,6 +109,21 @@ ${chord(art('articStaccatoBelow'))}${chord(art('articTenutoAbove') + art('articA
   check('MuseScore artikülasyon ve fermata', r.doc.symbols.filter(s => s.type === 'note').map(s => s.artic || []), [['staccato'], ['tenuto', 'accent'], ['fermata'], ['accent']]);
 }
 
+// --- Öğret listesi ve yazım kütüphanesi ---
+{
+  check('Öğret listesinde dört artikülasyon', ['art_staccato', 'art_tenuto', 'art_accent', 'art_fermata'].every(k => SYMBOL_LABELS[k]), true);
+  const items = LIB_ITEMS.filter(i => i.cat === 'artik');
+  check('kütüphanede dört öğe', items.map(i => i.art), ['staccato', 'tenuto', 'accent', 'fermata']);
+  check('kütüphane resmi', items.every(i => libRef(i).includes('<svg')), true);
+  const n = { id: 'n', type: 'note', x: 12, dur: 'q', heads: [{ p: 7, acc: null }], artic: ['staccato'] };
+  check('hedef: staccatolu nota', libMatches(items[0], [n]), true);
+  check('hedef: aksan yok', libMatches(items[2], [n]), false);
+  // çizgiler: baş (y=0.5), sap (aşağı), üstte nokta
+  const st = [{ pts: [[11.5, 0.4], [12.5, 0.6], [11.6, 0.7]] }, { pts: [[11.45, 0.5], [11.45, 3.9]] }, { pts: [[12, -0.6], [12.05, -0.55]] }];
+  const tp = libTemplates(items[0], st, [n]);
+  check('kişisel şablon: yalnız işaretin çizgisi', tp.map(t => [t.name, t.strokes.length]), [['art_staccato', 1]]);
+}
+
 // --- kalemle tanıma (sentetik şekiller) ---
 {
   let seed = 11;
@@ -160,6 +177,18 @@ ${chord(art('articStaccatoBelow'))}${chord(art('articTenutoAbove') + art('articA
     const dn2 = note('d', 18, 7, 'down', { artic: ['staccato'] });
     check('fermata var olan staccatoya eklenir', res(ferm(18, yd - 1.8), [up, dn2, w]), 'artic:staccato+fermata');
     check('aynı işaret ikinci kez', res([dot(18, yd - 1.0)], [up, dn2, w]), '(Staccato zaten var)');
+  }
+
+  // Öğret: kişisel biçim (ör. aksanı "^" yazan kişi)
+  {
+    const yd = yFromPos(7);
+    const hat = (cx, by) => [poly([[cx - 0.45, by], [cx, by - 0.75], [cx + 0.45, by]])];
+    const ns = [note('d', 18, 7, 'down')];
+    check('öğretilmemiş "^" artikülasyon değil', res(hat(18, yd - 1.0), ns).startsWith('artic'), false);
+    const taught = createPDollar([{ name: 'art_accent', strokes: hat(0, 0) }, { name: 'art_accent', strokes: hat(0.1, 0.05) }]);
+    const r = recognizeGroup(hat(18.05, yd - 1.0), { ...base, pd: taught, notes: ns });
+    check('öğretilmiş "^" aksan', r.ops.map(o => o.changes && o.changes.artic), [['accent']]);
+    check('öğretilmiş biçim notadan uzakta tanınmaz', recognizeGroup(hat(25, yd - 1.0), { ...base, pd: taught, notes: ns }).ops.some(o => o.changes && o.changes.artic), false);
   }
   // karışmaması gerekenler
   {

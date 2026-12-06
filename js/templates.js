@@ -26,6 +26,9 @@ export const DYN_CLASSES = ['dyn_pp', 'dyn_p', 'dyn_mp', 'dyn_mf', 'dyn_f', 'dyn
 export const WORD_CLASSES = ['w_cresc', 'w_dim', 'w_rit', 'w_atempo'];
 export const DYN_TEXT = { dyn_pp: 'pp', dyn_p: 'p', dyn_mp: 'mp', dyn_mf: 'mf', dyn_f: 'f', dyn_ff: 'ff', w_cresc: 'cresc.', w_dim: 'dim.', w_rit: 'rit.', w_atempo: 'a tempo' };
 
+// artikülasyon: yapısal tanınır; Öğret ile kişisel biçim (ör. staccato yerine kısa çentik) eklenebilir
+export const ARTIC_CLASSES = ['art_staccato', 'art_tenuto', 'art_accent', 'art_fermata'];
+
 // Öğret listesindeki adlar (AEU'da düz ♭ = küçük mücenneb, düz ♯ = bakiye)
 export const SYMBOL_LABELS = {
   b1: 'Koma bemolü',
@@ -45,6 +48,7 @@ export const SYMBOL_LABELS = {
   segno: 'Senyö (𝄋)', coda: 'Coda (𝄌)', navDC: 'D.C.', navFin: 'Fin', navSon: 'Son',
   dyn_pp: 'Nüans pp', dyn_p: 'Nüans p', dyn_mp: 'Nüans mp', dyn_mf: 'Nüans mf', dyn_f: 'Nüans f', dyn_ff: 'Nüans ff',
   w_cresc: 'cresc.', w_dim: 'dim.', w_rit: 'rit.', w_atempo: 'a tempo',
+  art_staccato: 'Staccato (nokta)', art_tenuto: 'Tenuto (çizgi)', art_accent: 'Aksan (>)', art_fermata: 'Fermata',
   n1: 'Rakam 1', n2: 'Rakam 2', n3: 'Rakam 3', n4: 'Rakam 4', n5: 'Rakam 5',
   n6: 'Rakam 6', n7: 'Rakam 7', n8: 'Rakam 8', n9: 'Rakam 9', n0: 'Rakam 0',
 };

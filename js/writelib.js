@@ -2,7 +2,7 @@
 // her biri gerçek portede, birçok kez yazdırılır. Örnekler cihazda (IndexedDB) saklanır, dışa aktarılır;
 // şablonla tanınan sınıflarda (arıza, sus, rakam, donanım işaretleri) kişisel şablon olarak da kullanılır.
 import { glyphSvg, ACCS } from './accidentals.js';
-import { restSvg, navSvg } from './render.js';
+import { restSvg, navSvg, articSvg } from './render.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { refSvg } from './collect.js';
 import { templatesFromAttempt } from './calibrate.js';
@@ -11,6 +11,7 @@ export const CATEGORIES = [
   ['grup', 'Kirişli gruplar'], ['nota', 'Tek notalar'], ['sus', 'Suslar'], ['ariza', 'Arızalar'],
   ['donanim', 'Donanımlar'], ['olcu', 'Ölçüler'], ['cizgi', 'Ölçü çizgileri'], ['susleme', 'Süslemeler'],
   ['diger', 'Legato, bağ, üçleme, 1./2. son'], ['donus', 'Senyö, Coda, D.C., Fin, Son'], ['nuans', 'Nüanslar, çatallar, cresc., rit.'],
+  ['artik', 'Artikülasyonlar'],
 ];
 // nüans/yazı sınıfı → yazı (Öğret şablonu adı)
 const DYN_CLASS = { pp: 'dyn_pp', p: 'dyn_p', mp: 'dyn_mp', mf: 'dyn_mf', f: 'dyn_f', ff: 'dyn_ff', 'cresc.': 'w_cresc', 'dim.': 'w_dim', 'rit.': 'w_rit', 'a tempo': 'w_atempo' };
@@ -94,6 +95,11 @@ export const LIB_ITEMS = [
   { id: 'y_hdim', cat: 'nuans', name: 'Decrescendo çatalı (>)', hair: 'dim', hint: 'Portenin altına, sağa doğru kapanan > çatalı' },
   ...['cresc.', 'dim.'].map(w => ({ id: 'y_' + DYN_CLASS[w], cat: 'nuans', name: w, dyn: w, hint: `Bir nota yazın, sonra portenin altına ${w}` })),
   ...['rit.', 'a tempo'].map(w => ({ id: 'y_' + DYN_CLASS[w], cat: 'nuans', name: w, dyn: w, above: true, hint: `Bir nota yazın, sonra portenin üstüne ${w}` })),
+  // --- artikülasyonlar (sapın karşı yanına; fermata üste) ---
+  { id: 'a_staccato', cat: 'artik', name: 'Staccato (nokta)', art: 'staccato', hint: 'Bir dörtlük nota yazın, sonra başın sapsız yanına (sap yukarıysa altına) küçük nokta' },
+  { id: 'a_tenuto', cat: 'artik', name: 'Tenuto (çizgi)', art: 'tenuto', hint: 'Bir dörtlük nota yazın, sonra başın sapsız yanına kısa yatay çizgi' },
+  { id: 'a_accent', cat: 'artik', name: 'Aksan (>)', art: 'accent', hint: 'Bir dörtlük nota yazın, sonra başın sapsız yanına küçük >' },
+  { id: 'a_fermata', cat: 'artik', name: 'Fermata', art: 'fermata', hint: 'Bir dörtlük nota yazın, sonra notanın üstüne yay ve altına nokta' },
 ];
 
 // ---------- örnek resimler ----------
@@ -167,6 +173,7 @@ export function libRef(item) {
   if (item.orn) { const w = ORN_W[item.orn]; return simpleRef(HEAD(3, 1) + STEM_DOWN(3, 1) + `<path transform="translate(${3 - w / 2} -0.9) scale(0.004 -0.004)" d="${ORN_GLYPHS[item.orn]}" fill="currentColor"/>`); }
   if (item.nav === 'segno' || item.nav === 'coda') return simpleRef(HEAD(3, 1) + STEM_DOWN(3, 1) + navSvg(item.nav, 3, -1.4));
   if (item.hair) return simpleRef(HEAD(1.5, 2) + STEM_DOWN(1.5, 2) + `<path d="${item.hair === 'cresc' ? 'M5.5 5.2 L1.2 5.8 L5.5 6.4' : 'M1.2 5.2 L5.5 5.8 L1.2 6.4'}" fill="none" stroke="currentColor" stroke-width="0.12"/>`);
+  if (item.art) return simpleRef(HEAD(3, 2) + STEM_DOWN(3, 2) + articSvg({ kind: item.art, x: 3, y: item.art === 'fermata' ? -0.8 : item.art === 'accent' ? -0.9 : 0.5 }));
   if (item.dyn) return simpleRef(HEAD(3, 2) + STEM_DOWN(3, 2) + `<text x="${item.above ? 2.4 : 3}" y="${item.above ? -1.6 : 6.6}" font-size="${item.dyn.length > 2 ? 1.3 : 1.8}" font-style="italic" font-weight="700" text-anchor="${item.above ? 'start' : 'middle'}" font-family="Georgia, serif" fill="currentColor">${item.dyn}</text>`);
   if (item.nav) return simpleRef(HEAD(2, 3) + `<line x1="2.56" x2="2.56" y1="3" y2="-0.3" stroke="currentColor" stroke-width="0.12"/>` + BL(4.8) + `<text x="4.6" y="5.9" font-size="1.3" font-style="italic" font-weight="700" text-anchor="end" fill="currentColor">${item.nav === 'dc' ? 'D.C.' : item.text}</text>`);
   return '';
@@ -200,6 +207,7 @@ export function libMatches(item, syms) {
   if (item.nav) return other.some(s => s.type === 'nav' && s.kind === item.nav && (!item.text || (s.text || 'Son') === item.text));
   if (item.dyn) return other.some(s => s.type === 'text' && s.text === item.dyn);
   if (item.hair) return other.some(s => s.type === 'hairpin' && s.kind === item.hair);
+  if (item.art) return notes.length === 1 && (notes[0].artic || []).includes(item.art);
   return false;
 }
 
@@ -215,6 +223,15 @@ export function libTemplates(item, strokes, syms, zones) {
     const bx = st => { const ys = st.map(p => p.y); return { minY: Math.min(...ys), maxY: Math.max(...ys) }; };
     const pick = item.above ? S.filter(st => bx(st).maxY < -0.3) : S.filter(st => bx(st).minY > 4.5);
     return pick.length && pick.length <= 10 ? [{ name: DYN_CLASS[item.dyn], strokes: pick }] : [];
+  }
+  if (item.art) {
+    // işaretin çizgileri: nota başının yüksekliğinden belirgin uzakta, sap boyunda olmayan kısa çizgiler
+    const n = syms.find(x => x.type === 'note');
+    if (!n) return [];
+    const S = strokes.map(st => st.pts.map(([x, y]) => ({ x, y }))).filter(st => st.length);
+    const ys = n.heads.map(h => (8 - h.p) / 2), top = Math.min(...ys) - 0.55, bot = Math.max(...ys) + 0.55;
+    const pick = S.filter(st => { const yy = st.map(p => p.y), lo = Math.min(...yy), hi = Math.max(...yy); return hi - lo < 1.9 && (hi < top || lo > bot); });
+    return pick.length && pick.length <= 3 ? [{ name: 'art_' + item.art, strokes: pick }] : [];
   }
   if (item.orn || item.nav) {
     // işaretin çizgileri: süsleme notanın üstünde, senyö/coda portenin üstünde, D.C./Fin/Son portenin altında

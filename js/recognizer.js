@@ -3,7 +3,7 @@
 // y = 0 üst çizgi, y = 4 alt çizgi. Porte konumu p = 8 - 2y (0 = alt çizgi, 8 = üst çizgi).
 
 import { PDollar } from './pdollar.js';
-import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW, DYN_CLASSES, WORD_CLASSES, DYN_TEXT } from './templates.js';
+import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW, DYN_CLASSES, WORD_CLASSES, DYN_TEXT, ARTIC_CLASSES } from './templates.js';
 import { accsFor, accLabel } from './accidentals.js';
 
 export const HEAD_RX = 0.62;
@@ -974,6 +974,14 @@ function recognizeArticulation(strokes, gbox, ctx) {
     len(strokes[0]) <= 1.4 * gbox.w + 0.15 && reversals(resample(strokes[0], 0.05), 'y', 0.1) <= 1) kind = 'tenuto';
   else if (accentShape(strokes, gbox)) kind = 'accent';
   else if (fermataShape(strokes, gbox)) kind = 'fermata';
+  // Öğret ile eklenmiş kişisel biçim (yalnız öğretilmiş sınıflar; süsleme, rakam, sus ve arızayla yarışır)
+  if (!kind && gbox.w <= 2.8 && gbox.h <= 1.8) {
+    const taught = ARTIC_CLASSES.filter(c => (ctx.pd.templates || []).some(t => t.name === c));
+    if (taught.length) {
+      const res = ctx.pd.recognize(strokes, [...taught, ...ORN_CLASSES, ...DIGIT_CLASSES, 'qrest', 'erest', ...accClasses(ctx)]);
+      if (res && taught.includes(res.name) && res.score < PD_THRESHOLD * 0.9) kind = res.name.slice(4);
+    }
+  }
   if (!kind) return null;
   let best = null, bd = Infinity;
   for (const n of notes) {
