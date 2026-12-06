@@ -3,7 +3,7 @@
 // y = 0 üst çizgi, y = 4 alt çizgi. Porte konumu p = 8 - 2y (0 = alt çizgi, 8 = üst çizgi).
 
 import { PDollar } from './pdollar.js';
-import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW, DYN_CLASSES, WORD_CLASSES, DYN_TEXT, ARTIC_CLASSES } from './templates.js';
+import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW, DYN_CLASSES, DYN_TEXT, ARTIC_CLASSES } from './templates.js';
 import { accsFor, accLabel } from './accidentals.js';
 
 export const HEAD_RX = 0.62;
@@ -1014,7 +1014,7 @@ function recognizeArticulation(strokes, gbox, ctx) {
 
 // ---------- nüans ve yazı (pp, p, mp, mf, f, ff; öğretilmişse cresc., dim., rit., a tempo) ----------
 // Nüans harfleri portenin altına yazılır. D.C./Fin/Son ile yarışır (onlar kazanırsa dönüş işareti tanınır).
-// Sözcükler hazır şablonla değil, Öğret ile kullanıcının el yazısından tanınır; rit. ve a tempo üste de yazılabilir.
+// Sözcükler hazır şablonla değil, Öğret ile kullanıcının el yazısından tanınır; rit. ve a tempo üste, cresc. ve dim. alta.
 /** Portenin üstüne yazılmış, alt ucu üst çizgiye değen sözcük: çok hamleli, geniş, gövdesi çizginin belirgin üstünde
  *  (tek bir yüksek nota başı değil) */
 function wordJustAbove(strokes, gbox) {
@@ -1031,7 +1031,8 @@ function recognizeDynamic(strokes, gbox, ctx) {
     const heads = prims.filter(p => p.kind === 'head'), lines = prims.filter(p => p.kind === 'hline' && p.box.w >= 0.9);
     if (heads.some(h => lines.some(l => l.box.minX < h.box.cx && l.box.maxX > h.box.cx && Math.abs(l.box.cy - h.box.cy) < 1.3 && l.strokeIndex !== h.strokeIndex))) return null;
   }
-  const words = above ? ['w_rit', 'w_atempo'] : WORD_CLASSES;
+  // rit. ve a tempo üste, cresc. ve dim. alta yazılır (alttaki sözcük üsttekilerle karışmasın)
+  const words = above ? ['w_rit', 'w_atempo'] : ['w_cresc', 'w_dim'];
   const rivals = above ? [...NAV_ABOVE, ...ORN_CLASSES, ...DIGIT_CLASSES] : NAV_BELOW;
   const res = ctx.pd.recognize(strokes, [...(above ? [] : DYN_CLASSES), ...words, ...rivals]);
   if (!res || !DYN_TEXT[res.name] || res.score > PD_THRESHOLD * 0.95) return null;

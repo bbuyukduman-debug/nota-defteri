@@ -179,6 +179,10 @@ check('xml: süreler tam sayı', [...tx.matchAll(/<duration>([^<]+)<\/duration>/
   const rctx = { ...dctx, pd: createPDollar([{ name: 'w_rit', strokes: rit }]) };
   check('öğretilmiş rit. (üstte)', txt(recognizeGroup(sc(rit, 1, 12, -2.6), rctx)), 'above:rit.@12');
   check('üst çizgiye değen rit.', txt(recognizeGroup(sc(rit, 1, 12, -1.15), rctx)), 'above:rit.@12');
+  // a tempo ve rit. üste yazılır: alttaki sözcük (aynı biçimde olsa da) onlar sayılmaz
+  const actx = { ...dctx, pd: createPDollar([{ name: 'w_atempo', strokes: rit }, { name: 'w_cresc', strokes: word }]) };
+  check('üstte öğretilmiş a tempo', txt(recognizeGroup(sc(rit, 1, 12, -2.6), actx)), 'above:a tempo@12');
+  check('altta a tempo aranmaz', /a tempo/.test(txt(recognizeGroup(sc(rit, 1, 12, 5.5), actx)) || ''), false);
   // üst çizginin hemen üstündeki tek nota başı sözcük değil
   const hi = recognizeGroup([ell(14, -0.5, 0.6, 0.42)], rctx);
   check('üst çizgi üstündeki nota başı rit. değil', /rit/.test(txt(hi) || ''), false);
