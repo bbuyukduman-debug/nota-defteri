@@ -33,6 +33,7 @@ export function migrate(d) {
   // n'leme: notada tupletN yoksa üçlemedir (eski eserler değişmeden okunur)
   // yazı ({type:'text', place:'above'|'below', text, bold, italic, box}) ve çatal ({type:'hairpin', kind:'cresc'|'dim',
   // endX}) yeni sembol türleridir; eski eserlerde yoktur, dönüştürme gerekmez
+  // artikülasyon: notada isteğe bağlı artic dizisi (ARTICS); yoksa artikülasyonsuzdur, dönüştürme gerekmez
   if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
   if (!d || d.version >= 2) return d;
   d.version = 2;
@@ -51,6 +52,19 @@ export function migrate(d) {
   }
   delete d.keySig; delete d.time;
   return d;
+}
+
+/** Nota artikülasyonları (note.artic dizisinde, bu sırayla tutulur) */
+export const ARTICS = ['staccato', 'tenuto', 'accent', 'fermata'];
+export const ARTIC_LABELS = { staccato: 'Staccato', tenuto: 'Tenuto', accent: 'Aksan', fermata: 'Fermata' };
+/** Notaya artikülasyon ekler/çıkarır (açıp kapatır); dizi boşalırsa alan silinir */
+export function toggleArtic(n, kind, on) {
+  const cur = new Set(n.artic || []);
+  if (on === undefined) on = !cur.has(kind);
+  if (on) cur.add(kind); else cur.delete(kind);
+  const arr = ARTICS.filter(k => cur.has(k));
+  if (arr.length) n.artic = arr; else delete n.artic;
+  return n;
 }
 
 export function diatonic(clef, p) { return CLEFS[clef].base + p; }

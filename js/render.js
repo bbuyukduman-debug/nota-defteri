@@ -219,6 +219,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       let minX = Math.min(...xs) - HEAD_RX - (g.heads.some(h => h.acc) ? 1.6 : 0) - (s.graces ? s.graces.length * GRACE_STEP + 0.4 : 0), maxX = Math.max(...xs) + HEAD_RX + (s.dots ? 1 : 0);
       let minY = g.top - 0.5, maxY = g.bot + 0.5;
       if (s.orn) minY = Math.min(minY, ornY(g) - 1.6);
+      for (const m of articMarks(g)) { minY = Math.min(minY, m.y1); maxY = Math.max(maxY, m.y2); if (m.kind === 'fermata') { minX = Math.min(minX, s.x - 1.1); maxX = Math.max(maxX, s.x + 1.1); } }
       // arıza glifleri baştan yukarı taşar (bemol ailesi ~1,9 aralık, diğerleri ~1,4)
       for (const a of g.accPos || []) {
         const flatFam = ['flat', 'b1', 'b4', 'b8'].includes(a.acc);
@@ -388,8 +389,63 @@ function placeTexts(syms, geoms, tuplets) {
 
 /** Süsleme işaretinin taban çizgisi (portenin ve notanın üstünde) */
 function ornY(g) {
-  const top = g.hasStem && g.dir === 'up' ? g.tip : g.top;
+  let top = g.hasStem && g.dir === 'up' ? g.tip : g.top;
+  for (const m of articNear(g)) if (m.above) top = Math.min(top, m.y1 - 0.2);
   return Math.min(-0.8, top - 0.9);
+}
+
+/**
+ * Artikülasyon yerleri. Staccato, tenuto ve aksan sapın karşı yanında (sap yukarıysa başın altında),
+ * fermata her zaman üstte. Baştan dışa sıra: tenuto, staccato, aksan, fermata. Porte içine düşen nokta ve
+ * çizgi aralığa oturur; aksan portenin dışına çıkar. Döner: [{ kind, x, y, above, y1, y2 }] (y1..y2 dikey kapsam)
+ */
+export function articMarks(g) {
+  const s = g.sym, list = s.artic || [];
+  if (!list.length) return [];
+  const out = articNear(g);
+  if (list.includes('fermata')) {
+    let top = g.hasStem && g.dir === 'up' ? g.tip - 0.2 : g.top - 0.6;
+    if (s.orn) top = Math.min(top, ornY(g) - 1.5);
+    for (const m of out) if (m.above) top = Math.min(top, m.y1 - 0.35);
+    const y = Math.min(-0.9, top - 0.2); // fermatanın tabanı
+    out.push({ kind: 'fermata', x: s.x, y, above: true, y1: y - 1.3, y2: y });
+  }
+  return out;
+}
+
+/** Fermata dışındaki artikülasyonlar (süsleme işareti bunların da üstüne çıkar) */
+function articNear(g) {
+  const s = g.sym, list = s.artic || [];
+  const out = [], x = s.x;
+  const above = g.dir !== 'up';
+  const sg = above ? -1 : 1;
+  let cur = above ? g.top - 0.5 : g.bot + 0.5; // başın kenarı
+  const inStaff = y => y > -0.4 && y < 4.4;
+  const snap = y => (inStaff(y) ? (above ? Math.floor(y + 0.5) - 0.5 : Math.ceil(y - 0.5) + 0.5) : y);
+  for (const k of ['tenuto', 'staccato']) if (list.includes(k)) {
+    const y = snap(cur + sg * 0.45);
+    out.push({ kind: k, x, y, above, y1: y - 0.2, y2: y + 0.2 });
+    cur = y + sg * 0.25;
+  }
+  if (list.includes('accent')) {
+    let y = cur + sg * 0.6;
+    y = above ? Math.min(y, -0.8) : Math.max(y, 4.8);
+    out.push({ kind: 'accent', x, y, above, y1: y - 0.38, y2: y + 0.38 });
+    cur = y + sg * 0.4;
+  }
+  return out;
+}
+
+/** Artikülasyon işaretinin SVG'si */
+export function articSvg(m) {
+  const { x, y } = m;
+  if (m.kind === 'staccato') return `<circle cx="${f(x)}" cy="${f(y)}" r="0.19" fill="currentColor"/>`;
+  if (m.kind === 'tenuto') return `<line x1="${f(x - 0.6)}" x2="${f(x + 0.6)}" y1="${f(y)}" y2="${f(y)}" stroke="currentColor" stroke-width="0.17"/>`;
+  if (m.kind === 'accent') return `<path d="M${f(x - 0.62)} ${f(y - 0.36)} L${f(x + 0.62)} ${f(y)} L${f(x - 0.62)} ${f(y + 0.36)}" fill="none" stroke="currentColor" stroke-width="0.15" stroke-linejoin="miter"/>`;
+  // fermata: hilal biçimli yay, ortasında nokta
+  return `<path d="M${f(x - 1.05)} ${f(y)} C${f(x - 1.0)} ${f(y - 1.55)} ${f(x + 1.0)} ${f(y - 1.55)} ${f(x + 1.05)} ${f(y)} ` +
+    `L${f(x + 0.92)} ${f(y)} C${f(x + 0.85)} ${f(y - 1.3)} ${f(x - 0.85)} ${f(y - 1.3)} ${f(x - 0.92)} ${f(y)} Z" fill="currentColor"/>` +
+    `<circle cx="${f(x)}" cy="${f(y - 0.25)}" r="0.2" fill="currentColor"/>`;
 }
 
 /** Notanın yay tarafındaki en uç noktası (baş, sap ucu/kiriş, arıza): above → en küçük y, değilse en büyük y */
@@ -401,6 +457,7 @@ function noteExtent(g, above) {
     const flatFam = ['flat', 'b1', 'b4', 'b8'].includes(a.acc);
     y = above ? Math.min(y, a.y - (flatFam ? 1.9 : 1.4)) : Math.max(y, a.y + (flatFam ? 0.7 : 1.3));
   }
+  for (const m of articMarks(g)) if (m.above === above) y = above ? Math.min(y, m.y1 - 0.15) : Math.max(y, m.y2 + 0.15);
   return y;
 }
 
@@ -708,6 +765,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           const w = ORN_W[s.orn];
           body += `<path transform="translate(${f(s.x - w / 2)} ${f(ornY(geo))}) scale(0.004 -0.004)" d="${ORN_GLYPHS[s.orn]}" fill="currentColor"/>`;
         }
+        for (const m of articMarks(geo)) body += articSvg(m);
         if (s.dots) {
           const dx = Math.max(...geo.heads.map(h => h.x)) + HEAD_RX + 0.45;
           for (const h of geo.heads) {
