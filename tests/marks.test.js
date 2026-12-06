@@ -195,5 +195,16 @@ check('xml: süreler tam sayı', [...tx.matchAll(/<duration>([^<]+)<\/duration>/
   const hi = recognizeGroup([ell(14, -0.5, 0.6, 0.42)], rctx);
   check('üst çizgi üstündeki nota başı rit. değil', /rit/.test(txt(hi) || ''), false);
 }
+// --- n'leme rakamı baş tarafına (sap yukarıysa altına, aşağıysa üstüne), porte içinde de ---
+for (let trial = 0; trial < 6; trial++) {
+  const e8 = (id, x, p, dir) => ({ ...note(id, x, p, dir), dur: '8', beam: 'B' });
+  const upCtx = { notes: [e8('a', 10, 3, 'up'), e8('b', 12, 2, 'up'), e8('c', 14, 1, 'up'), note('z', 18, 6, 'down')], symbols: [], pd, system: 'aeu', bars: [] };
+  check('sap yukarı: altına yazılan 3', sum(recognizeGroup(T(small(DIG[3]()), 11.7, 4.15), upCtx)), 'tuplet:abc');
+  check('sap yukarı: yay + altına 3', sum(recognizeGroup([arc(9.8, 14.3, 4.3, 0.6), ...T(small(DIG[3]()), 11.7, 4.6)], upCtx)), 'tuplet:abc');
+  check('sap yukarı: kiriş tarafına (başların üstüne) yazılan 3 üçleme sayılmaz', sum(recognizeGroup(T(small(DIG[3]()), 11.7, 0.3), upCtx)) === 'tuplet:abc', false);
+  const dnCtx = { notes: [e8('a', 10, 5, 'down'), e8('b', 12, 4, 'down'), e8('c', 14, 3, 'down'), note('z', 7, 2, 'up')], symbols: [], pd, system: 'aeu', bars: [] };
+  check('sap aşağı: porte içinde üstüne yazılan 3 (do-si-la)', sum(recognizeGroup(T(small(DIG[3]()), 11.7, -0.4), dnCtx)), 'tuplet:abc');
+}
+
 console.log(`\nİşaretler: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

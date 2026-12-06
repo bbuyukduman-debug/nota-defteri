@@ -359,6 +359,13 @@ export function recognizeGroup(strokes, ctx) {
     if (ar) return ar;
   }
 
+  // 2d) n'leme rakamı notaların baş tarafına (sap yukarıysa altına, aşağıysa üstüne) yazılır; porte içinde de olabilir.
+  //     Yanında yay ya da köşeli parantez çizilmiş olabilir.
+  {
+    const tp = recognizeTupletDigit(strokes, gbox, ctx);
+    if (tp) return tp;
+  }
+
   // 3a) 1./2. son: parantez çizgisi portenin üstünde; altına yazılan rakam ve noktası üst çizgiye değebilir
   {
     const v = recognizeVolta(strokes, gbox, ctx);
@@ -917,6 +924,46 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
     if (v) return { ops: [{ op: 'modify', id: v.id, changes: { endX: bb.maxX } }], label: `${v.n}. son` };
   }
   return null;
+}
+
+// ---------- n'leme rakamı (baş tarafı) ----------
+/** Rakam (3–9) ardışık n notanın ortasına, başlarının sapsız tarafına (sap aşağıysa üstüne, yukarıysa altına)
+ *  yazılır. Başlara değmez, onlardan en çok ~3 aralık uzaktadır. Uzun yay/parantez çizgileri rakamdan ayrılır. */
+function recognizeTupletDigit(strokes, gbox, ctx) {
+  const notes = (ctx.notes || []).slice().sort((a, b) => a.x - b.x);
+  if (notes.length < 3 || strokes.length > 5 || gbox.w > 9) return null;
+  const items = strokes.map(s => ({ s, b: bbox(s) }));
+  const isBracket = it => it.b.w >= 1.4 && it.b.h <= Math.max(1.6, 0.5 * it.b.w);
+  const digits = items.filter(it => !isBracket(it) && Math.max(it.b.w, it.b.h) >= 0.3);
+  if (!digits.length || digits.length > 2) return null;
+  const db = unionBox(digits.map(d => d.b));
+  if (db.h < 0.5 || db.h > 1.9 || db.w < 0.25 || db.w > 1.5) return null;
+  // rakamın altındaki/üstündeki notalar: ortası rakama en yakın n notalık pencere
+  let best = null;
+  for (let n = 3; n <= 9; n++) {
+    for (let i = 0; i + n <= notes.length; i++) {
+      const w = notes.slice(i, i + n), mid = (w[0].x + w[n - 1].x) / 2;
+      if (db.cx < w[0].x - 0.3 || db.cx > w[n - 1].x + 0.3 || Math.abs(mid - db.cx) > 1.6) continue;
+      if (!best || Math.abs(mid - db.cx) < best.d) best = { w, d: Math.abs(mid - db.cx) };
+    }
+  }
+  if (!best) return null;
+  // baş tarafı: grubun çoğunluk sap yönünün tersi
+  const near = notes.filter(nt => nt.x > db.minX - 2 && nt.x < db.maxX + 2);
+  const ups = near.filter(nt => nt.hasStem && nt.stemDir === 'up').length, downs = near.filter(nt => nt.hasStem && nt.stemDir === 'down').length;
+  if (!ups && !downs) return null;
+  const top = Math.min(...near.flatMap(nt => nt.heads.map(h => h.y))) - 0.4, bot = Math.max(...near.flatMap(nt => nt.heads.map(h => h.y))) + 0.4;
+  const ok = ups > downs ? db.minY > bot - 0.25 && db.minY < bot + 3.0 : db.maxY < top + 0.25 && db.maxY > top - 3.0;
+  if (!ok) return null;
+  const n = recognizeDigitParts(digits.map(d => d.s), ctx);
+  if (!(n >= 3 && n <= 9)) return null;
+  // pencereyi bulunan rakama göre yeniden seç
+  const cands = [];
+  for (let i = 0; i + n <= notes.length; i++) { const w = notes.slice(i, i + n); cands.push({ w, d: Math.abs((w[0].x + w[n - 1].x) / 2 - db.cx) }); }
+  const pick = cands.filter(c => db.cx >= c.w[0].x - 0.3 && db.cx <= c.w[n - 1].x + 0.3).sort((a, b) => a.d - b.d)[0];
+  if (!pick || pick.d > 1.6) return null;
+  const ids = pick.w.map(nt => nt.id);
+  return { ops: [{ op: 'tuplet', ids, n }], label: n === 3 ? 'Üçleme' : `${n}'${[6, 9].includes(n) ? 'lama' : 'leme'}` };
 }
 
 // ---------- çatal (crescendo / decrescendo) ----------
