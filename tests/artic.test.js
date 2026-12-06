@@ -168,6 +168,8 @@ ${chord(art('articStaccatoBelow'))}${chord(art('articTenutoAbove') + art('articA
     const acc = (cx, cy, s = 1) => [poly([[cx - 0.5 * s, cy - 0.3 * s], [cx + 0.5 * s, cy + j(0.04)], [cx - 0.5 * s, cy + 0.3 * s]])];
     check('aksan: notanın altında', res(acc(12, yu + 1.6), ns), 'artic:accent');
     check('aksan: notanın üstünde (büyük)', res(acc(18, yd - 1.5, 1.4), ns), 'artic:accent');
+    check('bakışımsız aksan (alt kol uzun ve daha solda)', res([poly([[17.75, yd - 1.9], [18.6, yd - 1.5], [17.4, yd - 0.95]])], ns), 'artic:accent');
+    check('tepede birleşmeyen iki kollu aksan', res([poly([[17.7, yd - 1.85], [18.55, yd - 1.65]]), poly([[18.4, yd - 1.45], [17.5, yd - 1.1]])], ns), 'artic:accent');
     check('aksan iki hamlede', res([poly([[17.5, yd - 1.8], [18.5, yd - 1.5]]), poly([[18.5, yd - 1.5], [17.5, yd - 1.2]])], ns), 'artic:accent');
     // fermata
     const ferm = (cx, by, s = 1) => [poly([[cx - 0.9 * s, by], [cx - 0.75 * s, by - 0.6 * s], [cx - 0.35 * s, by - 0.95 * s], [cx, by - 1.0 * s], [cx + 0.4 * s, by - 0.92 * s], [cx + 0.78 * s, by - 0.55 * s], [cx + 0.9 * s, by + 0.02]]), dot(cx + j(0.1), by - 0.3 * s)];

@@ -929,25 +929,25 @@ export function recognizeHairpin(strokes, gbox) {
 // akora eklenen baştan boyuyla (nokta kişisel nokta boyundan küçüktür). Kısa yatay çizgi, nota hizasında
 // olduğu için sus sayılmaz. Fermata (altında noktası olan ∩ yayı) notanın ya da sap ucunun üstüne yazılır.
 const ARTIC_NAMES = { staccato: 'Staccato', tenuto: 'Tenuto', accent: 'Aksan', fermata: 'Fermata' };
-/** Küçük ">" (aksan): sağ uçta birleşen iki düz çizgi */
+/** Küçük ">" (aksan): en sağdaki tepeden sola açılan iki düz kol (biri yukarı, biri aşağı). Kollar farklı uzunlukta
+ *  olabilir, tepede birleşmeyebilir (iki hamle). */
 function accentShape(strokes, gbox) {
   if (strokes.length > 2 || gbox.w < 0.4 || gbox.w > 1.9 || gbox.h < 0.25 || gbox.h > 1.3 || gbox.w < 0.55 * gbox.h) return false;
-  const pts = strokes.flatMap(st => resample(st, 0.05));
-  const k = Math.max(0.12, 0.2 * gbox.w);
-  const sl = (x0, x1) => { const ys = pts.filter(p => p.x >= x0 && p.x <= x1).map(p => p.y); return ys.length ? Math.max(...ys) - Math.min(...ys) : null; };
-  const sL = sl(gbox.minX, gbox.minX + k), sR = sl(gbox.maxX - k, gbox.maxX);
-  if (sL == null || sR == null || sL < 0.5 * gbox.h || sR > 0.45 * sL) return false;
-  // tepe (sağ uç) ve sol uçtaki iki kol: bütün mürekkep iki kolun üstünde, ikisine de yeterince düşer
-  const right = pts.filter(p => p.x >= gbox.maxX - k);
-  const apex = { x: gbox.maxX, y: right.reduce((a, p) => a + p.y, 0) / right.length };
-  const left = pts.filter(p => p.x <= gbox.minX + k);
-  const ends = [{ x: gbox.minX, y: Math.min(...left.map(p => p.y)) }, { x: gbox.minX, y: Math.max(...left.map(p => p.y)) }];
-  const dist = e => { const dx = e.x - apex.x, dy = e.y - apex.y, l = Math.hypot(dx, dy) || 1; return p => Math.abs((p.x - apex.x) * dy - (p.y - apex.y) * dx) / l; };
-  const [d0, d1] = ends.map(dist);
-  let n0 = 0, n1 = 0;
-  const tol = Math.max(0.12, 0.16 * gbox.w);
-  for (const p of pts) { const a = d0(p), b = d1(p); if (Math.min(a, b) > tol) return false; if (a < b) n0++; else n1++; }
-  return Math.min(n0, n1) >= 0.25 * pts.length;
+  const pts = strokes.flatMap(st => resample(st, 0.04));
+  const apex = pts.reduce((m, p) => (p.x > m.x ? p : m), pts[0]);
+  const arms = [pts.filter(p => p.y < apex.y - 0.04), pts.filter(p => p.y > apex.y + 0.04)];
+  if (arms.some(a => a.length < 4)) return false;
+  const ang = [];
+  for (const arm of arms) {
+    const e = arm.reduce((m, p) => (Math.hypot(p.x - apex.x, p.y - apex.y) > Math.hypot(m.x - apex.x, m.y - apex.y) ? p : m), arm[0]);
+    const dx = e.x - apex.x, dy = e.y - apex.y, l = Math.hypot(dx, dy);
+    if (apex.x - e.x < Math.max(0.3, 0.45 * gbox.w) || l < 0.35) return false; // kol sola açılır
+    const tol = Math.max(0.1, 0.15 * l);
+    if (arm.some(p => Math.abs((p.x - apex.x) * dy - (p.y - apex.y) * dx) / l > tol)) return false; // kol düz
+    ang.push(Math.atan2(dy, apex.x - e.x));
+  }
+  const open = ang[1] - ang[0];
+  return ang[0] < -0.12 && ang[1] > 0.12 && open > 0.35 && open < 2.0;
 }
 /** Fermata: ∩ biçimli tek yay ve yayın altında, iki ucunun arasında küçük nokta */
 function fermataShape(strokes, gbox) {
