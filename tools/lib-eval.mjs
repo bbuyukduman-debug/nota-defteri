@@ -115,7 +115,7 @@ function replay(s) {
 const DUMP = (process.argv.find(a => a.startsWith('--dump=')) || '').slice(7);
 if (DUMP) {
   const re = new RegExp(DUMP);
-  const desc = syms => syms.filter(x => x.type).map(x => x.type === 'note' ? (x.hasStem === false ? 'n' : 'n') + x.dur + (x.dots ? '.' : '') + x.heads.map(h => h.p + (h.acc || '')).join('/') : x.type === 'rest' ? 'r' + x.dur : x.type === 'timesig' ? 't' + x.num + '/' + x.den : x.type === 'keysig' ? 'k' + x.accs.map(a => a.p + a.acc).join(',') : x.type + (x.kind ? ':' + x.kind : '')).join(' ');
+  const desc = syms => syms.filter(x => x.type).map(x => x.type === 'note' ? (x.hasStem === false ? 'n' : 'n') + x.dur + (x.dots ? '.' : '') + x.heads.map(h => h.p + (h.acc || '')).join('/') : x.type === 'rest' ? 'r' + x.dur : x.type === 'timesig' ? 't' + x.num + '/' + x.den : x.type === 'keysig' ? 'k' + x.accs.map(a => a.p + a.acc).join(',') : x.type === 'text' ? `text:${x.place === 'above' ? '↑' : '↓'}${x.text}` : x.type + (x.kind ? ':' + x.kind : '')).join(' ');
   raw.forEach((s, i) => {
     if (!re.test(s.label)) return;
     const it = LIB_ITEMS.find(q => q.id === s.label), r = replay(s);
