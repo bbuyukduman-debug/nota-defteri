@@ -22,6 +22,7 @@ import { kunyeOf, hasKunye, setKunye, kunyeHtml } from './kunye.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { respaceRow, rowSignature } from './spacing.js';
+import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
@@ -41,10 +42,10 @@ const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music
 const NS = 'http://www.w3.org/2000/svg';
 
 // ---------- kalıcı depolama ----------
-const store = {
-  get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } },
-};
+// Eserler, geçmiş, tanıma kaydı ve öğretilenler IndexedDB'de (kv.js); eski localStorage kayıtları ilk açılışta taşınır.
+const storeInfo = await initStore();
+requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
+const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
 const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true }, store.get('nd.settings', {}));

@@ -3,6 +3,7 @@
 // Bu veriyle tanıyıcı kullanıcının yazısına göre ölçülür ve ayarlanır (tools/user-eval.mjs).
 import { glyphSvg } from './accidentals.js';
 import { restSvg } from './render.js';
+import { kvGet, kvSet } from './kv.js';
 
 const KEY = 'nd.samples';
 const ROUNDS = 10; // önerilen tur sayısı (her tur her işareti bir kez sorar)
@@ -157,8 +158,8 @@ export function refSvg(id) {
  */
 export function openCollect(env) {
   const store = {
-    get() { try { return JSON.parse(localStorage.getItem(KEY) || '[]'); } catch { return []; } },
-    set(v) { try { localStorage.setItem(KEY, JSON.stringify(v)); return true; } catch { return false; } },
+    get() { return kvGet(KEY, []); },
+    set(v) { return kvSet(KEY, v); },
   };
   let samples = store.get();
   let dlg = document.getElementById('collect');

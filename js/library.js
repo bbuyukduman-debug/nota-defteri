@@ -1,14 +1,16 @@
 // Defter: cihazda saklanan eserler (internetsiz). Her eser ayrı anahtarda; dizin 'nd.library'.
+// Depo kv.js (IndexedDB; yoksa localStorage).
+import { kvGet, kvSet, kvDel } from './kv.js';
 
 const LIB = 'nd.library', CUR = 'nd.current';
 const docKey = id => 'nd.doc.' + id;
 const undoKey = id => 'nd.undo.' + id;
 const redoKey = id => 'nd.redo.' + id;
 
-function get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } }
-/** true: kaydedildi; false: depolama dolu ya da kapalı */
-function set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch { return false; } }
-function del(k) { try { localStorage.removeItem(k); } catch { /* yok say */ } }
+const get = kvGet;
+/** true: kaydedildi (IndexedDB'de diske yazma sonucu kv.onStoreFail ile gelir); false: depolama dolu ya da kapalı */
+const set = kvSet;
+const del = kvDel;
 
 export function newId() { return 'd' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
