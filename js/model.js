@@ -247,7 +247,8 @@ export function buildEvents(doc) {
     // akor kümesi
     const chord = [s];
     let j = i + 1;
-    while (j < syms.length && syms[j].staff === s.staff && syms[j].type === 'note' && s.type === 'note' && Math.abs(syms[j].x - s.x) < 0.8) {
+    // aynı kirişteki iki nota art arda çalınır, akor değildir (sıkışık yazılmış onaltılıklar)
+    while (j < syms.length && syms[j].staff === s.staff && syms[j].type === 'note' && s.type === 'note' && Math.abs(syms[j].x - s.x) < 0.8 && !(s.beam && syms[j].beam === s.beam)) {
       chord.push(syms[j]); j++;
     }
     const ev = { kind: s.type, time, beats: beatsOf(s), syms: chord, staff: s.staff, pitches: [], clef };

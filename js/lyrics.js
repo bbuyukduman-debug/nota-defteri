@@ -78,7 +78,7 @@ export function lyricSeq(doc) {
   const seq = [];
   let prev = null;
   for (const n of notes) {
-    if (prev && prev.staff === n.staff && Math.abs(prev.x - n.x) < 0.8) continue; // akorun diğer simgesi
+    if (prev && prev.staff === n.staff && Math.abs(prev.x - n.x) < 0.8 && !(n.beam && n.beam === prev.beam)) continue; // akorun diğer simgesi (kirişteki komşu nota değil)
     const tiedCont = prev && prev.tie && prev.heads.some(h => n.heads.some(k => k.p === h.p));
     prev = n;
     if (tiedCont) continue;

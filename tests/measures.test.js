@@ -193,5 +193,18 @@ check('kirişli grupta ortak yön', ['a', 'b', 'c'].map(id => bl.geoms.get(id).d
   check('önceki çatal değişmez', [hq.x, hq.endX], [12, 16]);
   check('sonraki çatal kayar, boyu korunur', [hr.x > r0, Math.round((hr.endX - hr.x) * 100) / 100], [true, 2.4]);
 }
+// sıkışık yazılmış kirişli onaltılıklar (0,8'den yakın) akor değildir: ölçüde ikisi de sayılır
+{
+  const d = newDoc();
+  d.symbols.push({ id: 't', type: 'timesig', staff: 0, x: 9, num: 1, den: 4 },
+    { id: 'a', type: 'note', staff: 0, x: 12, dur: '8', dots: 0, beam: 'B', heads: [{ p: 6, acc: null }] },
+    { id: 'b', type: 'note', staff: 0, x: 13.0, dur: '16', dots: 0, beam: 'B', heads: [{ p: 5, acc: null }] },
+    { id: 'c', type: 'note', staff: 0, x: 13.7, dur: '16', dots: 0, beam: 'B', heads: [{ p: 4, acc: null }] },
+    { id: 'bar', type: 'bar', staff: 0, x: 14.8, kind: 'single' },
+    { id: 'k1', type: 'note', staff: 0, x: 16, dur: 'q', dots: 0, heads: [{ p: 2, acc: null }] },
+    { id: 'k2', type: 'note', staff: 0, x: 16.3, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }] });
+  check('kirişte sıkışık onaltılıklar akor sayılmaz; kirişsiz yakın notalar akordur', checkMeasures(d).map(m => m.beats), [1, 1]);
+}
+
 console.log(`\nÖlçü denetimi: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

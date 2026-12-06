@@ -45,7 +45,7 @@ function spaceMeasure(m, courtesy = new Map()) {
   const items = [];
   let cursor = 0.6, prevNote = null;
   for (const s of syms) {
-    if (s.type === 'note' && prevNote && Math.abs(s.x - prevNote.sym.x) < 0.8) { items.push({ sym: s, x: prevNote.x }); continue; }
+    if (s.type === 'note' && prevNote && Math.abs(s.x - prevNote.sym.x) < 0.8 && !(s.beam && s.beam === prevNote.sym.beam)) { items.push({ sym: s, x: prevNote.x }); continue; }
     if (s.type === 'note' || s.type === 'rest') {
       const pre = (courtesy.has(s.id) ? 2.1 : s.heads && s.heads.some(h => h.acc) ? 1.3 : 0) + (s.graces ? s.graces.length * 1.35 + 0.3 : 0);
       const lyric = s.lyric && s.lyric.text ? [...s.lyric.text].length * 0.75 + 0.9 : 0;
