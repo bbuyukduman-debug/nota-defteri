@@ -252,15 +252,24 @@ function newId() { return 's' + (doc.nextId++); }
 
 // Tanıma kaydı (cihazda): her tanıma (mürekkebiyle) ve sonradan yapılan her düzeltme.
 // Tanınan her sembol, kendisini üreten tanımanın kimliğini (rid) taşır; düzeltmeler bu kimlikle kaydedilir.
-// Böylece "tanıyıcı X dedi, kullanıcı Y'ye çevirdi" çiftleri çıkar. Boyut sınırı: ~1,5 MB ≈ 600 tanıma (en eskiler silinir).
-const REC_MAX_CHARS = 1500000; // eserlere ve geri alma geçmişine yer bırakmak için (cihaz deposu ~5 MB)
+// Böylece "tanıyıcı X dedi, kullanıcı Y'ye çevirdi" çiftleri çıkar. Kayıt bellekte tutulur, 1 sn sonra diske yazılır.
+// Boyut sınırı (en eskiler silinir): IndexedDB'de ~8 MB ≈ 3000 tanıma; localStorage'a düşülmüşse ~1,5 MB.
+const REC_MAX_CHARS = usingIndexedDB() ? 8000000 : 1500000;
+const recLog = store.get('nd.reclog', []);
+let recChars = recLog.reduce((a, e) => a + JSON.stringify(e).length + 1, 0), recTimer = 0;
+function saveRecLog() {
+  clearTimeout(recTimer); recTimer = 0;
+  if (!store.set('nd.reclog', recLog)) { recLog.splice(0, Math.ceil(recLog.length / 2)); store.set('nd.reclog', recLog); }
+}
 function logRec(entry) {
   try {
-    const log = store.get('nd.reclog', []);
-    log.push({ t: Date.now(), system: doc.system, zoom: settings.zoom, ...entry });
-    let json = JSON.stringify(log);
-    while (json.length > REC_MAX_CHARS && log.length > 50) { log.splice(0, Math.ceil(log.length / 10)); json = JSON.stringify(log); }
-    if (!store.set('nd.reclog', log)) store.set('nd.reclog', log.slice(-Math.ceil(log.length / 2)));
+    const e = { t: Date.now(), system: doc.system, zoom: settings.zoom, ...entry };
+    recLog.push(e);
+    recChars += JSON.stringify(e).length + 1;
+    while (recChars > REC_MAX_CHARS && recLog.length > 50) {
+      for (const x of recLog.splice(0, Math.ceil(recLog.length / 10))) recChars -= JSON.stringify(x).length + 1;
+    }
+    if (!recTimer) recTimer = setTimeout(saveRecLog, 1000);
   } catch { /* kayıt tutulamadı */ }
 }
 let ridSeq = 0;
@@ -2165,7 +2174,7 @@ $('newDoc').onclick = () => { $('menu').close(); newPiece(); };
 $('pdfDoc').onclick = () => { $('menu').close(); printPiece(doc); };
 $('printDoc').onclick = () => { $('menu').close(); printWindow(doc); };
 $('exportLog').onclick = () => {
-  const log = store.get('nd.reclog', []);
+  const log = recLog;
   if (!log.length) { toast('Tanıma kaydı boş'); return; }
   const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
   download(`tanima-kaydi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'reclog', version: 2, templates: templates.length, ua: navigator.userAgent, delay: settings.delay, input: inputLog, log }, null, 0), 'application/json');
