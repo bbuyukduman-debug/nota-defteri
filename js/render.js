@@ -296,13 +296,36 @@ export function navSvg(kind, x, y, text) {
       `<line x1="${f(x - 0.95)}" x2="${f(x + 0.95)}" y1="${f(y)}" y2="${f(y)}" stroke="currentColor" stroke-width="0.13"/>`;
   }
   if (kind === 'segno') {
-    // eğik S, üstünden sol alttan sağ üste çizgi, S'nin iki yanında (dışında) birer nokta
-    const k = 1.15, P = (a, b) => `${f(x + a * k)} ${f(y + b * k)}`;
-    const S = `M${P(0.5, -0.62)} C${P(0.42, -1.02)} ${P(-0.62, -1.0)} ${P(-0.55, -0.42)} C${P(-0.48, 0.02)} ${P(0.55, -0.06)} ${P(0.55, 0.42)} C${P(0.62, 1.0)} ${P(-0.42, 1.02)} ${P(-0.5, 0.62)}`;
-    return `<path d="${S}" fill="none" stroke="currentColor" stroke-width="0.24" stroke-linecap="round"/>` +
-      `<circle cx="${f(x + 0.5 * k)}" cy="${f(y - 0.62 * k)}" r="0.17" fill="currentColor"/><circle cx="${f(x - 0.5 * k)}" cy="${f(y + 0.62 * k)}" r="0.17" fill="currentColor"/>` +
-      `<line x1="${f(x - 0.72 * k)}" x2="${f(x + 0.72 * k)}" y1="${f(y + 1.0 * k)}" y2="${f(y - 1.0 * k)}" stroke="currentColor" stroke-width="0.13"/>` +
-      `<circle cx="${f(x - 0.98 * k)}" cy="${f(y + 0.12 * k)}" r="0.17" fill="currentColor"/><circle cx="${f(x + 0.98 * k)}" cy="${f(y - 0.12 * k)}" r="0.17" fill="currentColor"/>`;
+    // basılı senyö: kalın gövdeli S (geniş uçlu kalem gibi: üst ve alt kavis ince, ortadaki çapraz kalın), uçlarında
+    // yuvarlak topuz; sol alttan sağ üste çapraz çizgi; S'nin açık iki koynunda birer nokta
+    const k = 1.15, P = (a, b) => [x + a * k, y + b * k];
+    const segs = [[[-0.08, -0.72], [0.12, -0.78], [0.06, -1.0], [-0.22, -0.99]], [[-0.22, -0.99], [-0.55, -0.98], [-0.78, -0.6], [-0.55, -0.35]],
+      [[-0.55, -0.35], [-0.3, -0.12], [0.45, 0.05], [0.66, 0.38]],
+      [[0.66, 0.38], [0.82, 0.65], [0.62, 0.98], [0.36, 0.98]], [[0.36, 0.98], [0.1, 0.98], [0.04, 0.8], [0.16, 0.74]]];
+    const pts = [];
+    for (const sg of segs) {
+      const [p0, p1, p2, p3] = sg.map(q => P(...q));
+      for (let i = pts.length ? 1 : 0; i <= 16; i++) {
+        const t = i / 16, u = 1 - t;
+        const pt = [0, 1].map(j => u * u * u * p0[j] + 3 * u * u * t * p1[j] + 3 * u * t * t * p2[j] + t * t * t * p3[j]);
+        const d = [0, 1].map(j => 3 * u * u * (p1[j] - p0[j]) + 6 * u * t * (p2[j] - p1[j]) + 3 * t * t * (p3[j] - p2[j]));
+        pts.push({ pt, d });
+      }
+    }
+    const nib = -12 * Math.PI / 180, wMin = 0.07, wMax = 0.38;
+    const L = [], R = [];
+    for (const { pt, d } of pts) {
+      const len = Math.hypot(d[0], d[1]) || 1, tx = d[0] / len, ty = d[1] / len;
+      const w = wMin + (wMax - wMin) * Math.abs(tx * Math.sin(nib) - ty * Math.cos(nib)) ** 1.5;
+      L.push(`${f(pt[0] - ty * w / 2)} ${f(pt[1] + tx * w / 2)}`);
+      R.push(`${f(pt[0] + ty * w / 2)} ${f(pt[1] - tx * w / 2)}`);
+    }
+    const body = `M${L.join('L')}L${R.reverse().join('L')}Z`;
+    const dot = (a, b, r) => { const [cx, cy] = P(a, b); return `<circle cx="${f(cx)}" cy="${f(cy)}" r="${r}" fill="currentColor"/>`; };
+    const [lx1, ly1] = P(-0.6, 1.02), [lx2, ly2] = P(0.45, -1.02);
+    return `<path d="${body}" fill="currentColor"/>` + dot(-0.08, -0.72, 0.21) + dot(0.16, 0.74, 0.21) +
+      `<line x1="${f(lx1)}" x2="${f(lx2)}" y1="${f(ly1)}" y2="${f(ly2)}" stroke="currentColor" stroke-width="0.11" stroke-linecap="round"/>` +
+      dot(0.51, -0.27, 0.13) + dot(-0.53, 0.28, 0.13);
   }
   return `<text class="navtext" x="${f(x)}" y="${f(y)}" text-anchor="end">${text || (kind === 'dc' ? 'D.C.' : 'Son')}</text>`;
 }
