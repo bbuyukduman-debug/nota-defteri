@@ -296,7 +296,7 @@ function spacingSigs() {
   return doc.staves.map((_, si) => rowSignature(doc, si, zonesFor(doc, si).musicStart, courtesy));
 }
 function fixSpacing(all = false) {
-  if (!settings.fixedSpacing || rhythm || calib || wlib) return false;
+  if ((!settings.fixedSpacing && !all) || rhythm || calib || wlib) return false;
   const old = spaceSigs.get(doc);
   if (!old && !all) return false;
   const courtesy = courtesyAccs(doc);
@@ -2118,6 +2118,7 @@ function syncMenu() {
   $('showInk').checked = settings.showInk;
   $('showKunye').checked = settings.showKunye !== false;
   $('autoBars').checked = settings.autoBars;
+  $('fixedSpacing').checked = settings.fixedSpacing;
   $('courtesy').checked = !!doc.courtesy;
   $('sound').checked = settings.sound;
   $('finger').checked = settings.finger;
@@ -2135,6 +2136,16 @@ $('showKunye').onchange = () => { settings.showKunye = $('showKunye').checked; s
 $('showInk').onchange = () => { settings.showInk = $('showInk').checked; saveSettings(); render(); };
 $('courtesy').onchange = () => { pushUndo(); if ($('courtesy').checked) doc.courtesy = true; else delete doc.courtesy; changed(); };
 $('autoBars').onchange = () => { settings.autoBars = $('autoBars').checked; saveSettings(); pushUndo(); changed(); };
+// açılınca yalnız bundan sonra değişen satırlar dizilir; bütün eser için "Aralıkları düzelt"
+$('fixedSpacing').onchange = () => { settings.fixedSpacing = $('fixedSpacing').checked; saveSettings(); };
+$('respaceBtn').onclick = () => {
+  pushUndo();
+  const moved = fixSpacing(true);
+  $('menu').close();
+  if (!moved) { undoStack.pop(); updateUndoButtons(); toast('Aralıklar zaten düzgün'); return; }
+  changed();
+  toast('Notalar süreye göre dizildi (geri alınabilir)');
+};
 $('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };
 $('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };
 $('helpBtn').onclick = () => { $('menu').close(); $('help').showModal(); };
