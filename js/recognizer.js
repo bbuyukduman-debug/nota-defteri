@@ -335,6 +335,13 @@ export function recognizeGroup(strokes, ctx) {
     if (hp) return hp;
   }
 
+  // 2c) artikülasyon: notanın sapsız yanına küçük nokta (staccato), kısa yatay çizgi (tenuto), küçük ">" (aksan);
+  //     üstüne altında noktası olan yay (fermata)
+  {
+    const ar = recognizeArticulation(strokes, gbox, ctx);
+    if (ar) return ar;
+  }
+
   // 3a) 1./2. son: parantez çizgisi portenin üstünde; altına yazılan rakam ve noktası üst çizgiye değebilir
   {
     const v = recognizeVolta(strokes, gbox, ctx);
@@ -914,6 +921,82 @@ export function recognizeHairpin(strokes, gbox) {
   }
   if (Math.min(n0, n1) < 0.25 * pts.length) return null;
   return { ops: [{ op: 'addSymbol', symbol: { type: 'hairpin', x: gbox.minX, endX: gbox.maxX, kind, place: gbox.cy < 2 ? 'above' : 'below' } }], label: kind === 'cresc' ? 'Crescendo (<)' : 'Decrescendo (>)' };
+}
+
+// ---------- artikülasyon ----------
+// Staccato, tenuto ve aksan notanın sapsız yanına (sap yukarıysa başın altına, sapsız notada iki yana da),
+// başın hizasına yazılır. Nokta, uzatma noktasından yeriyle ayrılır (o başın sağında, aynı yükseklikte durur);
+// akora eklenen baştan boyuyla (nokta kişisel nokta boyundan küçüktür). Kısa yatay çizgi, nota hizasında
+// olduğu için sus sayılmaz. Fermata (altında noktası olan ∩ yayı) notanın ya da sap ucunun üstüne yazılır.
+const ARTIC_NAMES = { staccato: 'Staccato', tenuto: 'Tenuto', accent: 'Aksan', fermata: 'Fermata' };
+/** Küçük ">" (aksan): sağ uçta birleşen iki düz çizgi */
+function accentShape(strokes, gbox) {
+  if (strokes.length > 2 || gbox.w < 0.4 || gbox.w > 1.9 || gbox.h < 0.25 || gbox.h > 1.3 || gbox.w < 0.55 * gbox.h) return false;
+  const pts = strokes.flatMap(st => resample(st, 0.05));
+  const k = Math.max(0.12, 0.2 * gbox.w);
+  const sl = (x0, x1) => { const ys = pts.filter(p => p.x >= x0 && p.x <= x1).map(p => p.y); return ys.length ? Math.max(...ys) - Math.min(...ys) : null; };
+  const sL = sl(gbox.minX, gbox.minX + k), sR = sl(gbox.maxX - k, gbox.maxX);
+  if (sL == null || sR == null || sL < 0.5 * gbox.h || sR > 0.45 * sL) return false;
+  // tepe (sağ uç) ve sol uçtaki iki kol: bütün mürekkep iki kolun üstünde, ikisine de yeterince düşer
+  const right = pts.filter(p => p.x >= gbox.maxX - k);
+  const apex = { x: gbox.maxX, y: right.reduce((a, p) => a + p.y, 0) / right.length };
+  const left = pts.filter(p => p.x <= gbox.minX + k);
+  const ends = [{ x: gbox.minX, y: Math.min(...left.map(p => p.y)) }, { x: gbox.minX, y: Math.max(...left.map(p => p.y)) }];
+  const dist = e => { const dx = e.x - apex.x, dy = e.y - apex.y, l = Math.hypot(dx, dy) || 1; return p => Math.abs((p.x - apex.x) * dy - (p.y - apex.y) * dx) / l; };
+  const [d0, d1] = ends.map(dist);
+  let n0 = 0, n1 = 0;
+  const tol = Math.max(0.12, 0.16 * gbox.w);
+  for (const p of pts) { const a = d0(p), b = d1(p); if (Math.min(a, b) > tol) return false; if (a < b) n0++; else n1++; }
+  return Math.min(n0, n1) >= 0.25 * pts.length;
+}
+/** Fermata: ∩ biçimli tek yay ve yayın altında, iki ucunun arasında küçük nokta */
+function fermataShape(strokes, gbox) {
+  if (strokes.length < 2 || strokes.length > 3 || gbox.w < 0.8 || gbox.w > 3.4 || gbox.h > 2.0) return false;
+  const items = strokes.map(st => ({ st, b: bbox(st) })).sort((a, b) => b.b.w - a.b.w);
+  const arc = items[0], dots = items.slice(1);
+  const A = arc.b;
+  if (A.w < 0.8 || A.h < 0.3 || A.h > 0.85 * A.w + 0.3 || dots.some(d => Math.max(d.b.w, d.b.h) > 0.6)) return false;
+  const pts = resample(arc.st, 0.05);
+  const a = pts[0], z = pts[pts.length - 1];
+  if (Math.abs(a.x - z.x) < 0.65 * A.w || reversals(pts, 'y', 0.12) > 1) return false;
+  const top = pts.reduce((m, p) => (p.y < m.y ? p : m), pts[0]);
+  // iki uç da tepenin belirgin altında; tepe ortalarda
+  if (Math.min(a.y, z.y) - top.y < 0.3 || top.x < A.minX + 0.2 * A.w || top.x > A.maxX - 0.2 * A.w) return false;
+  return dots.every(d => d.b.cx > A.minX + 0.15 * A.w && d.b.cx < A.maxX - 0.15 * A.w && d.b.cy > top.y + 0.05 && d.b.cy < Math.max(a.y, z.y) + 0.4);
+}
+function recognizeArticulation(strokes, gbox, ctx) {
+  const notes = ctx.notes || [];
+  if (!notes.length || strokes.length > 3 || gbox.w > 3.4 || gbox.h > 2.0) return null;
+  const dotMax = Math.min(0.6, (PROFILE && PROFILE.dotMax) || 0.6);
+  let kind = null;
+  if (Math.max(gbox.w, gbox.h) <= dotMax && strokes.length <= 2) kind = 'staccato';
+  else if (strokes.length === 1 && gbox.w >= 0.45 && gbox.w <= 1.9 && gbox.h <= Math.min(0.4, 0.3 * gbox.w) &&
+    len(strokes[0]) <= 1.4 * gbox.w + 0.15 && reversals(resample(strokes[0], 0.05), 'y', 0.1) <= 1) kind = 'tenuto';
+  else if (accentShape(strokes, gbox)) kind = 'accent';
+  else if (fermataShape(strokes, gbox)) kind = 'fermata';
+  if (!kind) return null;
+  let best = null, bd = Infinity;
+  for (const n of notes) {
+    const dx = Math.abs(gbox.cx - n.x);
+    if (dx > (kind === 'fermata' ? 1.3 : 0.85)) continue;
+    const top = Math.min(...n.heads.map(h => h.y)) - 0.45, bot = Math.max(...n.heads.map(h => h.y)) + 0.45;
+    const sides = [];
+    if (kind === 'fermata') sides.push({ gap: Math.min(top, n.stemDir === 'up' && n.tip ? n.tip.y : Infinity) - gbox.maxY });
+    else {
+      if (!n.hasStem || n.stemDir === 'down') sides.push({ gap: top - gbox.maxY });
+      if (!n.hasStem || n.stemDir === 'up') sides.push({ gap: gbox.minY - bot });
+    }
+    for (const sd of sides) {
+      if (sd.gap < -0.15 || sd.gap > (kind === 'fermata' ? 3.5 : 2.2)) continue;
+      const d = dx + 0.4 * Math.max(0, sd.gap);
+      if (d < bd) { bd = d; best = n; }
+    }
+  }
+  if (!best) return null;
+  const cur = best.artic || [];
+  if (cur.includes(kind)) return { ops: [], label: ARTIC_NAMES[kind] + ' zaten var' };
+  const artic = ['staccato', 'tenuto', 'accent', 'fermata'].filter(k => k === kind || cur.includes(k));
+  return { ops: [{ op: 'modify', id: best.id, changes: { artic } }], label: ARTIC_NAMES[kind] };
 }
 
 // ---------- nüans ve yazı (pp, p, mp, mf, f, ff; öğretilmişse cresc., dim., rit., a tempo) ----------

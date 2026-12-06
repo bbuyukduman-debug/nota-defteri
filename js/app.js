@@ -479,7 +479,7 @@ function contextFor(staff) {
       notes.push({
         id, x: g.sym.x, dur: g.sym.dur, dots: g.sym.dots, beam: g.beamed ? g.sym.beam : null,
         heads: g.heads.map(h => ({ x: h.x, y: h.y, p: h.p, acc: h.acc })),
-        hasStem: g.hasStem, stemDir: g.dir, tip: g.hasStem ? { x: g.stemX, y: g.tip } : null,
+        hasStem: g.hasStem, stemDir: g.dir, tip: g.hasStem ? { x: g.stemX, y: g.tip } : null, artic: g.sym.artic || [],
       });
     }
   }
