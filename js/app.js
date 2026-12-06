@@ -122,13 +122,26 @@ function changed() {
     saveNow();
   }, 300);
 }
-let storageWarned = false;
+// Kayıt diske yazılamazsa kapanmayan kırmızı şerit: eser kaybolmasın diye hemen dışa aktarılabilir.
+// Sonraki kayıt başarılı olunca kendiliğinden kalkar.
+const UNDO_DISK = 30; // cihaza yazılan geri alma adımı (bellekte UNDO_MAX)
+function saveBanner(on) {
+  const b = byId('saveBanner');
+  if (b) b.hidden = !on;
+}
+onStoreFail(keys => { if (keys.some(k => k.startsWith('nd.doc.'))) saveBanner(true); });
+onStoreOk(keys => { if (keys.includes('nd.doc.' + docId)) saveBanner(false); });
 function saveNow() {
   clearTimeout(saveTimer);
   if (rhythm || calib || wlib) return; // ritim toplama / kendini tanıt / kütüphane: geçici porte, eser kaydedilmez
-  const ok = Lib.saveDoc(library, docId, doc, undoStack, redoStack);
-  if (!ok && !storageWarned) { storageWarned = true; toast('Cihaz depolaması doldu — eski eserleri silin ya da .json olarak dışa aktarın', true); }
+  const ok = Lib.saveDoc(library, docId, doc, undoStack.slice(-UNDO_DISK), redoStack);
+  if (!ok) saveBanner(true);
+  else if (!usingIndexedDB()) saveBanner(false);
 }
+// uygulama arka plana alınırken / kapanırken bekleyen kayıt hemen diske
+function saveOnHide() { saveNow(); saveRecLog(); flushStore(); }
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnHide(); });
+window.addEventListener('pagehide', saveOnHide);
 
 // ---------- defter ----------
 function openPiece(id) {
@@ -2564,6 +2577,7 @@ $('collectBtn').onclick = () => {
   });
 };
 $('saveDoc').onclick = () => download(safeName() + '.json', JSON.stringify(doc, null, 1), 'application/json');
+$('saveBannerExport').onclick = () => $('saveDoc').onclick();
 $('exportXml').onclick = () => download(safeName() + '.musicxml', toMusicXML(doc), 'application/vnd.recordare.musicxml+xml');
 $('openDoc').onclick = () => $('fileInput').click();
 $('fileInput').onchange = async () => {

@@ -131,6 +131,9 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 .toast.bad { background: rgba(180,40,36,.95); }
+.savebanner { position: fixed; left: 0; right: 0; top: 0; z-index: 40; background: #b42824; color: #fff; padding: 10px 16px; font-size: 16px; text-align: center; }
+.savebanner[hidden] { display: none; }
+.savebanner button { margin-left: 10px; font-size: 15px; }
 
 .editor {
   position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20;
