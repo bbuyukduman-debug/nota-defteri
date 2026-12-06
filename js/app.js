@@ -1,7 +1,7 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS } from './model.js';
-import { renderSheet, accidentalSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
+import { newDoc, migrate, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic } from './model.js';
+import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
@@ -270,6 +270,7 @@ function symDesc(s) {
   if (s.heads) d.heads = s.heads.map(h => h.p + (h.acc ? ':' + h.acc : ''));
   if (s.graces && s.graces.length) d.graces = s.graces.length;
   if (s.orn) d.orn = s.orn;
+  if (s.artic) d.artic = s.artic.join('+');
   if (s.kind) d.kind = s.kind;
   if (s.type === 'timesig') { d.num = s.num; d.den = s.den; }
   if (s.type === 'keysig') d.accs = s.accs.map(a => a.p + ':' + a.acc);
@@ -1166,7 +1167,9 @@ function updateMultiBar() {
   $('mPaste').classList.toggle('on', pasteArmed);
   const unit = doc.system === 'west' ? 'yarım ses' : 'koma';
   if ($('mChrUnit').textContent !== unit) { $('mChrUnit').textContent = unit; $('mChrN').value = doc.system === 'west' ? 1 : 9; $('mChrN').max = doc.system === 'west' ? 12 : 53; }
-  const notes = doc.symbols.filter(s => multi.has(s.id) && s.type === 'note').length;
+  const noteSyms = doc.symbols.filter(s => multi.has(s.id) && s.type === 'note'), notes = noteSyms.length;
+  $('mArtRow').style.display = notes ? '' : 'none';
+  if (notes) buildMultiArtic(noteSyms);
   const music = doc.symbols.filter(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest'));
   $('mTupRow').style.display = music.length >= 2 ? '' : 'none';
   $('mTupDel').disabled = !music.some(s => s.tuplet);
@@ -1263,6 +1266,8 @@ function openEditor() {
   $('edLyric').style.display = isNote ? '' : 'none';
   $('edOrn').style.display = isNote ? '' : 'none';
   if (isNote) buildOrnButtons(s);
+  $('edArt').style.display = isNote ? '' : 'none';
+  if (isNote) buildArticButtons(s);
   $('edToGrace').style.display = isNote && !s.graces ? '' : 'none';
   $('edDelGrace').style.display = isNote && s.graces && s.graces.length ? '' : 'none';
   $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
@@ -1403,6 +1408,34 @@ function buildOrnButtons(s) {
     b.classList.toggle('on', s.orn === o);
     b.onclick = () => editSel(x => { if (x.orn === o) delete x.orn; else x.orn = o; });
     row.appendChild(b);
+  }
+}
+// ---------- artikülasyon (düzenleyici ve toplu seçim) ----------
+const ARTIC_ICON = { staccato: [0, 0.6, '-0.9 -0.4 1.8 1.6'], tenuto: [0, 0.6, '-0.9 -0.4 1.8 1.6'], accent: [0, 0.6, '-0.9 -0.4 1.8 1.6'], fermata: [0, 1.6, '-1.3 -0.1 2.6 1.9'] };
+function articButton(kind, on, onclick) {
+  const b = document.createElement('button');
+  const [x, y, vb] = ARTIC_ICON[kind];
+  b.title = ARTIC_LABELS[kind];
+  b.innerHTML = `<svg viewBox="${vb}" width="26" height="22">${articSvg({ kind, x, y })}</svg>`;
+  b.classList.toggle('on', on);
+  b.onclick = onclick;
+  return b;
+}
+function buildArticButtons(s) {
+  const row = $('edArt');
+  row.innerHTML = '<span class="lbl">Artikülasyon</span>';
+  for (const k of ARTICS) row.appendChild(articButton(k, (s.artic || []).includes(k), () => editSel(x => { toggleArtic(x, k); })));
+}
+/** Toplu seçim: seçili notaların hepsinde varsa kaldırır, yoksa hepsine ekler */
+function buildMultiArtic(notes) {
+  const row = $('mArtRow');
+  row.innerHTML = '<span class="lbl">Artikülasyon</span>';
+  for (const k of ARTICS) {
+    const all = notes.length > 0 && notes.every(n => (n.artic || []).includes(k));
+    row.appendChild(articButton(k, all, () => {
+      multiEdit(ids => { for (const n of doc.symbols) if (ids.includes(n.id) && n.type === 'note') toggleArtic(n, k, !all); });
+      updateMultiBar();
+    }));
   }
 }
 // seçili notayı sağındaki notanın çarpması yap
