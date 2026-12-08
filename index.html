@@ -14,31 +14,23 @@
 </head>
 <body>
   <header class="toolbar">
-    <button id="libBtn" class="libbtn" title="Defter: tüm eserler">▤ Defter</button>
-    <input id="title" class="title" value="Adsız" aria-label="Eser adı">
-    <div class="group modes" role="radiogroup" aria-label="Araç">
-      <button data-mode="pen" class="active" title="Kalem: yaz">✎ Kalem</button>
-      <button data-mode="erase" title="Silgi: üstünden geç">⌫ Silgi</button>
-      <button data-mode="select" title="Seç: dokunup düzenle">☝ Seç</button>
-      <button data-mode="teach" title="Öğret: el yazını tanıt">✦ Öğret</button>
+    <div class="tb-left">
+      <button id="libBtn" class="tb-icon libbtn" title="Defter: tüm eserler" aria-label="Defter"><i data-icon="defter"></i></button>
+      <div class="tb-title"><input id="title" class="title" value="Adsız" aria-label="Eser adı"><span id="tbSub" class="tb-sub" title="Künye"></span></div>
     </div>
-    <div class="group">
-      <button id="graceBtn" title="Çarpma: açıkken yazılan notalar çarpma notası olur (sağındaki notaya bağlanır)">♪ Çarpma</button>
-      <button id="sozBtn" title="Söz: güfteyi kalemle ya da klavyeyle notalara yaz">Söz</button>
+    <div class="tb-tools" role="radiogroup" aria-label="Araç">
+      <button data-mode="pen" class="active" title="Kalem: yaz"><i data-icon="pen"></i><span>Kalem</span></button>
+      <button data-mode="erase" title="Silgi: üstünden geç"><i data-icon="eraser"></i><span>Silgi</span></button>
+      <button data-mode="select" title="Seç: dokunup düzenle"><i data-icon="select"></i><span>Seç</span></button>
+      <button id="sozBtn" title="Söz: güfteyi kalemle ya da klavyeyle notalara yaz"><i data-icon="text"></i><span>Söz</span></button>
+      <button id="graceBtn" title="Çarpma: açıkken yazılan notalar çarpma notası olur (sağındaki notaya bağlanır)"><i data-icon="grace"></i><span>Çarpma</span></button>
     </div>
-    <div class="group">
-      <button id="undo" title="Geri al">↶</button>
-      <button id="redo" title="Yinele">↷</button>
-    </div>
-    <div class="group">
-      <button id="play" class="primary" title="Çal / Durdur">▶ Çal</button>
-    </div>
-    <div class="group">
-      <button id="systemBtn" class="icon" title="Yazım sistemi">AEU</button>
-      <button id="lockBtn" class="icon" title="Ekran kilidi: yazarken bilek/avuç ekranı kaydırmasın, yakınlaştırmasın">🔓</button>
-      <button id="themeBtn" class="icon" title="Gece / gündüz">☾</button>
-      <button id="fullBtn" class="icon" title="Tam ekran">⛶</button>
-      <button id="menuBtn" class="icon" title="Menü">☰</button>
+    <div class="tb-right">
+      <button id="undo" class="tb-icon" title="Geri al" aria-label="Geri al"><i data-icon="undo"></i></button>
+      <button id="redo" class="tb-icon" title="Yinele" aria-label="Yinele"><i data-icon="redo"></i></button>
+      <button id="lockBtn" class="tb-icon" title="Ekran kilidi: yazarken bilek/avuç ekranı kaydırmasın, yakınlaştırmasın" aria-label="Ekran kilidi"><i data-icon="unlock"></i></button>
+      <button id="play" class="tb-play" title="Çal / Durdur"><i data-icon="play"></i><span>Çal</span></button>
+      <button id="menuBtn" class="tb-icon" title="Menü: eser, ayarlar, yardım" aria-label="Menü"><i data-icon="dots"></i></button>
     </div>
   </header>
 
@@ -142,6 +134,11 @@
   <dialog id="menu">
     <form method="dialog" class="menu">
       <h2>Nota Defteri</h2>
+      <div class="quick">
+        <button type="button" data-mode="teach" id="teachModeBtn" title="Öğret: el yazını tanıt"><i data-icon="teach"></i><span>Öğret</span></button>
+        <button type="button" id="themeBtn" title="Gece / gündüz"><i data-icon="moon"></i><span>Gece</span></button>
+        <button type="button" id="fullBtn" title="Tam ekran"><i data-icon="maximize"></i><span>Tam ekran</span></button>
+      </div>
       <div class="grid">
         <label>Yazım sistemi (bu nota)
           <select id="system">

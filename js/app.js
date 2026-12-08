@@ -21,6 +21,7 @@ import { importMuseScore } from './importmscx.js';
 import { kunyeOf, hasKunye, setKunye, kunyeHtml } from './kunye.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import * as Veri from './veritoplama.js';
+import { fillIcons, setButton } from './icons.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
@@ -466,7 +467,8 @@ function render() {
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
   updateKunyeBar();
-  if ($('systemBtn')) updateSystemBtn();
+  if (byId('systemBtn')) updateSystemBtn();
+  updateTbSub();
 }
 
 // ---------- künye ----------
@@ -477,6 +479,11 @@ function updateKunyeBar() {
   if (html !== kunyeShown) { kunyeShown = html; $('kunyeBar').innerHTML = html; }
   if (document.body.classList.contains('kunye-on') !== on) { document.body.classList.toggle('kunye-on', on); requestAnimationFrame(() => render()); }
 }
+/** Çubukta eser adının altındaki kısa satır: usûl · yazım sistemi */
+function updateTbSub() {
+  const k = kunyeOf(doc), t = (k.usul ? k.usul + ' · ' : '') + ((doc.system || 'aeu') === 'aeu' ? 'AEU' : 'Batı');
+  const el = $('tbSub'); if (el.textContent !== t) el.textContent = t;
+}
 function openKunye() {
   const k = kunyeOf(doc);
   for (const f of ['title', 'subtitle', 'usul', 'composer', 'lyricist']) $('k_' + f).value = f === 'title' && k.title === 'Adsız' ? '' : k[f];
@@ -485,6 +492,7 @@ function openKunye() {
 }
 $('kunyeBtn').onclick = openKunye;
 $('kunyeBar').onclick = openKunye;
+$('tbSub').onclick = openKunye;
 $('kunyeApply').onclick = () => {
   const f = {};
   for (const k of ['title', 'subtitle', 'usul', 'composer', 'lyricist']) f[k] = $('k_' + k).value;
@@ -607,7 +615,7 @@ function setLock(on) {
   settings.lock = on; saveSettings();
   document.body.classList.toggle('locked', on);
   const b = $('lockBtn');
-  b.textContent = on ? '🔒' : '🔓';
+  setButton(b, on ? 'lock' : 'unlock');
   b.classList.toggle('on', on);
 }
 function isPalm(e) { return e.pointerType === 'touch' && (e.width > 45 || e.height > 45); }
@@ -2069,7 +2077,7 @@ function startPlayback(fromId = null) {
   let from = 0;
   if (fromId) { const ev = events.find(e => e.syms.some(s => s.id === fromId)); if (ev) from = ev.time; }
   const btn = $('play');
-  btn.classList.add('playing'); btn.textContent = '■ Durdur';
+  btn.classList.add('playing'); setButton(btn, 'stop', 'Durdur');
   let lastStaff = -1;
   stopPlayback = playEvents(events, doc.tempo, ids => {
     musicG.querySelectorAll('.playing').forEach(el => el.classList.remove('playing'));
@@ -2087,12 +2095,15 @@ function startPlayback(fromId = null) {
         if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
       }
     }
-  }, () => { stopPlayback = null; btn.classList.remove('playing'); btn.textContent = '▶ Çal'; }, loopBeats ? 0 : from, { loopBeats });
+  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats });
   if (loopBeats) toast('Döngü çalınıyor — durdurmak için ■');
   const origStop = stopPlayback;
-  stopPlayback = () => { origStop(); btn.classList.remove('playing'); btn.textContent = '▶ Çal'; };
+  stopPlayback = () => { origStop(); btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); };
 }
 $('play').onclick = () => startPlayback(null);
+// menüdeki Öğret: modu seçince menü kapanır
+$('teachModeBtn').addEventListener('click', () => $('menu').close());
+fillIcons();
 
 // ---------- araç çubuğu ----------
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
@@ -2981,7 +2992,7 @@ function applyTheme() {
   if (settings.theme === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', settings.theme);
   const dark = effectiveDark();
-  $('themeBtn').textContent = dark ? '☀' : '☾';
+  setButton($('themeBtn'), dark ? 'sun' : 'moon', dark ? 'Gündüz' : 'Gece');
   $('themeBtn').title = dark ? 'Gündüz moduna geç' : 'Gece moduna geç';
   document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#1f1d1a' : '#f6f2e8');
   $('theme').value = settings.theme;
@@ -3010,7 +3021,7 @@ const fsEl = document.documentElement;
 const fsSupported = !!(document.fullscreenEnabled || document.webkitFullscreenEnabled);
 function inFullscreen() { return !!(document.fullscreenElement || document.webkitFullscreenElement); }
 function updateFullBtn() {
-  $('fullBtn').textContent = inFullscreen() ? '🗗' : '⛶';
+  setButton($('fullBtn'), inFullscreen() ? 'minimize' : 'maximize', inFullscreen() ? 'Tam ekrandan çık' : 'Tam ekran');
   $('fullBtn').title = inFullscreen() ? 'Tam ekrandan çık' : 'Tam ekran';
 }
 // ana ekrana eklenmiş uygulama zaten tam ekran açılır: düğmeye gerek yok
