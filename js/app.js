@@ -20,6 +20,7 @@ import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
 import { kunyeOf, hasKunye, setKunye, kunyeHtml } from './kunye.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
+import * as Veri from './veritoplama.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
@@ -79,6 +80,8 @@ let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol 
 let rhythm = null;        // ritim toplama modu (aşağıda)
 let calib = null;         // "Kendini tanıt" modu (aşağıda)
 let wlib = null;
+let veri = null;          // veri toplama oturumu (aşağıda); temp: geçici porte (porte boyu / örnekler)
+const tempVeri = () => !!(veri && veri.temp);
 let lastRest = null;       // az önce tanınan kollu sus (geç çizilen kanca eklenebilir)
 let lastBar = null;        // az önce tanınan tek ölçü çizgisi (arıza sapı olabilir)          // yazım kütüphanesi modu (aşağıda)
 
@@ -108,7 +111,7 @@ function changed() {
   const ids = new Set(doc.symbols.map(s => s.id));
   doc.symbols = doc.symbols.filter(s => s.type !== 'slur' || (ids.has(s.from) && ids.has(s.to)));
   // ölçü işareti varsa ölçü dolunca çizgi kendiliğinden (yazım kütüphanesi/öğret modlarında kapalı)
-  if (settings.autoBars && !(rhythm || calib || wlib)) autoBarlines(doc, newId);
+  if (settings.autoBars && !(rhythm || calib || wlib || tempVeri())) autoBarlines(doc, newId);
   fixSpacing();
   normalizeLayout();
   spaceSigs.set(doc, spacingSigs());
@@ -116,6 +119,7 @@ function changed() {
   if (rhythm) rhythmStatus();
   if (calib) calibStatus();
   if (wlib) wlibStatus();
+  if (veri) veriChanged();
   if (multi.size) { const ids = new Set(doc.symbols.map(s => s.id)); multi = new Set([...multi].filter(id => ids.has(id))); }
   updateMultiBar();
   clearTimeout(saveTimer);
@@ -134,7 +138,7 @@ onStoreFail(keys => { if (keys.some(k => k.startsWith('nd.doc.'))) saveBanner(tr
 onStoreOk(keys => { if (keys.includes('nd.doc.' + docId)) saveBanner(false); });
 function saveNow() {
   clearTimeout(saveTimer);
-  if (rhythm || calib || wlib) return; // ritim toplama / kendini tanıt / kütüphane: geçici porte, eser kaydedilmez
+  if (rhythm || calib || wlib || veri) return; // ritim toplama / kendini tanıt / kütüphane / veri toplama: eser kaydedilmez
   const ok = Lib.saveDoc(library, docId, doc, undoStack.slice(-UNDO_DISK), redoStack);
   if (!ok) saveBanner(true);
   else if (!usingIndexedDB()) saveBanner(false);
@@ -146,6 +150,7 @@ window.addEventListener('pagehide', saveOnHide);
 
 // ---------- defter ----------
 function openPiece(id) {
+  if (veri) pauseVeri();
   if (rhythm) stopRhythm();
   if (calib) stopCalib(false);
   if (wlib) stopWlib();
@@ -171,6 +176,7 @@ function addPiece(d) {
   openPiece(id);
 }
 function newPiece() {
+  if (veri) pauseVeri();
   if (rhythm) stopRhythm();
   if (calib) stopCalib(false);
   if (wlib) stopWlib();
@@ -229,7 +235,7 @@ function renderLibrary() {
     list.appendChild(row);
   }
 }
-$('libBtn').onclick = () => { if (rhythm) stopRhythm(); if (calib) stopCalib(false); if (wlib) stopWlib(); finalizeGroup(); renderLibrary(); $('library').showModal(); };
+$('libBtn').onclick = () => { if (veri) pauseVeri(); if (rhythm) stopRhythm(); if (calib) stopCalib(false); if (wlib) stopWlib(); finalizeGroup(); renderLibrary(); $('library').showModal(); };
 $('libNew').onclick = () => { newPiece(); $('library').close(); };
 $('libImport').onclick = () => $('fileInput').click();
 
@@ -279,6 +285,7 @@ function saveRecLog() {
 function logRec(entry) {
   try {
     const e = { t: Date.now(), system: doc.system, zoom: settings.zoom, ...entry };
+    if (veri) veriLog(e);
     recLog.push(e);
     recChars += JSON.stringify(e).length + 1;
     while (recChars > REC_MAX_CHARS && recLog.length > 50) {
@@ -321,7 +328,7 @@ function spacingSigs() {
   return doc.staves.map((_, si) => rowSignature(doc, si, zonesFor(doc, si).musicStart, courtesy));
 }
 function fixSpacing(all = false) {
-  if ((!settings.fixedSpacing && !all) || rhythm || calib || wlib) return false;
+  if ((!settings.fixedSpacing && !all) || rhythm || calib || wlib || tempVeri()) return false;
   const old = spaceSigs.get(doc);
   if (!old && !all) return false;
   const courtesy = courtesyAccs(doc);
@@ -429,7 +436,7 @@ function render() {
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
   scaleG.setAttribute('transform', `scale(${s})`);
-  const special = !!(rhythm || calib || wlib);
+  const special = !!(rhythm || calib || wlib || tempVeri());
   const scroll = isScroll(doc) && !special;
   headSig = scroll ? headSigAt(headerX()) : null;
   drawnView = viewWindow();
@@ -858,7 +865,7 @@ function addStrokeToGroup(st) {
   st.t1 = Date.now();
   const box = strokeBox(st.pts);
   const staff = staffOfY((box.minY + box.maxY) / 2);
-  if (rhythm || calib || wlib) (rhythm || calib || wlib).strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
+  if (rhythm || calib || wlib || veri) (rhythm || calib || wlib || veri).strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
   if (group) {
     const gap = Math.max(box.minX - group.box.maxX, group.box.minX - box.maxX, 0);
     if (staff !== group.staff || gap > 2.5) finalizeGroup();
@@ -1129,7 +1136,7 @@ function eraseAt(pt) {
   pendingAcc = pendingAcc.filter(p => !(p.staff === staff && Math.abs(p.x - 0.5 - lp.x) < 1 && Math.abs(p.y - lp.y) < 1.5));
 }
 function commitErase() {
-  if (rhythm || calib || wlib) (rhythm || calib || wlib).erases++;
+  if (rhythm || calib || wlib || veri) (rhythm || calib || wlib || veri).erases++;
   const ids = eraseBatch ? [...eraseBatch.ids] : [];
   const keyItems = eraseBatch && eraseBatch.keyItems ? [...eraseBatch.keyItems] : [];
   eraseBatch = null;
@@ -1451,7 +1458,7 @@ $('editor').addEventListener('click', e => {
     const h = s.heads.find(h => h.p === selectedHeadP) || s.heads[0];
     const next = b.dataset.acc || null;
     // el yazısından tanınmış arıza başka bir arızaya düzeltildi → bu yazımı doğru adıyla öğren
-    if (h.accInk && h.acc && next && next !== h.acc) {
+    if (h.accInk && h.acc && next && next !== h.acc && !veri) {
       templates.push({ name: next, strokes: h.accInk.map(st => st.map(([x, y]) => ({ x, y }))) });
       store.set('nd.templates', templates);
       pd = createPDollar(templates);
@@ -2090,6 +2097,7 @@ $('play').onclick = () => startPlayback(null);
 // ---------- araç çubuğu ----------
 document.querySelectorAll('[data-mode]').forEach(b => b.onclick = () => setMode(b.dataset.mode));
 function setMode(m) {
+  if (m === 'teach' && veri) { toast('Veri toplama sırasında Öğret kapalı'); return; }
   finalizeGroup();
   mode = m;
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
@@ -2104,7 +2112,7 @@ $('undo').onclick = () => {
   if (!undoStack.length) return;
   redoStack.push(snapshot());
   const prev = doc.symbols;
-  if (rhythm || calib || wlib) (rhythm || calib || wlib).undos++;
+  if (rhythm || calib || wlib || veri) (rhythm || calib || wlib || veri).undos++;
   doc = restore(undoStack.pop());
   // geri alınan tanıma (yeni oluşan sembol yok oldu): tanıyıcı yanlış anlamış olabilir
   const now = new Set(doc.symbols.map(x => x.id)), seen = new Set();
@@ -2149,8 +2157,11 @@ function syncMenu() {
   $('sound').checked = settings.sound;
   $('finger').checked = settings.finger;
 }
-function saveSettings() { store.set('nd.settings', settings); }
-$('menuBtn').onclick = () => { finalizeGroup(); syncMenu(); $('menu').showModal(); };
+function saveSettings() { store.set('nd.settings', veri ? veri.stash.settings : settings); } // oturumda kullanıcının kendi ayarları korunur
+$('menuBtn').onclick = () => {
+  if (veri) { if (!confirm('Veri toplamaya ara verilsin mi? Menüden "Veri toplama" ile kaldığınız yerden devam edebilirsiniz.')) return; pauseVeri(); }
+  finalizeGroup(); syncMenu(); $('menu').showModal();
+};
 $('system').onchange = () => {
   pushUndo(); doc.system = $('system').value; accButtonsFor = null; changed();
   toast(doc.system === 'aeu' ? 'Türk mûsikîsi (AEU): ♭ = küçük mücenneb, ♯ = bakiye' : 'Batı müziği: ♭ ♯ yarım ses');
@@ -2570,6 +2581,179 @@ setTimeout(() => {
   if (document.querySelector('dialog[open]')) return;
   openCalibIntro(true);
 }, 1200);
+
+// ---------- veri toplama (geçici): başka yazarlardan, izinleriyle, tek akışta örnek ----------
+// Onay → porte boyu → örnekler → örnek nota → dosya. Oturum nd.veri'de saklanır; ara verilirse kaldığı yerden sürer.
+// Oturumda kişisel şablonlar ve profil kapalıdır, hiçbir şey öğrenilmez; ayarlar varsayılandır. Çıkınca hepsi geri gelir.
+const VERI_SETTINGS = { delay: 600, autoBars: true, fixedSpacing: true, showInk: false };
+let veriSaveTimer = 0;
+function veriSave(now = false) {
+  clearTimeout(veriSaveTimer); veriSaveTimer = 0;
+  const run = () => { if (veri) store.set(Veri.VERI_KEY, veri.sess); };
+  if (now) run(); else veriSaveTimer = setTimeout(run, 500);
+}
+function veriLog(e) {
+  const st = veri.sess.stage;
+  if (st !== 'guided' && st !== 'copy') return;
+  veri.sess.log.push({ ...e, vs: st, vi: st === 'guided' ? veri.sess.guided.i : veri.sess.copy.line });
+}
+function veriChanged() { veriBarTop(); }
+/** Çubuğun yüksekliği kadar porte aşağıda başlar */
+function veriBarTop() {
+  const bar = byId('rhythmBar');
+  if (bar) document.documentElement.style.setProperty('--vbar', (bar.getBoundingClientRect().bottom + 6) + 'px');
+}
+function veriEnter(sess) {
+  if (rhythm) stopRhythm();
+  if (calib) stopCalib(false);
+  if (wlib) stopWlib();
+  finalizeGroup(); saveNow();
+  veri = { sess, temp: false, strokes: [], erases: 0, undos: 0, cleared: [], stash: { doc, undo: undoStack, redo: redoStack, settings: { ...settings } } };
+  templates = []; pd = createPDollar([]); setProfile(null);
+  Object.assign(settings, VERI_SETTINGS);
+  if (sess.zoom) settings.zoom = sess.zoom;
+  if (mode !== 'pen') setMode('pen');
+  document.body.classList.add('rhythm', 'veri');
+}
+function veriLeave() {
+  if (!veri) return;
+  finalizeGroup();
+  veriSave(true);
+  const st = veri.stash;
+  doc = st.doc; undoStack = st.undo; redoStack = st.redo; pendingAcc = []; pendingGrace = [];
+  Object.assign(settings, st.settings);
+  veri = null;
+  saveSettings();
+  templates = store.get('nd.templates', []); pd = createPDollar(templates); setProfile(store.get('nd.profile', null));
+  document.body.classList.remove('rhythm', 'veri', 'wlib');
+  const bar = byId('rhythmBar'); if (bar) bar.remove();
+  updateUndoButtons(); changed();
+}
+function pauseVeri() {
+  if (!veri) return;
+  veriLeave();
+  toast('Ara verildi — menüden "Veri toplama" ile kaldığınız yerden devam edersiniz');
+}
+/** Geçici boş porte (porte boyu ve örnekler) */
+function veriBlank() {
+  finalizeGroup();
+  doc = newDoc(); doc.system = 'aeu'; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
+  veri.strokes = []; veri.erases = 0; veri.undos = 0;
+  updateUndoButtons(); changed();
+}
+function veriBar(html) {
+  let bar = byId('rhythmBar');
+  if (!bar) { bar = document.createElement('div'); bar.id = 'rhythmBar'; document.body.appendChild(bar); }
+  bar.innerHTML = html;
+  return bar;
+}
+const veriStep = st => `Adım ${Veri.STAGES.indexOf(st) + 1} / ${Veri.STAGES.length} · ${Veri.STAGE_NAMES[st]}`;
+/** Menüdeki düğme: yeni oturum ya da kaldığı yerden */
+function openVeri() {
+  const sess = store.get(Veri.VERI_KEY, null);
+  if (!sess) { veriConsent(Veri.newSession()); return; }
+  if (sess.stage === 'consent') { veriConsent(sess); return; }
+  if (sess.stage === 'done') { veriDone(sess); return; }
+  veriEnter(sess);
+  veriGo();
+}
+function veriGo() {
+  const st = veri.sess.stage;
+  if (st === 'size') veriSize();
+  else { const sess = veri.sess; veriLeave(); veriDone(sess); }
+}
+
+// 1) onay ve sorular
+function veriConsent(sess) {
+  let d = byId('veriDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'veriDlg'; document.body.appendChild(d); }
+  const qs = Veri.QUESTIONS.map(q => `<fieldset class="vq" data-q="${q.id}"><legend>${q.q}</legend>${q.a.map(([v, t]) =>
+    `<label><input type="radio" name="vq_${q.id}" value="${v}"${sess.answers[q.id] === v ? ' checked' : ''}> ${t}</label>`).join('')}</fieldset>`).join('');
+  d.innerHTML = `<form method="dialog" class="menu veridlg">
+    <h2>Veri toplama</h2>
+    <p class="vstep">${veriStep('consent')} · katılımcı kodu: <b>${sess.code}</b></p>
+    <div class="vconsent">${Veri.CONSENT_HTML}</div>
+    ${qs}
+    <label class="check"><input type="checkbox" id="vAgree"> Yukarıdakileri okudum; yazılarımın bu amaçla kaydedilmesini onaylıyorum.</label>
+    <p class="hint">Oturum yaklaşık 40 dakika sürer: önce porte boyutunu seçersiniz, sonra 64 kısa örnek yazarsınız, en sonda 16 ölçülük bir notayı kopyalarsınız. İstediğiniz an ara verebilirsiniz.</p>
+    <div class="buttons"><button type="button" id="vCancel">Vazgeç</button><button type="button" id="vStart" class="primary" disabled>Başla →</button></div>
+  </form>`;
+  const ready = () => d.querySelector('#vAgree').checked && Veri.QUESTIONS.every(q => d.querySelector(`input[name="vq_${q.id}"]:checked`));
+  d.querySelector('form').onchange = () => { d.querySelector('#vStart').disabled = !ready(); };
+  d.querySelector('#vCancel').onclick = () => d.close();
+  d.querySelector('#vStart').onclick = () => {
+    if (!ready()) return;
+    for (const q of Veri.QUESTIONS) sess.answers[q.id] = d.querySelector(`input[name="vq_${q.id}"]:checked`).value;
+    sess.consent = { version: Veri.CONSENT_VERSION, at: Date.now() };
+    sess.stage = 'size';
+    store.set(Veri.VERI_KEY, sess);
+    d.close();
+    veriEnter(sess);
+    veriGo();
+  };
+  d.showModal();
+}
+
+// 2) porte boyu: deneme yazısı kaydedilmez
+function veriSize() {
+  veri.temp = true;
+  veriBlank();
+  veriBar(`<div class="rtext"><div class="vstep">${veriStep('size')}</div>
+      <div class="rname">Rahat yazacağınız porte boyunu seçin</div>
+      <div class="rhint">Porteye birkaç nota yazıp deneyin, gerekirse boyutu değiştirin. Bu adımda yazdıklarınız kaydedilmez.</div>
+      <label class="vzoom">Porte boyutu <input type="range" id="vZoom" min="14" max="48" value="${settings.zoom}"></label></div>
+    <div class="rbtns"><button id="vClear">Temizle</button><button id="vPause">Ara ver</button><button id="vNext" class="primary">Devam →</button></div>`);
+  $('vZoom').oninput = () => { settings.zoom = veri.sess.zoom = +$('vZoom').value; render(); veriSave(); };
+  $('vClear').onclick = () => veriBlank();
+  $('vPause').onclick = () => pauseVeri();
+  $('vNext').onclick = () => {
+    veri.sess.zoom = settings.zoom;
+    veri.sess.stage = 'guided';
+    veriSave(true);
+    veriGo();
+  };
+  veriBarTop();
+}
+
+// 5) bitiş: dosyayı gönder / indir / sil
+function veriExport(sess) {
+  return JSON.stringify(Veri.buildExport(sess, {
+    ua: navigator.userAgent, screen: { w: screen.width, h: screen.height, dpr: window.devicePixelRatio || 1 },
+    settings: { ...VERI_SETTINGS, zoom: sess.zoom }, input: inputLog,
+  }));
+}
+function veriDone(sess) {
+  let d = byId('veriDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'veriDlg'; document.body.appendChild(d); }
+  const name = Veri.exportName(sess, new Date(sess.finished || Date.now()));
+  d.innerHTML = `<form method="dialog" class="menu veridlg">
+    <h2>Teşekkürler!</h2>
+    <p class="vstep">${veriStep('done')} · katılımcı kodu: <b>${sess.code}</b></p>
+    <p>Kaydınız hazır: <b>${name}</b></p>
+    <p class="hint">"Dosyayı gönder" ile dosyayı oturumu yürüten kişiye (WhatsApp, e-posta vb.) gönderin. Paylaşma menüsü açılmazsa "İndir" ile İndirilenler klasörüne kaydedip oradan gönderebilirsiniz. Gönderdikten sonra kaydı bu tabletten silebilirsiniz.</p>
+    <div class="buttons"><button type="button" id="vShare" class="primary">Dosyayı gönder</button><button type="button" id="vDown">İndir</button>
+      <button type="button" id="vDel" class="danger">Bu tabletten sil</button><button type="button" id="vClose">Kapat</button></div>
+  </form>`;
+  const text = () => veriExport(sess);
+  d.querySelector('#vShare').onclick = async () => {
+    try {
+      const file = new File([text()], name, { type: 'application/json' });
+      if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+    } catch (e) { if (e && e.name === 'AbortError') return; }
+    download(name, text(), 'application/json');
+    toast('Paylaşma açılamadı; dosya İndirilenler klasörüne kaydedildi');
+  };
+  d.querySelector('#vDown').onclick = () => download(name, text(), 'application/json');
+  d.querySelector('#vDel').onclick = () => {
+    if (!confirm(`${sess.code} kodlu kayıt bu tabletten silinsin mi? Göndermediyseniz kayıt kaybolur.`)) return;
+    store.set(Veri.VERI_KEY, null);
+    d.close();
+    toast('Kayıt silindi. Yeni katılımcı için menüden "Veri toplama"ya basın.');
+  };
+  d.querySelector('#vClose').onclick = () => d.close();
+  if (!d.open) d.showModal();
+}
+$('veriBtn').onclick = () => { $('menu').close(); openVeri(); };
 
 $('collectBtn').onclick = () => {
   $('menu').close();

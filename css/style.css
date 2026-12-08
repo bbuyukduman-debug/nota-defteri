@@ -273,6 +273,19 @@ dialog#library { max-width: min(760px, calc(100% - 24px)); width: 100%; }
   padding: 8px 12px; background: var(--panel); color: var(--panel-text); border-bottom: 1px solid var(--line); box-sizing: border-box; }
 body.rhythm .sheet { top: 186px; }
 body.wlib .sheet { top: 214px; }
+/* veri toplama (geçici) */
+body.veri .sheet, body.kunye-on.veri .sheet { top: var(--vbar, 214px); }
+body.kunye-on.veri #kunyeBar { display: none; }
+dialog#veriDlg { max-width: min(720px, calc(100% - 24px)); width: 100%; }
+.veridlg .vconsent { max-height: 38vh; overflow: auto; font-size: 15px; line-height: 1.45; border: 1px solid var(--line); border-radius: 10px; padding: 4px 12px; }
+.veridlg .vq { border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px 10px; display: flex; flex-wrap: wrap; gap: 6px 16px; }
+.veridlg .vq legend { font-weight: 700; padding: 0 4px; }
+.veridlg .vq label { display: flex; flex-direction: row; align-items: center; gap: 6px; font-size: 15px; }
+.vstep { font-size: 13px; opacity: .75; margin: 0; }
+#rhythmBar .vstep { margin-bottom: 2px; }
+#rhythmBar .vzoom { display: flex; align-items: center; gap: 8px; margin-top: 6px; font-size: 14px; }
+#rhythmBar .vzoom input { width: min(320px, 50vw); }
+#rhythmBar .vnote { font-size: 14px; font-weight: 600; margin-top: 3px; color: var(--accent); }
 #rhythmBar .wsel { display: flex; gap: 6px; margin-top: 4px; flex-wrap: wrap; }
 #rhythmBar .wsel select { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
 #rhythmBar .wsel select option { color: #111; }
