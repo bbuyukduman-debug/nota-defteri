@@ -167,6 +167,31 @@ export function transposeDiatonic(doc, ids, n) {
   return doc;
 }
 
+// ---------- notayı kalemle sürükleyerek perde değiştirme (Seç modu) ----------
+/** Sürüklemenin başı: oynatılacak başların ilk perdeleri. headP verilirse tek notada yalnız o baş oynar. */
+export function pitchDragStart(doc, ids, headP = null) {
+  const set = new Set(ids), snap = [];
+  for (const s of doc.symbols) {
+    if (!set.has(s.id) || s.type !== 'note') continue;
+    s.heads.forEach((h, i) => { if (headP == null || ids.length > 1 || h.p === headP) snap.push({ id: s.id, i, p: h.p }); });
+    if (headP == null || ids.length > 1) (s.graces || []).forEach((g, i) => snap.push({ id: s.id, g: i, p: g.p }));
+  }
+  return snap;
+}
+/** Sürüklenen basamak sayısını uygula (ilk perdeye göre; arızalar korunur) */
+export function pitchDragApply(doc, snap, steps) {
+  const byId = new Map(doc.symbols.map(s => [s.id, s]));
+  for (const r of snap) {
+    const s = byId.get(r.id);
+    if (!s) continue;
+    if (r.g != null) { if (s.graces && s.graces[r.g]) s.graces[r.g].p = r.p + steps; }
+    else if (s.heads[r.i]) s.heads[r.i].p = r.p + steps;
+  }
+  return doc;
+}
+/** Dikey sürüklemeden basamak: yarım aralık (0,5) = bir basamak, yukarı artı */
+export const dragSteps = dy => Math.round(-dy / 0.5) || 0;
+
 // ---------- kromatik transpoze: AEU komayla (oktav 53 koma), Batı yarım sesle (oktav 12) ----------
 const AEU_BASE = [0, 9, 18, 22, 31, 40, 49];           // Do Re Mi Fa Sol La Si (koma)
 const WEST_BASE = [0, 2, 4, 5, 7, 9, 11];              // yarım ses

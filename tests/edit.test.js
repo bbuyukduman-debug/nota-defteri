@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps } from '../js/edit.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -209,6 +209,24 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   transposeChromatic(d, ['a', 'b', 'c', 'd', 'e', 'f'], -13);
   check('AEU +13 / -13 sesleri geri getirir', sounding(d), s0);
   check('belge biçimi değişmedi', migrate(JSON.parse(JSON.stringify(d))).version, 2);
+}
+
+
+// ---- kalemle sürükleyerek perde ----
+{
+  const d = newDoc('scroll');
+  d.symbols.push({ id: 'a', type: 'note', staff: 0, x: 5, dur: 'q', heads: [{ p: 2, acc: 'b4' }, { p: 4 }] });
+  d.symbols.push({ id: 'b', type: 'note', staff: 0, x: 7, dur: 'q', heads: [{ p: 6 }], graces: [{ p: 7 }] });
+  check('basamak: yarım aralık = 1, yukarı artı', [dragSteps(-0.5), dragSteps(0.74), dragSteps(0.1), dragSteps(-1.3)], [1, -1, 0, 3]);
+  const s1 = pitchDragStart(d, ['a'], 4);
+  pitchDragApply(d, s1, 2);
+  check('akorda yalnız tutulan baş oynar, arıza korunur', d.symbols[0].heads, [{ p: 2, acc: 'b4' }, { p: 6 }]);
+  pitchDragApply(d, s1, -1);
+  check('ilk perdeye göre uygulanır', d.symbols[0].heads.map(h => h.p), [2, 3]);
+  pitchDragApply(d, s1, 0);
+  const s2 = pitchDragStart(d, ['a', 'b']);
+  pitchDragApply(d, s2, -2);
+  check('seçili notaların hepsi (çarpmalarıyla) oynar', [d.symbols[0].heads.map(h => h.p), d.symbols[1].heads[0].p, d.symbols[1].graces[0].p], [[0, 2], 4, 5]);
 }
 
 console.log(`\nToplu düzenleme: ${pass} geçti, ${fail} kaldı`);

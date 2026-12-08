@@ -27,7 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
-import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -796,6 +796,12 @@ svg.addEventListener('pointerdown', e => {
       current = { id: e.pointerId, drag: true, part, sym: ss, x0: pt.x, sx: ss.x, ex: ss.type === 'hairpin' ? hairEnd(ss) : ss.endX, moved: false, rect };
       return;
     }
+    // nota başından tutulursa: yukarı/aşağı sürükleyerek perde (seçiliyse bütün seçili notalar)
+    const nh = noteHeadAt(pt);
+    if (nh) {
+      current = { id: e.pointerId, pitch: true, nh, y0: pt.y, tap: pt, steps: 0, snap: null, rect, t0: Date.now() };
+      return;
+    }
     // dokunuş ya da kement: kalkışta karar verilir; kıpırdamadan uzun basış → yazı
     const el = document.createElementNS(NS, 'polyline');
     el.setAttribute('class', 'lassoline');
@@ -847,6 +853,7 @@ svg.addEventListener('pointermove', e => {
     eraseBatch = eraseBatch || { ids: new Set() };
     for (const p of current.pts) eraseAt(p);
   }
+  if (current.pitch) { pitchDragMove(current, eventPoint(e, current.rect)); return; }
   if (current.drag) {
     const c = current, dx = eventPoint(e, c.rect).x - c.x0;
     if (!c.moved && Math.abs(dx) < 0.3) return;
@@ -889,6 +896,7 @@ function finishCurrent() {
   current = null;
   if (!st) return;
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
+  if (st.pitch) { pitchDragEnd(st); return; }
   if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) { st.el.remove(); commitErase(); return; }
   if (st.pts.length < 2) { st.el.remove(); return; }
@@ -915,6 +923,7 @@ function endPointer(e) {
   const st = current;
   current = null;
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
+  if (st.pitch) { pitchDragEnd(st); return; }
   if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) {
     st.el.remove();
@@ -1274,6 +1283,41 @@ function handleSelectTap(pt) {
 }
 
 function selSym() { return doc.symbols.find(s => s.id === selected); }
+
+// ---------- notayı kalemle sürükleyerek perde değiştirme ----------
+/** Dokunulan yer bir nota başının üstündeyse { id, p } */
+function noteHeadAt(pt) {
+  const { hit, lp } = hitTest(pt);
+  if (!hit || hit.g.type !== 'note') return null;
+  let best = null, bd = Infinity;
+  for (const h of hit.g.heads) {
+    const d = Math.hypot((lp.x - h.x) / 1.1, (lp.y - h.y) / 0.75);
+    if (d < 1 && d < bd) { bd = d; best = h; }
+  }
+  return best ? { id: hit.id, p: best.p } : null;
+}
+function pitchDragMove(c, pt) {
+  const steps = dragSteps(pt.y - c.y0);
+  if (steps === c.steps) return;
+  if (!c.snap) {
+    pushUndo();
+    const group = multi.has(c.nh.id) ? [...multi] : [c.nh.id];
+    c.snap = pitchDragStart(doc, group, group.length > 1 ? null : c.nh.p);
+    if (!multi.has(c.nh.id)) { if (multi.size) { multi = new Set(); updateMultiBar(); } $('editor').hidden = true; selected = c.nh.id; selectedHeadP = c.nh.p; }
+  }
+  c.steps = steps;
+  pitchDragApply(doc, c.snap, steps);
+  if (!multi.size) selectedHeadP = c.nh.p + steps;
+  render();
+  if (settings.sound) preview(pitchesForNote(doc, c.nh.id).map(p => p.midi), 0.3);
+}
+function pitchDragEnd(c) {
+  if (!c.snap) { if (multi.has(c.nh.id)) return; handleSelectTap(c.tap); return; }
+  if (!c.steps) { undoStack.pop(); updateUndoButtons(); render(); return; }
+  changed();
+  if (!multi.size) openEditor();
+  toast(`${Math.abs(c.steps)} basamak ${c.steps > 0 ? 'yukarı' : 'aşağı'}`);
+}
 
 // ---------- çoklu seçim ve toplu düzenleme ----------
 let clip = store.get('nd.clip', null); // pano: başka esere de yapıştırılabilir
@@ -3208,6 +3252,7 @@ window.__nd = {
   get doc() { return doc; },
   layouts: () => layouts,
   finalize: finalizeGroup,
+  render, setMode: m => setMode(m),
   draw(strokes, staff = 0) {
     const rect = svg.getBoundingClientRect();
     for (const s of strokes) {
