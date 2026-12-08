@@ -481,6 +481,7 @@ export function recognizeGroup(strokes, ctx) {
   promoteStemBlobs(prims);
   compositeHead(prims, strokes);
   dashHeads(prims);
+  fillHollowHeads(prims);
   let heads = prims.filter(p => p.kind === 'head');
 
   // üst üste binen başları birleştir (önce boş çizip sonra içini doldurma)
@@ -504,6 +505,19 @@ function dashHeads(prims) {
   for (const p of prims) {
     if (p.kind !== 'curve' || !p.dash || heads.some(h => overlap(h.box, p.box) > 0.3)) continue;
     p.kind = 'head'; p.filled = true;
+  }
+}
+/** Boş başın üstüne SONRADAN atılan çizgi (başı çapraz kesen kısa düz çizgi) ya da içini kaplayan iri nokta başı
+ *  doldurur (Samsung kaydı 08.12: baş önce halka, sonra tek çizgiyle karalanıyor; ikilik sanılıyordu). Halkadan
+ *  önce kalemin değdiği yer (nokta) başı doldurmaz: o birlik/ikiliktir. */
+function fillHollowHeads(prims) {
+  for (const h of prims) {
+    if (h.kind !== 'head' || h.filled) continue;
+    const cx = h.box.cx, cy = h.box.cy;
+    const filler = prims.find(p => p !== h && !p.stem && p.strokeIndex > h.strokeIndex && p.f.maxDim <= 1.1 && overlap(h.box, p.box) > 0.5 &&
+      ((p.kind === 'dot' && p.f.maxDim >= 0.35) ||
+       (p.f.straight >= 0.7 && p.f.L >= 0.5 && p.box.minX < cx && p.box.maxX > cx && p.box.minY < cy && p.box.maxY > cy)));
+    if (filler) { h.filled = true; prims.splice(prims.indexOf(filler), 1); }
   }
 }
 function markFlatBowls(prims, aeu) {

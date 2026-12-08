@@ -33,5 +33,11 @@ check('soldaki nokta arıza değil', notes([tap(9.2, 2.5), blob(10, 2.5), line([
 }
 // gerçek uzatma noktası yerinde kalır
 check('başın sağındaki nokta: noktalı dörtlük', notes([blob(10, 2.5), line([10.3, 2.4], [10.3, -1]), tap(10.9, 2.3)]), ['q.:3']);
+// boş halka sonra çapraz çizgiyle karalanmış: dörtlük; halkadan önce değen nokta ise başı doldurmaz
+{
+  const r = ring(10, 1.0, 0.33, 0.25, 1.05);
+  check('halka + üstüne çizgi: dörtlük', notes([r, line([9.75, 1.2], [10.3, 0.8]), line([9.7, 1.1], [9.7, 3.4])]), ['q:6']);
+  check('önce nokta sonra halka: ikilik', notes([tap(10, 1.0), r, line([9.7, 1.1], [9.7, 3.4])]), ['h:6']);
+}
 console.log(`\nSamsung biçimleri: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
