@@ -1953,6 +1953,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     if (used.has(p) || p.kind !== 'dot') continue;
     // sapla aynı hamledeki uç kuyruğu (kalem kalkarken) uzatma noktası değildir; nokta ayrı hamlede yazılır
     if (prims.some(v => (v.kind === 'vline' || v.stem) && v.strokeIndex === p.strokeIndex)) { used.add(p); continue; }
+    // başka bir başın üstündeki nokta (o başı yazmadan önce kalemin değdiği yer) uzatma noktası değildir
+    // (sapa göre yerleştirilmiş başın kutusu varsayımsaldır: mürekkebin kendi kutusuna bakılır)
+    if (heads.some(h => { const b = h.promoted && h.pts ? bbox(h.pts) : h.box; return p.box.cx > b.minX - 0.1 && p.box.cx < b.maxX + 0.1 && p.box.cy > b.minY - 0.1 && p.box.cy < b.maxY + 0.1; })) { used.add(p); continue; }
     const g = groups.find(g => g.heads.some(h => p.box.cx - h.box.maxX > -0.1 && p.box.cx - h.box.maxX < 2.0 && Math.abs(p.box.cy - h.box.cy) < 1.0));
     if (g) { dots.set(g, Math.min(2, (dots.get(g) || 0) + 1)); used.add(p); }
   }

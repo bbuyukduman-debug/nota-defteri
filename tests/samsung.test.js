@@ -26,6 +26,11 @@ const notes = st => { const r = recognizeGroup(st, ctx()); const o = r.ops.find(
 }
 // başın solundaki kalem dokunuşu arıza değil
 check('soldaki nokta arıza değil', notes([tap(9.2, 2.5), blob(10, 2.5), line([10.3, 2.4], [10.3, -1])]), ['q:3']);
+// ikinci başın üstüne düşen dokunuş birincinin uzatma noktası değil
+{
+  const st = [blob(10, 2.5), tap(11.85, 2.45), blob(11.9, 2.5), line([10.3, 2.4], [10.3, 0]), line([12.2, 2.4], [12.2, 0]), line([10.3, 0], [12.2, 0])];
+  check('başın üstündeki nokta: noktasız sekizlikler', notes(st), ['8:3', '8:3']);
+}
 // gerçek uzatma noktası yerinde kalır
 check('başın sağındaki nokta: noktalı dörtlük', notes([blob(10, 2.5), line([10.3, 2.4], [10.3, -1]), tap(10.9, 2.3)]), ['q.:3']);
 console.log(`\nSamsung biçimleri: ${pass} geçti, ${fail} kaldı`);
