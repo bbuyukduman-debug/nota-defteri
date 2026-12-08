@@ -2532,13 +2532,17 @@ function wlibStatus() {
   el.textContent = `Tanınan: ${describeResult(syms)}  ${ok ? '✓' : '✗'}`;
   el.className = 'rstat ' + (ok ? 'ok' : 'bad');
 }
+/** Örneğin tanınan sonucu (kayıt için kısa biçim) */
+function libResult(syms) {
+  return syms.map(s => ({ type: s.type, dur: s.dur, dots: s.dots || 0, beam: s.beam || null, tuplet: s.tuplet || null, x: s.x != null ? Math.round(s.x * 100) / 100 : null, p: s.heads ? s.heads.map(h => h.p + (h.acc ? ':' + h.acc : '')) : null, kind: s.kind, num: s.num, den: s.den, accs: s.accs }));
+}
 async function wlibSave() {
   finalizeGroup();
   if (!wlib.strokes.length) { toast('Önce işareti yazın'); return; }
   const it = wlib.item, syms = doc.symbols.map(s => JSON.parse(JSON.stringify(s)));
   const ok = libMatches(it, syms);
   const sample = { kind: 'lib', label: it.id, cat: it.cat, strokes: wlib.strokes, ok, got: describeResult(syms),
-    result: syms.map(s => ({ type: s.type, dur: s.dur, dots: s.dots || 0, beam: s.beam || null, tuplet: s.tuplet || null, x: s.x != null ? Math.round(s.x * 100) / 100 : null, p: s.heads ? s.heads.map(h => h.p + (h.acc ? ':' + h.acc : '')) : null, kind: s.kind, num: s.num, den: s.den, accs: s.accs })),
+    result: libResult(syms),
     erases: wlib.erases, undos: wlib.undos, zoom: settings.zoom, delay: settings.delay, system: doc.system, t: Date.now() };
   if (!(await dbAdd(sample))) { toast('Kaydedilemedi — cihazda yer kalmamış olabilir; Dışa aktar ile yedekleyin', true); return; }
   // kişisel şablon (en yeni LIB_TPL_MAX tanesi)
@@ -2660,6 +2664,7 @@ function openVeri() {
 function veriGo() {
   const st = veri.sess.stage;
   if (st === 'size') veriSize();
+  else if (st === 'guided') veriGuided();
   else { const sess = veri.sess; veriLeave(); veriDone(sess); }
 }
 
@@ -2713,6 +2718,40 @@ function veriSize() {
     veriGo();
   };
   veriBarTop();
+}
+
+// 3) yönlendirmeli örnekler: sonuç ekranda görünür ama düzeltilmez; yanlış tanınsa da Sonraki
+function veriGuided() {
+  veri.temp = true;
+  const g = veri.sess.guided;
+  if (g.i >= g.order.length) { veri.sess.stage = 'copy'; veriSave(true); veriGo(); return; }
+  const it = LIB_ITEMS.find(i => i.id === g.order[g.i]);
+  veriBar(`<div class="rref">${libRef(it)}</div>
+    <div class="rtext"><div class="vstep">${veriStep('guided')} · örnek ${g.i + 1} / ${g.order.length}</div>
+      <div class="rname"></div><div class="rhint"></div>
+      <div class="vnote">Yazınca "Sonraki"ye basın. Yanlış tanınsa bile düzeltmeyin, "Sonraki"ye basın: yanlış tanınan örnekler bizim için en değerlileri. "Temizle"yi yalnız kaleminiz kayarsa kullanın.</div></div>
+    <div class="rbtns"><button id="vClear">Temizle</button><button id="vPause">Ara ver</button><button id="vNext" class="primary">Sonraki →</button></div>`);
+  document.querySelector('#rhythmBar .rname').textContent = it.name;
+  document.querySelector('#rhythmBar .rhint').textContent = (it.hint ? it.hint + ' — ' : '') + 'her zamanki gibi; notaları istediğiniz perdeye yazın';
+  veri.cleared = [];
+  $('vClear').onclick = () => { finalizeGroup(); if (veri.strokes.length) veri.cleared.push(veri.strokes); veriBlank(); };
+  $('vPause').onclick = () => pauseVeri();
+  $('vNext').onclick = () => veriGuidedNext();
+  veriBlank();
+  veriBarTop();
+}
+function veriGuidedNext() {
+  finalizeGroup();
+  if (!veri.strokes.length) { toast('Önce işareti yazın'); return; }
+  const g = veri.sess.guided, it = LIB_ITEMS.find(i => i.id === g.order[g.i]);
+  const syms = doc.symbols.map(s => JSON.parse(JSON.stringify(s)));
+  // yazım kütüphanesi örneğiyle aynı biçim (araçlar ikisini de okur); temizlenen denemeler de saklanır
+  g.samples.push({ kind: 'lib', label: it.id, cat: it.cat, rep: g.i < Veri.GUIDED_IDS.length ? 1 : 2, strokes: veri.strokes, cleared: veri.cleared,
+    ok: libMatches(it, syms), got: describeResult(syms), result: libResult(syms),
+    erases: veri.erases, undos: veri.undos, zoom: settings.zoom, delay: settings.delay, system: doc.system, t: Date.now() });
+  g.i++;
+  veriSave(true);
+  veriGuided();
 }
 
 // 5) bitiş: dosyayı gönder / indir / sil
