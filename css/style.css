@@ -1,4 +1,6 @@
 :root {
+  /* Renkler: kâğıt ve mürekkep notanın kendisi; çerçeve (çubuk, panel) kâğıtla aynı sıcak aileden, sakin.
+     Kehribar (accent) yalnız "seçili olan" ve ana düğme için; mavi (select) nota seçimi için. */
   color-scheme: light;
   --paper: #fffdf7;
   --ink: #1b1b1b;
@@ -7,35 +9,50 @@
   --ghost: #b9c6dd;
   --muted: #7a705a;
   --muted-line: #b5ad98;
-  --body: #e9e6dd;
-  --chrome: #2b3a55;
-  --chrome-2: #3a4b6b;
-  --chrome-text: #f3f5fa;
-  --accent: #e08a1e;
+  --body: #efeadf;
+  --chrome: #f6f2e8;
+  --chrome-2: #ebe5d6;
+  --chrome-3: #fffdf7;
+  --chrome-text: #3a352b;
+  --chrome-muted: #7a705a;
+  --chrome-line: #e2dac7;
+  --accent: #b8661a;
+  --on-accent: #ffffff;
   --select: #1a6fd6;
   --play: #d3332f;
+  --play-bg: #e1eee2;
+  --play-fg: #2f6b40;
   --pending: #2a62c9;
   --bad: #d3332f;
-  --panel: #ffffff;
-  --panel-text: #1d2433;
-  --line: #d9dde6;
+  --panel: #fffdf9;
+  --panel-text: #2b2720;
+  --line: #e2dac7;
+  --hover: rgba(58,53,43,.07);
+  --radius: 10px;
+  --shadow: 0 8px 28px rgba(40,32,18,.16), 0 2px 6px rgba(40,32,18,.08);
 }
-/* Gece teması: koyu kâğıt, açık mürekkep */
+/* Gece teması: sıcak koyu kâğıt, açık mürekkep */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     color-scheme: dark;
-    --paper: #17191f; --ink: #ece8dc; --staff: #80858f; --guide: #353a45; --ghost: #43506a;
-    --muted: #a59d8a; --muted-line: #4a4f5a; --body: #101216;
-    --chrome: #0f131c; --chrome-2: #222a3a; --panel: #1f2533; --panel-text: #e8ebf2; --line: #343d52;
-    --select: #5aa2ff; --play: #ff6b5e; --pending: #6ea2ff; --bad: #ff6b5e;
+    --paper: #1a1917; --ink: #ece8dc; --staff: #7e7a72; --guide: #35322c; --ghost: #4a5066;
+    --muted: #a59d8a; --muted-line: #4d4940; --body: #121110;
+    --chrome: #1f1d1a; --chrome-2: #2a2824; --chrome-3: #38352f; --chrome-text: #e9e4d8; --chrome-muted: #a59d8a; --chrome-line: #34312b;
+    --accent: #e0953a; --on-accent: #1b1203;
+    --panel: #22201c; --panel-text: #ece7db; --line: #3a362f; --hover: rgba(233,228,216,.08);
+    --select: #5aa2ff; --play: #ff6b5e; --play-bg: #22372a; --play-fg: #9fd2ad; --pending: #6ea2ff; --bad: #ff6b5e;
+    --shadow: 0 8px 28px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.3);
   }
 }
 :root[data-theme="dark"] {
   color-scheme: dark;
-  --paper: #17191f; --ink: #ece8dc; --staff: #80858f; --guide: #353a45; --ghost: #43506a;
-  --muted: #a59d8a; --muted-line: #4a4f5a; --body: #101216;
-  --chrome: #0f131c; --chrome-2: #222a3a; --panel: #1f2533; --panel-text: #e8ebf2; --line: #343d52;
-  --select: #5aa2ff; --play: #ff6b5e; --pending: #6ea2ff; --bad: #ff6b5e;
+  --paper: #1a1917; --ink: #ece8dc; --staff: #7e7a72; --guide: #35322c; --ghost: #4a5066;
+  --muted: #a59d8a; --muted-line: #4d4940; --body: #121110;
+  --chrome: #1f1d1a; --chrome-2: #2a2824; --chrome-3: #38352f; --chrome-text: #e9e4d8; --chrome-muted: #a59d8a; --chrome-line: #34312b;
+  --accent: #e0953a; --on-accent: #1b1203;
+  --panel: #22201c; --panel-text: #ece7db; --line: #3a362f; --hover: rgba(233,228,216,.08);
+  --select: #5aa2ff; --play: #ff6b5e; --play-bg: #22372a; --play-fg: #9fd2ad; --pending: #6ea2ff; --bad: #ff6b5e;
+  --shadow: 0 8px 28px rgba(0,0,0,.5), 0 2px 6px rgba(0,0,0,.3);
 }
 
 * { box-sizing: border-box; }
@@ -69,7 +86,7 @@ button { font: inherit; cursor: pointer; }
   background: var(--chrome-2); color: inherit; border: 0; border-radius: 8px;
   padding: 0 12px; height: 40px; font-size: 15px; white-space: nowrap;
 }
-.toolbar button.active { background: var(--accent); color: #1b1203; font-weight: 600; }
+.toolbar button.active { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .toolbar button.primary { background: #3d8b5a; }
 .toolbar button.primary.playing { background: var(--play); }
 .toolbar button:disabled { opacity: .4; }
@@ -157,7 +174,7 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 #svg .lassoline { fill: var(--select); fill-opacity: .08; stroke: var(--select); stroke-width: 0.1; stroke-dasharray: 0.4 0.3; }
 
 dialog { border: 0; border-radius: 16px; padding: 0; background: var(--panel); color: var(--panel-text); max-width: min(560px, calc(100% - 32px)); }
-dialog::backdrop { background: rgba(10,14,24,.45); }
+dialog::backdrop { background: rgba(20,16,10,.42); }
 .menu { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .menu h2 { margin: 0; font-size: 20px; }
 .menu .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px 16px; }
@@ -167,7 +184,7 @@ dialog::backdrop { background: rgba(10,14,24,.45); }
 .menu select option { color: #111; }
 .menu .buttons { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .menu .buttons button { height: 42px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
-.menu .buttons button.primary { background: var(--chrome); color: #fff; border-color: var(--chrome); }
+.menu .buttons button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .menu .hint { margin: 0; font-size: 13px; opacity: .75; }
 .help ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.4; }
 #teachPreview { width: 100%; height: 140px; background: var(--paper); border-radius: 8px; color: var(--ink); }
@@ -231,7 +248,7 @@ dialog#library { max-width: min(760px, calc(100% - 24px)); width: 100%; }
 .libmenu { width: 100%; box-sizing: border-box; }
 .libhead { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .libheadbtns { display: flex; gap: 8px; }
-.libhead button { height: 42px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--chrome); color: #fff; }
+.libhead button { height: 42px; padding: 0 14px; border-radius: 8px; border: 0; background: var(--accent); color: var(--on-accent); }
 .liblist { display: flex; flex-direction: column; gap: 10px; max-height: 60vh; overflow: auto; }
 .librow { display: grid; grid-template-columns: 160px 1fr; grid-template-rows: auto auto; gap: 6px 12px; padding: 10px; border: 1px solid var(--line); border-radius: 12px; align-items: center; }
 .librow.current { border-color: var(--accent); }
@@ -241,7 +258,7 @@ dialog#library { max-width: min(760px, calc(100% - 24px)); width: 100%; }
 .libinfo small { opacity: .7; }
 .libbtns { display: flex; flex-wrap: wrap; gap: 6px; }
 .libbtns button { height: 36px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
-.libbtns button.primary { background: var(--chrome); color: #fff; border-color: var(--chrome); }
+.libbtns button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .libbtns button.danger { color: var(--bad); }
 @media (max-width: 560px) { .librow { grid-template-columns: 1fr; } .libpreview { grid-row: auto; width: 100%; } }
 
@@ -298,7 +315,7 @@ dialog#veriDlg { max-width: min(720px, calc(100% - 24px)); width: 100%; }
 #rhythmBar .rstat.ok { color: #2e9a4e; } #rhythmBar .rstat.bad { color: var(--bad); }
 #rhythmBar .rbtns { display: flex; gap: 6px; flex-wrap: wrap; }
 #rhythmBar button { font: inherit; font-size: 15px; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; }
-#rhythmBar button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; }
+#rhythmBar button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; }
 
 /* ---------- yazı toplama ---------- */
 dialog#collect { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; border-radius: 0; }
@@ -318,7 +335,7 @@ dialog#collect { width: 100%; height: 100%; max-width: none; max-height: none; m
 .collect #cSvg .ink { fill: none; stroke: var(--ink); stroke-width: 0.13; stroke-linecap: round; stroke-linejoin: round; }
 .collect .cbtns { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
 .collect .cbtns button { font: inherit; font-size: 16px; padding: 12px 16px; border-radius: 10px; border: 1px solid var(--line); background: transparent; color: inherit; }
-.collect .cbtns button.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 700; min-width: 140px; }
+.collect .cbtns button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 700; min-width: 140px; }
 .collect .cbtns button.danger { color: var(--bad); }
 .collect .cfoot button { font-size: 14px; padding: 8px 12px; }
 .keyrows { display: grid; gap: 4px; margin: 6px 0; }

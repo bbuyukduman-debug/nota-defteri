@@ -2983,7 +2983,7 @@ function applyTheme() {
   const dark = effectiveDark();
   $('themeBtn').textContent = dark ? '☀' : '☾';
   $('themeBtn').title = dark ? 'Gündüz moduna geç' : 'Gece moduna geç';
-  document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#0f131c' : '#2b3a55');
+  document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#1f1d1a' : '#f6f2e8');
   $('theme').value = settings.theme;
 }
 $('graceBtn').onclick = () => {
