@@ -914,7 +914,12 @@ function endPointer(e) {
     // seç modunda kısa parmak dokunuşu: yazıya dokunulduysa düzenleyici (kaydırma olmadıysa)
     if (mode === 'select' && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) {
       const pt = eventPoint(e, svg.getBoundingClientRect());
-      if (!sozMode && !pasteArmed && measureTap(pt)) return; // parmakla çift dokunuş: ölçü seçimi
+      if (!sozMode && !pasteArmed) {
+        // parmakla dokunuş: ölçü seçimi varken başka ölçüye uzatır, yoksa seçimi bırakır; seçim yokken çift dokunuş ölçüyü seçer
+        if (barOn()) { if (!measureTap(pt)) clearBarSel(); return; }
+        if (multi.size) { multi = new Set(); render(); updateMultiBar(); return; }
+        if (measureTap(pt)) return;
+      }
       const h = hitTest(pt).hit;
       if (h && (h.g.sym.type === 'text' || h.g.sym.type === 'hairpin')) { selected = h.id; render(); openEditor(); }
     }
@@ -1263,6 +1268,8 @@ function hitTest(pt) {
 
 function handleSelectTap(pt) {
   if (measureTap(pt)) return;
+  // kement seçimi varken kalemle dokunmak seçimin kopyasını oraya koyar (seçim yerinde kalır)
+  if (multi.size && !barOn()) { cloneAt(pt); return; }
   if (multi.size) { multi = new Set(); render(); updateMultiBar(); }
   const { staff, lp, hit } = hitTest(pt);
   if (!hit && lp.x < CLEF_END && lp.y > -1.5 && lp.y < 5.5) {
@@ -1288,6 +1295,22 @@ function handleSelectTap(pt) {
 
 function selSym() { return doc.symbols.find(s => s.id === selected); }
 
+/** Kement seçiminin kopyasını dokunulan yere koy (pano değişmez; seçim yerinde kalır, art arda dokunulabilir) */
+function cloneAt(pt) {
+  const { hit } = hitTest(pt);
+  if (hit && multi.has(hit.id)) return; // seçimin kendisine dokunuş: bir şey yapma
+  const c = copySymbols(doc, [...multi]);
+  if (!c) return;
+  const staff = staffOfY(pt.y);
+  const lp = headerPoint(toLocal(pt, staff), staff);
+  const start = zonesFor(doc, staff).musicStart + 0.2;
+  const x = pasteSpot(doc, c, staff, Math.max(lp.x, start), start);
+  pushUndo();
+  const ids = pasteSymbols(doc, c, staff, x);
+  changed();
+  toast(`${ids.length} sembol çoğaltıldı — başka yere de dokunabilirsiniz; bitirmek için Kapat ya da parmakla dokunun`);
+}
+
 // ---------- ölçü seçimi ----------
 // Seç modunda bir ölçünün boş yerine çift dokunmak ölçüyü seçer; seçim varken başka ölçüye dokunmak aralığı oraya kadar uzatır.
 const barOn = () => !!(barSel && barSel.multi === multi);
@@ -1300,6 +1323,7 @@ function measureTap(pt) {
     if (inStaff && staff === barSel.staff) { barSel.b = measureIndexAt(doc, staff, lp.x); selectMeasures(); return true; }
     return false;
   }
+  if (multi.size) return false; // kement seçimi varken dokunuşlar çoğaltır
   if (hit || !inStaff) { lastEmptyTap = null; return false; }
   const now = Date.now(), prev = lastEmptyTap;
   lastEmptyTap = { t: now, x: pt.x, y: pt.y };
@@ -1452,8 +1476,9 @@ function updateMultiBar() {
   $('mTupRow').style.display = music.length >= 2 ? '' : 'none';
   $('mTupDel').disabled = !music.some(s => s.tuplet);
   const lo = bars ? Math.min(barSel.a, barSel.b) + 1 : 0, hi = bars ? Math.max(barSel.a, barSel.b) + 1 : 0;
+  const cloneHint = !bars && !pasteArmed && multi.size ? ' · kopyasını koymak için başka yere dokunun' : '';
   $('mInfo').textContent = pasteArmed ? `Yapıştırılacak yere dokunun (${clip ? clip.syms.length : 0} sembol)`
-    : bars ? `${hi - lo + 1} ölçü seçili (${lo === hi ? lo : lo + '–' + hi}. ölçü) · başka ölçüye dokunarak aralığı değiştirin` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}`;
+    : bars ? `${hi - lo + 1} ölçü seçili (${lo === hi ? lo : lo + '–' + hi}. ölçü) · başka ölçüye dokunarak aralığı değiştirin` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}${cloneHint}`;
 }
 function setClip(c) { clip = c; store.set('nd.clip', c); }
 function copySel() {

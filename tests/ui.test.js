@@ -38,5 +38,7 @@ check('boş eser ipucu', app.includes('class="emptyhint"'), true);
   check('altı ölçü çizgisi türü', [...ed.matchAll(/data-barkind="(\w+)"/g)].map(m => m[1]), ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final']);
   check('çift dokunuş ölçü seçer', /function measureTap\(pt\)/.test(app) && /now - prev\.t < 450/.test(app), true);
 }
+// kement seçimiyle dokunuş çoğaltır; parmak dokunuşu seçimi bırakır
+check('dokunarak çoğaltma', app.includes('if (multi.size && !barOn()) { cloneAt(pt); return; }') && app.includes('function cloneAt(pt)'), true);
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
