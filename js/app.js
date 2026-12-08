@@ -426,7 +426,11 @@ function followWriting(strokes) {
   if (!xs.length) return;
   // sabit aralıkta yazılan sembol kalemin değdiği yerden sola dizilmiş olabilir: son sembole göre
   const px = (settings.fixedSpacing ? Math.min(Math.max(...xs), lastX() + 2) : Math.max(...xs)) * S();
-  if (px > sheet.scrollLeft + sheet.clientWidth * 0.75) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth * 0.4), behavior: 'smooth' });
+  // sembol görünen alanın solunda (satır başının altında ya da ekran dışında) kaldıysa geri kaydır: kısa eserde
+  // görünüm sağa kaydırılmışken yazılan nota sabit aralıkla satırın başına dizilip görünmüyordu (veri toplama)
+  const head = zonesFor(doc, 0).musicStart * S();
+  if (px < sheet.scrollLeft + head + 2 * S()) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth * 0.6), behavior: 'smooth' });
+  else if (px > sheet.scrollLeft + sheet.clientWidth * 0.75) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth * 0.4), behavior: 'smooth' });
 }
 function lastX() { return Math.max(0, ...doc.symbols.map(s => s.endX != null ? s.endX : s.x)); }
 sheet.addEventListener('scroll', updateHeads, { passive: true });
@@ -2776,6 +2780,7 @@ function veriBlank() {
   doc = newDoc(); doc.system = 'aeu'; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   veri.strokes = []; veri.erases = 0; veri.undos = 0;
   updateUndoButtons(); changed();
+  sheet.scrollLeft = 0;
 }
 function veriBar(html) {
   let bar = byId('rhythmBar');
@@ -2907,6 +2912,8 @@ function veriCopy() {
   veri.strokes = c.strokes; veri.erases = c.erases; veri.undos = c.undos;
   veriCopyBar();
   updateUndoButtons(); changed();
+  // kullanıcının kendi eserinden kalan kaydırma taşınmasın: yazılmış son yer görünsün
+  sheet.scrollLeft = Math.max(0, lastX() * S() - sheet.clientWidth * 0.6);
 }
 function veriCopyBar() {
   const c = veri.sess.copy, n = Veri.pieceLines().length, k = c.line, per = Veri.PIECE.length / n;

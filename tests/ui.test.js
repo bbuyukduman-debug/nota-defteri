@@ -25,5 +25,11 @@ check('confirm/prompt yok', (app.match(/(^|[^.\w])(confirm|prompt)\(/g) || []).l
 check('ask penceresi var', /function ask\(\{/.test(app), true);
 check('silme onayında odak Vazgeç düğmesinde', /\(danger \? bc : bo\)\.focus\(\)/.test(app), true);
 check('boş eser ipucu', app.includes('class="emptyhint"'), true);
+// tek porte: yazılan sembol görünen alanın soluna dizildiyse görünüm geri kayar (sağa kaydırılmış kısa eser)
+{
+  const fw = app.slice(app.indexOf('function followWriting('), app.indexOf('function lastX('));
+  check('yazılan nota solda kaldıysa geri kaydırılır', /px < sheet\.scrollLeft \+ head/.test(fw), true);
+  check('sağa taşınca ileri kaydırılır', /px > sheet\.scrollLeft \+ sheet\.clientWidth \* 0\.75/.test(fw), true);
+}
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
