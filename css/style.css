@@ -169,18 +169,30 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 .savebanner button { margin-left: 10px; font-size: 15px; }
 
 .editor {
-  position: fixed; left: 50%; bottom: 16px; transform: translateX(-50%); z-index: 20;
-  background: var(--panel); color: var(--panel-text); border: 1px solid var(--line);
-  border-radius: 14px; box-shadow: 0 6px 24px rgba(0,0,0,.25); padding: 10px;
-  display: flex; flex-direction: column; gap: 6px; max-width: calc(100% - 32px);
+  position: fixed; left: 50%; bottom: 0; transform: translateX(-50%); z-index: 20;
+  background: var(--chrome); color: var(--chrome-text); border: 1px solid var(--chrome-line); border-bottom: 0;
+  border-radius: 16px 16px 0 0; box-shadow: 0 -6px 24px rgba(40,30,10,.16);
+  padding: 6px 12px calc(10px + env(safe-area-inset-bottom)); display: flex; flex-direction: column; gap: 6px;
+  width: min(920px, 100%); animation: sheetup .18s ease-out;
 }
+.editor::before { content: ''; align-self: center; width: 36px; height: 4px; border-radius: 2px; background: var(--chrome-line); margin-bottom: 2px; }
+@keyframes sheetup { from { transform: translate(-50%, 24px); opacity: 0; } to { transform: translateX(-50%); opacity: 1; } }
+.edhead { display: flex; align-items: center; gap: 6px; }
+.edhead .info { flex: 1; text-align: left !important; font-size: 14px !important; opacity: .85 !important; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.editor button.icobtn { min-width: 40px; width: 40px; height: 40px; padding: 0; display: inline-flex; align-items: center; justify-content: center; border-color: transparent; }
+.editor button.icobtn .ico { width: 22px; height: 22px; }
+.edtabs { display: flex; gap: 2px; background: var(--chrome-2); border-radius: 999px; padding: 3px; align-self: center; }
+.edtabs[hidden], .edtabs button[hidden], .edpane[hidden] { display: none; }
+.editor .edtabs button { height: 34px; min-width: 0; border: 0; border-radius: 999px; padding: 0 16px; font-size: 15px; color: var(--chrome-muted); }
+.editor .edtabs button.on { background: var(--chrome); color: var(--chrome-text); box-shadow: 0 1px 3px rgba(0,0,0,.14); }
+.edpane { display: flex; flex-direction: column; gap: 6px; }
 .editor[hidden] { display: none; }
 .editor .row { display: flex; gap: 4px; flex-wrap: wrap; justify-content: center; }
 .editor button {
-  min-width: 46px; height: 42px; border-radius: 8px; border: 1px solid var(--line);
+  min-width: 46px; height: 42px; border-radius: var(--radius); border: 1px solid var(--chrome-line);
   background: transparent; color: inherit; font-size: 16px; padding: 0 10px;
 }
-.editor button.on { background: var(--select); color: #fff; border-color: var(--select); }
+.editor button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .editor button.danger, .menu button.danger { color: var(--bad); }
 .editor .info { text-align: center; font-size: 13px; opacity: .7; }
 :is(#multiEd, #editor) .lbl { align-self: center; font-size: 13px; opacity: .75; padding: 0 4px; }

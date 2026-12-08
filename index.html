@@ -66,47 +66,62 @@
   <input id="lyricKey" class="lyrickey" lang="tr" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="done" hidden>
 
   <!-- seçili sembol düzenleyici -->
-  <div id="editor" class="editor" hidden>
-    <div class="row" id="edDur">
-      <button data-dur="w">1</button><button data-dur="h">1/2</button><button data-dur="q">1/4</button>
-      <button data-dur="8">1/8</button><button data-dur="16">1/16</button><button data-dur="32">1/32</button>
-      <button id="edDot">Nokta</button>
+  <div id="editor" class="editor sheet-ed" hidden>
+    <div class="edhead">
+      <div class="info" id="edInfo"></div>
+      <button id="edDelete" class="danger icobtn" data-icon="trash" title="Sil" aria-label="Sil"></button>
+      <button id="edClose" class="icobtn" data-icon="close" title="Kapat" aria-label="Kapat"></button>
     </div>
-    <div class="row" id="edAcc"></div>
-    <div class="row" id="edOrn"></div>
-    <div class="row" id="edArt"></div>
-    <div class="row" id="edPitch">
-      <button id="edUp">▲</button><button id="edDown">▼</button>
-      <button id="edToRest">Sus yap</button>
+    <div class="edpane" data-pane="dur">
+      <div class="row" id="edDur">
+        <button data-dur="w">1</button><button data-dur="h">1/2</button><button data-dur="q">1/4</button>
+        <button data-dur="8">1/8</button><button data-dur="16">1/16</button><button data-dur="32">1/32</button>
+        <button id="edDot">Nokta</button>
+        <button id="edToRest">Sus yap</button>
+      </div>
+      <div class="row" id="edTupRow"><span class="lbl">n'leme</span><button data-edtup="2">2</button><button data-edtup="3">3</button><button data-edtup="4">4</button><button data-edtup="5">5</button><button data-edtup="6">6</button><button data-edtup="7">7</button><button data-edtup="8">8</button><button data-edtup="9">9</button><button id="edTuplet">Üçlemeyi kaldır</button></div>
     </div>
-    <div class="row">
-      <button id="edPlay">▶ Buradan çal</button>
-      <button id="edLoopStart">⟲ Döngü başı</button>
-      <button id="edLoopEnd">Döngü sonu ⟳</button>
-      <button id="edLoopClear">Döngüyü kaldır</button>
-      <button id="edLyric">Söz yaz</button>
-      <button id="edToGrace">Çarpma yap</button>
-      <button id="edDelGrace">Çarpmayı kaldır</button>
-      <button id="edDelHead">Bu sesi sil</button>
-      <button id="edText">Yazıyı düzenle</button>
-      <button id="edNudgeL" title="Sola kaydır">◀</button>
-      <button id="edNudgeR" title="Sağa kaydır">▶</button>
-      <button id="edHairShort" title="Çatalı kısalt">Kısalt</button>
-      <button id="edHairLong" title="Çatalı uzat">Uzat</button>
-      <button id="edHairFlip">&lt; ↔ &gt;</button>
-      <button id="edTie">Bağ</button>
-      <button id="edTuplet">Üçlemeyi kaldır</button>
-      <button id="edBarKind">Türünü değiştir</button>
-      <button id="edClefChg">Anahtar değiştir</button>
-      <button id="edKeyChg">Donanım değiştir</button>
-      <button id="edUnbeam">Kirişi kaldır</button>
-      <button id="edCopy">Kopyala</button>
-      <button id="edPaste">Yapıştır</button>
-      <button id="edDelete" class="danger">Sil</button>
-      <button id="edClose">Kapat</button>
+    <div class="edpane" data-pane="acc">
+      <div class="row" id="edAcc"></div>
+      <div class="row" id="edPitch">
+        <span class="lbl">Ses</span><button id="edUp" title="Bir basamak yukarı">▲</button><button id="edDown" title="Bir basamak aşağı">▼</button>
+      </div>
     </div>
-    <div class="row" id="edTupRow"><span class="lbl">n'leme</span><button data-edtup="2">2</button><button data-edtup="3">3</button><button data-edtup="4">4</button><button data-edtup="5">5</button><button data-edtup="6">6</button><button data-edtup="7">7</button><button data-edtup="8">8</button><button data-edtup="9">9</button></div>
-    <div class="info" id="edInfo"></div>
+    <div class="edpane" data-pane="orn">
+      <div class="row" id="edOrn"></div>
+      <div class="row" id="edArt"></div>
+    </div>
+    <div class="edpane" data-pane="more">
+      <div class="row">
+        <button id="edPlay">▶ Buradan çal</button>
+        <button id="edLoopStart">⟲ Döngü başı</button>
+        <button id="edLoopEnd">Döngü sonu ⟳</button>
+        <button id="edLoopClear">Döngüyü kaldır</button>
+        <button id="edLyric">Söz yaz</button>
+        <button id="edToGrace">Çarpma yap</button>
+        <button id="edDelGrace">Çarpmayı kaldır</button>
+        <button id="edDelHead">Bu sesi sil</button>
+        <button id="edText">Yazıyı düzenle</button>
+        <button id="edNudgeL" title="Sola kaydır">◀</button>
+        <button id="edNudgeR" title="Sağa kaydır">▶</button>
+        <button id="edHairShort" title="Çatalı kısalt">Kısalt</button>
+        <button id="edHairLong" title="Çatalı uzat">Uzat</button>
+        <button id="edHairFlip">&lt; ↔ &gt;</button>
+        <button id="edTie">Bağ</button>
+        <button id="edBarKind">Türünü değiştir</button>
+        <button id="edClefChg">Anahtar değiştir</button>
+        <button id="edKeyChg">Donanım değiştir</button>
+        <button id="edUnbeam">Kirişi kaldır</button>
+        <button id="edCopy">Kopyala</button>
+        <button id="edPaste">Yapıştır</button>
+      </div>
+    </div>
+    <div class="edtabs" role="tablist">
+      <button type="button" data-edtab="dur" role="tab">Süre</button>
+      <button type="button" data-edtab="acc" role="tab">Arıza</button>
+      <button type="button" data-edtab="orn" role="tab">Süsleme</button>
+      <button type="button" data-edtab="more" role="tab">Diğer</button>
+    </div>
   </div>
   <div id="multiEd" class="editor" hidden>
     <div class="row">
@@ -319,7 +334,7 @@
         <li><b>Sus:</b> dörtlük sus zikzak, sekizlik sus "7" biçimi. Tam sus 4. çizginin altına, yarım sus 3. çizginin üstüne kısa kalın çizgi.</li>
         <li><b>Ölçü çizgisi:</b> porteyi baştan sona kesen dikey çizgi. Yan yana iki çizgi = çift çizgi. Eserin en sonundaki düz ya da çift çizgi kendiliğinden kalın bitiş çizgisi olarak gösterilir (ardına nota yazılınca yine düz çizgi olur).</li>
         <li><b>Silmek:</b> sembolün üstünü karalayın ya da Silgi modunu (veya kalemin silgi düğmesini) kullanın.</li>
-        <li><b>Düzeltmek:</b> Seç modunda sembole dokunun; süre, arıza, perde değiştirilebilir. Yanlış tanınan bir arızayı doğrusuyla değiştirdiğinizde uygulama o yazımı öğrenir ve bir daha aynı hatayı yapmaz.</li>
+        <li><b>Düzeltmek:</b> Seç modunda sembole dokunun; alttan bir şerit açılır. Şeridin altındaki sekmeler: <b>Süre</b> (süre, nokta, sus/nota, n'leme), <b>Arıza</b> (arıza ve perde ▲▼), <b>Süsleme</b> (süsleme, artikülasyon), <b>Diğer</b> (buradan çal, döngü, söz, çarpma, bağ, kopyala…). Son açtığınız sekme hatırlanır; sil ve kapat şeridin sağ üstündedir. Yanlış tanınan bir arızayı doğrusuyla değiştirdiğinizde uygulama o yazımı öğrenir ve bir daha aynı hatayı yapmaz.</li>
         <li><b>Akor:</b> aynı hizaya üst üste başlar — birlikte ya da sonradan, tek tek yazılabilir; sonradan yazılan baş mevcut notaya eklenir. Seç modunda bir sese dokunup "Bu sesi sil" ile akordan tek ses çıkarılır.</li>
         <li><b>Bağ / legato:</b> iki notanın başlarını birleştiren kavis. Aynı perdedeki komşu iki nota → bağ (tek uzun ses); farklı perdeler → legato bağı.</li>
         <li><b>Üçleme ve n'leme:</b> notaların başı tarafına 3–9 arası bir rakam yazın: saplar yukarıysa notaların altına, saplar aşağıysa üstüne (porte içine de yazılabilir; rakamın iki yanına ince bir yay çekmek de olur). Rakamın ortasındaki o kadar nota gruba alınır (3 → üçleme, 5 → 5'leme …). Rakam, ortasında sayı olan ince bir yayla notaların baş tarafında, sapların tersinde görünür. Seç modunda kementle notaları seçip alttaki <i>n'leme yap</i> satırından 2–9 seçilebilir; tek notaya dokununca sayı değiştirilir ya da kaldırılır. Süreler: 2'leme 3, 3'leme 2, 4'leme 3, 5/6/7'leme 4, 8'leme 6, 9'lama 8 notanın süresinde.</li>

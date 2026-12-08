@@ -1394,6 +1394,7 @@ function openEditor() {
   }
   $('edToRest').textContent = isRest ? 'Nota yap' : 'Sus yap';
   $('edUnbeam').style.display = s.beam ? '' : 'none';
+  showEdTabs({ dur: !isSign, acc: isNote, orn: isNote, more: true });
   let info = '';
   if (isNote) {
     const ps = pitchesForNote(doc, s.id);
@@ -1440,6 +1441,29 @@ function buildAccButtons() {
   none.textContent = 'Arızasız';
   row.appendChild(none);
 }
+
+// düzenleyici sekmeleri: yalnız seçili sekmenin düğmeleri görünür; son seçilen sekme hatırlanır
+let edTab = 'dur', edTabsOk = {};
+function showEdTabs(ok) {
+  edTabsOk = ok;
+  const tab = ok[edTab] ? edTab : Object.keys(ok).find(k => ok[k]);
+  const ed = $('editor');
+  const shown = Object.keys(ok).filter(k => ok[k]);
+  for (const b of ed.querySelectorAll('[data-edtab]')) {
+    b.hidden = !ok[b.dataset.edtab];
+    b.classList.toggle('on', b.dataset.edtab === tab);
+    b.setAttribute('aria-selected', b.dataset.edtab === tab);
+  }
+  ed.querySelector('.edtabs').hidden = shown.length < 2;
+  for (const p of ed.querySelectorAll('[data-pane]')) p.hidden = p.dataset.pane !== tab;
+}
+$('editor').querySelector('.edtabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-edtab]');
+  if (!b) return;
+  e.stopPropagation();
+  edTab = b.dataset.edtab;
+  showEdTabs(edTabsOk);
+});
 
 function closeEditor() {
   $('editor').hidden = true;

@@ -2,7 +2,7 @@
 import { icon, ICON_NAMES } from '../js/icons.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
-const NEED = ['defter', 'pen', 'eraser', 'select', 'text', 'grace', 'teach', 'undo', 'redo', 'play', 'stop', 'dots', 'lock', 'unlock', 'sun', 'moon', 'maximize', 'minimize'];
+const NEED = ['defter', 'pen', 'eraser', 'select', 'text', 'grace', 'teach', 'undo', 'redo', 'play', 'stop', 'dots', 'lock', 'unlock', 'sun', 'moon', 'maximize', 'minimize', 'trash', 'close'];
 check('araç çubuğunun simgeleri var', NEED.filter(n => !ICON_NAMES.includes(n)), []);
 for (const n of ICON_NAMES) {
   const s = icon(n);

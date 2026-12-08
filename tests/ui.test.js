@@ -1,0 +1,24 @@
+// Arayüz yapısı: index.html'deki düzenleyici sekmeleri ve kod tarafından kullanılan öğe kimlikleri.
+import { readFileSync } from 'node:fs';
+let pass = 0, fail = 0;
+const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
+const html = readFileSync(new URL('../index.html', import.meta.url), 'utf8');
+const app = readFileSync(new URL('../js/app.js', import.meta.url), 'utf8');
+// sayfadaki ve app.js'in kendi oluşturduğu kimlikler; systemBtn eski düzenden kaldı, kod varlığını denetliyor
+const ids = new Set([...(html + app).matchAll(/\bid="([^"]+)"/g)].map(m => m[1]).concat(['systemBtn']));
+// app.js'in $('…') ile aradığı her öğe sayfada olmalı (yalnız düz kimlikler)
+const used = [...new Set([...app.matchAll(/\$\('([A-Za-z][\w-]*)'\)/g)].map(m => m[1]))];
+check('app.js\'in aradığı öğeler sayfada', used.filter(id => !ids.has(id)), []);
+check('kimlikler tekil', [...html.matchAll(/\bid="([^"]+)"/g)].map(m => m[1]).filter((v, i, a) => a.indexOf(v) !== i), []);
+// Seç düzenleyicisi: sekmeler ve bölmeler birebir
+const ed = html.slice(html.indexOf('<div id="editor"'), html.indexOf('<div id="multiEd"'));
+const tabs = [...ed.matchAll(/data-edtab="(\w+)"/g)].map(m => m[1]);
+const panes = [...ed.matchAll(/data-pane="(\w+)"/g)].map(m => m[1]);
+check('düzenleyici sekmeleri', tabs, ['dur', 'acc', 'orn', 'more']);
+check('her sekmenin bölmesi var', panes, tabs);
+for (const id of ['edDur', 'edToRest', 'edTupRow', 'edTuplet']) check(`${id} Süre bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="dur"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="acc"'), true);
+for (const id of ['edAcc', 'edUp', 'edDown']) check(`${id} Arıza bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="acc"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="orn"'), true);
+for (const id of ['edOrn', 'edArt']) check(`${id} Süsleme bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="orn"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="more"'), true);
+check('sil ve kapat başlıkta', ['edDelete', 'edClose'].every(id => ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="dur"')), true);
+console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
+if (fail) process.exit(1);
