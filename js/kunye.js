@@ -76,3 +76,15 @@ export function creditsXml(doc) {
       (k.lyricist ? cr('lyricist', `Güfte: ${k.lyricist}`, 'right', 'bottom', 10) : ''),
   };
 }
+
+/** Arama için sadeleştirme: Türkçe küçük harf, şapka ve noktalı harfler düz (Usûl → usul, ŞIRTO → sirto) */
+export const foldTr = s => String(s == null ? '' : s).toLocaleLowerCase('tr').replace(/ı/g, 'i').normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/\s+/g, ' ').trim();
+
+/** Defter araması: sorgunun her kelimesi künyenin bir alanında geçiyor mu */
+export function kunyeMatches(doc, query) {
+  const words = foldTr(query).split(' ').filter(Boolean);
+  if (!words.length) return true;
+  const k = kunyeOf(doc);
+  const hay = foldTr([k.title, k.subtitle, k.usul, k.composer, k.lyricist].join(' '));
+  return words.every(w => hay.includes(w));
+}

@@ -1,5 +1,5 @@
 // Künye: başlık, alt başlık, usûl, beste, güfte — belge, ekran/yazdırma HTML'i, MusicXML ve MuseScore.
-import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeHeightMm, parseCredits } from '../js/kunye.js';
+import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeHeightMm, parseCredits, foldTr, kunyeMatches } from '../js/kunye.js';
 import { newDoc, migrate } from '../js/model.js';
 import { toMusicXML } from '../js/musicxml.js';
 import { importMusicXML } from '../js/importxml.js';
@@ -77,6 +77,18 @@ const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++
 <Measure><voice><TimeSig><sigN>4</sigN><sigD>4</sigD></TimeSig><Rest><durationType>measure</durationType><duration>4/4</duration></Rest></voice></Measure></Staff></Score></museScore>`;
   const { doc } = await importMuseScore('k.mscx', mscx, 60);
   check('MuseScore künyesi', kunyeOf(doc), { title: 'RAST ŞARKI', subtitle: 'Rüya Gibi Her Hatıra', usul: 'Nim Sofyan', composer: 'Mehmet ILGIN', lyricist: 'Cengizhan ALTUNTAŞ' });
+}
+
+// Defter araması
+{
+  const d = { title: 'NİHAVEND MEDHAL', usul: 'Sofyan', composer: 'Ali Rifat Çağatay' };
+  check('arama: büyük İ küçük yazılınca', kunyeMatches(d, 'nihavend'), true);
+  check('arama: şapkasız ve Türkçe harfsiz', kunyeMatches(d, 'cagatay medhal'), true);
+  check('arama: usûl alanı', kunyeMatches(d, 'SOFYAN'), true);
+  check('arama: eşleşmeyen kelime', kunyeMatches(d, 'nihavend saz semaisi'), false);
+  check('arama: boş sorgu hepsini gösterir', kunyeMatches(d, '   '), true);
+  check('foldTr', foldTr('  Usûl  ŞIRTO Iğdır '), 'usul sirto igdir');
+  check('arama: alt başlık eski biçimden', kunyeMatches({ title: 'Peşrev — Hicaz' }, 'hicaz'), true);
 }
 
 console.log(`\nKünye: ${pass} geçti, ${fail} kaldı`);

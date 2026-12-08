@@ -199,6 +199,7 @@
           </label>
         </div>
         <label class="check"><input id="showKunye" type="checkbox" checked> Künyeyi ekranda göster</label>
+        <label class="check"><input id="startLibrary" type="checkbox" checked> Açılışta Defter'i göster</label>
         <label class="check"><input id="showInk" type="checkbox"> El yazısını soluk göster</label>
       </section>
 
@@ -297,12 +298,18 @@
   </dialog>
 
   <!-- defter -->
-  <dialog id="library">
-    <form method="dialog" class="menu libmenu">
-      <div class="libhead"><h2>Defter</h2><span class="libheadbtns"><button type="button" id="libImport">Dosyadan ekle</button><button type="button" id="libNew" class="primary">+ Yeni eser</button></span></div>
-      <div id="libList" class="liblist"></div>
-      <p class="hint">Eserler bu cihazda saklanır; internet gerekmez. Yedek için menüden .json olarak dışa aktarabilirsiniz. "Dosyadan ekle" ile .json yedekleri ya da MuseScore dosyaları (.mscz, .mscx) ve MusicXML (.musicxml, .mxl) eklenir. PDF düğmesi eserin A4 PDF dosyasını hazırlayıp İndirilenler klasörüne kaydeder.</p>
-      <div class="buttons"><button value="close" class="primary">Kapat</button></div>
+  <dialog id="library" class="fullpage">
+    <form method="dialog" class="libpage" tabindex="-1" autofocus>
+      <header class="libhead">
+        <span class="libbrand"><i data-icon="defter"></i><h2>Defter</h2></span>
+        <label class="libsearch"><i data-icon="search"></i><input id="libSearch" type="search" placeholder="Eser, usûl ya da bestekâr ara" autocomplete="off" lang="tr"></label>
+        <button value="close" id="libClose" class="icobtn" data-icon="close" title="Kapat" aria-label="Kapat"></button>
+      </header>
+      <div class="libscroll">
+        <div id="libList" class="liblist">
+        </div>
+        <p class="hint libhint">Eserler bu cihazda saklanır; internet gerekmez. Yedek için ⋮ Menü → Yedekle (.json). "Dosyadan ekle" ile .json yedekleri, MuseScore (.mscz, .mscx) ve MusicXML (.musicxml, .mxl) dosyaları eklenir. PDF düğmesi eserin A4 PDF dosyasını İndirilenler klasörüne kaydeder.</p>
+      </div>
     </form>
   </dialog>
 
@@ -323,6 +330,7 @@
     <form method="dialog" class="menu help">
       <h2>Nasıl yazılır?</h2>
       <ul>
+        <li><b>Defter:</b> sol üstteki defter simgesi bütün eserleri kartlar hâlinde açar; en son düzenlenen öndedir, açık olan turuncu çerçevelidir. Karta dokununca eser açılır; kartın altındaki simgeler: adlandır, kopyasını oluştur, PDF, sil. Üstteki arama eser adında, usûlde, bestekârda ve güftekârda arar (Türkçe harfsiz de yazılabilir: "cagatay"). Birden çok eser varsa uygulama Defter'le açılır; istemezseniz ⋮ Menü → Görünüm → "Açılışta Defter'i göster".</li>
         <li><b>Üst çubuk:</b> solda Defter ve eser adı (altında usûl ve yazım sistemi; dokununca künye açılır), ortada araçlar: Kalem, Silgi, Seç, Söz, Çarpma — seçili olan adıyla görünür. Sağda geri al, yinele, ekran kilidi, Çal ve ⋮ Menü. Öğret, gece/gündüz ve tam ekran ⋮ Menü'nün en üstündedir; menü bölümlere ayrılmıştır (Bu eser, Defter, Görünüm, Yazma, Yardım ve tanıma).</li>
         <li><b>Nota başı:</b> boş halka = birlik/ikilik, içi karalanmış halka = dörtlük. Perde, başın porte üzerindeki yerinden okunur.</li>
         <li><b>Sap:</b> başın sağından yukarı ya da solundan aşağı düz çizgi. Baş ile sap tek hamlede de olur. Önce başları yazıp sapları sonra tek tek çizebilirsiniz: sapı çizilmemiş baş kaldıkça tanıma biraz daha bekler.</li>

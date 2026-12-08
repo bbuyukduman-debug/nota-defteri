@@ -18,7 +18,7 @@ import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics, lyricSe
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
-import { kunyeOf, hasKunye, setKunye, kunyeHtml } from './kunye.js';
+import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeMatches } from './kunye.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import * as Veri from './veritoplama.js';
 import { fillIcons, setButton } from './icons.js';
@@ -50,7 +50,7 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -189,28 +189,45 @@ function newPiece() {
   toast('Yeni eser');
 }
 const fmtDate = t => new Date(t).toLocaleString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
+// Defter: önizlemeli kartlar, en son düzenlenen önde; arama künyede (ad, usûl, bestekâr…) yapılır
+const libPreviews = new Map(); // id → { updated, svg }: aynı eserin önizlemesi her açılışta yeniden çizilmesin
+function libPreview(e, d) {
+  const c = libPreviews.get(e.id);
+  if (c && c.updated === e.updated) return c.svg;
+  let svg;
+  try {
+    const r = renderSheet(migrate(JSON.parse(JSON.stringify(d))), 40, {});
+    svg = `<svg class="libpreview printsvg" viewBox="0 0.6 40 11" preserveAspectRatio="xMinYMid slice" aria-hidden="true">${r.staffSvgs[0] || ''}${r.staffHeads[0] || ''}</svg>`;
+  } catch { svg = '<div class="libpreview"></div>'; }
+  libPreviews.set(e.id, { updated: e.updated, svg });
+  return svg;
+}
 function renderLibrary() {
   saveNow();
   const list = $('libList');
-  list.innerHTML = '';
+  const q = $('libSearch').value;
+  list.innerHTML = q.trim() ? '' : `<button type="button" id="libNew" class="libcard libaction primary"><i data-icon="plus"></i><b>Yeni eser</b><small>boş porte, kalemle yazın</small></button>
+    <button type="button" id="libImport" class="libcard libaction"><i data-icon="import"></i><b>Dosyadan ekle</b><small>.json · MuseScore · MusicXML</small></button>`;
+  if (!q.trim()) {
+    $('libNew').onclick = () => { newPiece(); $('library').close(); };
+    $('libImport').onclick = () => $('fileInput').click();
+  }
+  let shown = 0;
   for (const e of library.slice().sort((a, b) => b.updated - a.updated)) {
     const d = e.id === docId ? doc : Lib.loadDoc(e.id);
-    if (!d) continue;
-    const row = document.createElement('div');
-    row.className = 'librow' + (e.id === docId ? ' current' : '');
-    // küçük önizleme: ilk satırın başı
-    let pv = '';
-    try {
-      const r = renderSheet(migrate(JSON.parse(JSON.stringify(d))), 48, {});
-      pv = `<svg class="libpreview printsvg" viewBox="0 1.5 48 10" preserveAspectRatio="xMinYMid slice">${r.staffSvgs[0] || ''}${r.staffHeads[0] || ''}</svg>`;
-    } catch { pv = '<div class="libpreview"></div>'; }
+    if (!d || !kunyeMatches(d, q)) continue;
+    shown++;
+    const k = kunyeOf(d);
+    const card = document.createElement('div');
+    card.className = 'libcard' + (e.id === docId ? ' current' : '');
     const notes = d.symbols.filter(s => s.type === 'note').length;
-    row.innerHTML = `${pv}<div class="libinfo"><b></b><small>${fmtDate(e.updated)} · ${notes} nota${e.id === docId ? ' · açık' : ''}</small></div>
-      <div class="libbtns"><button data-a="open" class="primary">Aç</button><button data-a="rename">Adlandır</button><button data-a="copy">Kopyala</button><button data-a="pdf">PDF</button><button data-a="del" class="danger">Sil</button></div>`;
-    row.querySelector('b').textContent = d.title || 'Adsız';
-    row.querySelector('.libpreview').onclick = () => { openPiece(e.id); $('library').close(); };
-    row.querySelector('.libbtns').onclick = ev => {
-      const a = ev.target.closest('button')?.dataset.a;
+    const meta = [k.usul, (d.system || 'aeu') === 'aeu' ? 'AEU' : 'Batı', `${notes} nota`].filter(Boolean).join(' · ');
+    card.innerHTML = `<button type="button" class="libopen" data-a="open">${libPreview(e, d)}<span class="libinfo"><b></b><small class="libsub"></small><small>${meta}</small><small>${fmtDate(e.updated)}</small></span>${e.id === docId ? '<span class="libbadge">açık</span>' : ''}</button>
+      <div class="libbtns"><button type="button" data-a="rename" data-icon="text" title="Adlandır" aria-label="Adlandır"></button><button type="button" data-a="copy" data-icon="file" title="Kopyasını oluştur" aria-label="Kopyasını oluştur"></button><button type="button" data-a="pdf" data-icon="pdf" title="PDF" aria-label="PDF"></button><button type="button" data-a="del" data-icon="trash" class="danger" title="Sil" aria-label="Sil"></button></div>`;
+    card.querySelector('b').textContent = k.title;
+    card.querySelector('.libsub').textContent = [k.subtitle, k.composer].filter(Boolean).join(' · ');
+    card.onclick = ev => {
+      const a = ev.target.closest('[data-a]')?.dataset.a;
       if (!a) return;
       if (a === 'open') { openPiece(e.id); $('library').close(); }
       if (a === 'rename') {
@@ -221,11 +238,12 @@ function renderLibrary() {
           renderLibrary();
         }
       }
-      if (a === 'copy') { const c = JSON.parse(JSON.stringify(d)); c.title = (d.title || 'Adsız') + ' (kopya)'; addPiece(c); renderLibrary(); }
+      if (a === 'copy') { const c = JSON.parse(JSON.stringify(d)); c.title = (d.title || 'Adsız') + ' (kopya)'; addPiece(c); renderLibrary(); toast('Kopyası oluşturuldu ve açıldı'); }
       if (a === 'pdf') { $('library').close(); printPiece(e.id === docId ? doc : d); }
       if (a === 'del') {
         if (!confirm(`"${d.title || 'Adsız'}" kalıcı olarak silinsin mi? Bu geri alınamaz.`)) return;
         Lib.deleteDoc(library, e.id);
+        libPreviews.delete(e.id);
         if (e.id === docId) {
           if (library.length) openPiece(library.slice().sort((a, b) => b.updated - a.updated)[0].id);
           else { docId = null; newPiece(); }
@@ -233,12 +251,22 @@ function renderLibrary() {
         renderLibrary();
       }
     };
-    list.appendChild(row);
+    list.appendChild(card);
   }
+  if (q.trim() && !shown) list.insertAdjacentHTML('beforeend', '<p class="libempty">Eşleşen eser yok.</p>');
+  fillIcons(list);
 }
-$('libBtn').onclick = () => { if (veri) pauseVeri(); if (rhythm) stopRhythm(); if (calib) stopCalib(false); if (wlib) stopWlib(); finalizeGroup(); renderLibrary(); $('library').showModal(); };
-$('libNew').onclick = () => { newPiece(); $('library').close(); };
-$('libImport').onclick = () => $('fileInput').click();
+function openLibrary() {
+  if (veri) pauseVeri(); if (rhythm) stopRhythm(); if (calib) stopCalib(false); if (wlib) stopWlib();
+  finalizeGroup();
+  $('libSearch').value = '';
+  renderLibrary();
+  $('library').showModal();
+  $('libList').scrollTop = 0;
+}
+$('libBtn').onclick = openLibrary;
+$('libSearch').oninput = () => renderLibrary();
+$('libSearch').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
 
 // ---------- PDF (dosya) ve yazdırma ----------
 let pdfBusy = false;
@@ -2186,6 +2214,7 @@ function syncMenu() {
   $('delayVal').textContent = settings.delay + ' ms';
   $('showInk').checked = settings.showInk;
   $('showKunye').checked = settings.showKunye !== false;
+  $('startLibrary').checked = settings.startLibrary !== false;
   $('autoBars').checked = settings.autoBars;
   $('fixedSpacing').checked = settings.fixedSpacing;
   $('courtesy').checked = !!doc.courtesy;
@@ -2204,6 +2233,7 @@ $('system').onchange = () => {
 $('tempo').onchange = () => { pushUndo(); doc.tempo = Math.max(20, Math.min(300, +$('tempo').value || 90)); changed(); };
 $('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(); };
 $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').textContent = settings.delay + ' ms'; saveSettings(); };
+$('startLibrary').onchange = () => { settings.startLibrary = $('startLibrary').checked; saveSettings(); };
 $('showKunye').onchange = () => { settings.showKunye = $('showKunye').checked; saveSettings(); render(); };
 $('showInk').onchange = () => { settings.showInk = $('showInk').checked; saveSettings(); render(); };
 $('courtesy').onchange = () => { pushUndo(); if ($('courtesy').checked) doc.courtesy = true; else delete doc.courtesy; changed(); };
@@ -3088,6 +3118,8 @@ updateUndoButtons();
 normalizeLayout();
 render();
 if (!store.get('nd.seenHelp', false)) { store.set('nd.seenHelp', true); setTimeout(() => $('help').showModal(), 400); }
+// açılış ekranı: birden çok eser varsa Defter (en son düzenlenen önde, tek dokunuşla devam)
+else if (settings.startLibrary !== false && library.length > 1) openLibrary();
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => { /* çevrimdışı önbellek kurulamadı */ });
