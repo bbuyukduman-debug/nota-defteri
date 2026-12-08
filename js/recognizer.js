@@ -117,6 +117,7 @@ function headShape(pts) {
   const inner = q.filter(p => Math.hypot((p.x - b.cx) / rx, (p.y - b.cy) / ry) < 0.5).length / Math.max(1, n);
   return { asp, inner };
 }
+const hollowRing = pts => { const h = headShape(pts); return h.asp >= 0.55 && h.inner < 0.08; };
 const scribbled = (pts, r) => { if (r < 0.95) return false; const h = headShape(pts); return h.asp < 0.3 || (h.asp < 0.45 && h.inner >= 0.22); };
 
 // ---------- temel parça (primitive) sınıflandırma ----------
@@ -141,7 +142,10 @@ function classifyPart(pts, strokeIndex) {
   if (f.maxDim <= 2.2 && f.minDim >= 0.35 && aspect >= 0.45 && aspect <= 2.5 && (closed || r >= (f.maxDim <= 0.8 ? Math.min(1.15, fillSmall() - 0.05) : 1.45)) && r >= 0.7) {
     // dolu baş: karalama ≥ ~1,2–1,4 tur. Küçük yazılmış başta kalem izi başı zaten doldurur, eşik düşük.
     // (kullanıcı örnekleri: boş baş ≤ 1,1 tur; hızlı karalanmış küçük dolu baş 1,2–1,6 tur)
-    return { ...base, kind: 'head', filled: r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r) };
+    // iki üç kez dolanılmış halka (iPad örnekleri: tur 1,3–2,3) yine boş baştır: yuvarlak (en/boy ≥ 0,55) ve ortası boş
+    // (dolu başlarda ortadaki iz payı ≥ 0,2; halkada ≤ 0,05)
+    const ring = f.maxDim > 0.8 && hollowRing(pts);
+    return { ...base, kind: 'head', filled: !ring && (r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r)) };
   }
   return { ...base, kind: 'curve' };
 }

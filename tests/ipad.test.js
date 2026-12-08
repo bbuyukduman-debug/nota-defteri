@@ -14,6 +14,15 @@ const pd = createPDollar();
 const ctx = () => ({ notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10 });
 const notes = strokes => { const r = recognizeGroup(strokes, ctx()); const o = r.ops.find(x => x.op === 'addNotes'); return o ? o.notes.map(n => n.dur + ':' + n.heads.map(h => h.p).join('+')) : r.ops.map(x => x.op + (x.symbol ? ':' + x.symbol.type : '')); };
 
+// iki ve iki buçuk kez dolanılmış halka yine boş baştır (ikilik)
+for (const t of [1.6, 2.3]) {
+  check(`${t} tur halka + sap: ikilik`, notes([ring(10, 2.5, 0.42, 0.33, t), line([10.4, 2.4], [10.4, -0.9])]), ['h:3']);
+}
+// karalanmış dolu baş dörtlük kalır
+{
+  const sc = []; for (let k = 0; k <= 200; k++) { const a = k / 30 * 2 * Math.PI, s = 1 - k / 230; sc.push({ x: 10 + 0.4 * s * Math.cos(a), y: 2.5 + 0.32 * s * Math.sin(a) }); }
+  check('karalanmış baş: dörtlük', notes([sc, line([10.4, 2.4], [10.4, -0.9])]), ['q:3']);
+}
 // kiriş kalem ileri geri götürülerek çekilmiş (düz değil ama ince bant)
 {
   const heads = [10, 11.5, 13, 14.5].map(x => ring(x, 2.5, 0.3, 0.24, 2.6));
