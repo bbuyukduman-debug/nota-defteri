@@ -1,6 +1,6 @@
 // iPad'de yazılan notalardaki biçimler (yapay şekillerle): iki kez dolanılmış boş baş, ileri geri çekilmiş kısa çizgi
 // biçiminde dolu baş, sapı başa inmeyen kirişli nota, ileri geri çekilmiş (dolgu gibi) kiriş.
-import { recognizeGroup, createPDollar } from '../js/recognizer.js';
+import { recognizeGroup, createPDollar, awaitingStems } from '../js/recognizer.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -58,5 +58,14 @@ check('çizik baş + eğri sap: dörtlük', notes([dash(10, 2.5), path([[10.3, 2
   const r = recognizeGroup([st], { ...ctx(), headerEnd: 8, zones: { keyStart: 3, keyEnd: 8, timeEnd: 10 } });
   check('kuyruklu ♭ donanımda natürel değil', r.ops.map(o => o.op + ':' + o.acc), ['keysig:flat']);
 }
+// başlar yazıldı, iki sap çizildi, üçüncü sap henüz yok: grup bitmiş sayılmaz (daha uzun beklenir)
+{
+  const hs = [109.4, 110.7, 111.6].map(x => ring(x, 2.5, 0.28, 0.28, 2.6));
+  const s1 = line([109.8, 2.4], [109.8, 0.6]), s3 = line([112.0, 2.4], [112.0, 0.6]), s2 = line([111.0, 2.4], [111.0, 0.6]);
+  check('üç baş iki sap: bekle', awaitingStems([...hs, s1, s3]), true);
+  check('üç baş üç sap: bekleme', awaitingStems([...hs, s1, s2, s3]), false);
+  check('akor (alt alta iki baş) tek sap: bekleme', awaitingStems([ring(10, 2.5, 0.3, 0.25, 2.6), ring(10, 1.5, 0.3, 0.25, 2.6), line([10.3, 2.4], [10.3, -1])]), false);
+}
+
 console.log(`\niPad biçimleri: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

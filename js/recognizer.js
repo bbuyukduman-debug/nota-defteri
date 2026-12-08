@@ -292,7 +292,18 @@ function accRefY(cls, box) {
  */
 export function awaitingStems(strokes) {
   const fs = strokes.map(s => strokeFeatures(s));
-  if (fs.some(f => f.h > 1.4)) return false; // sap ya da uzun çizgi var
+  const tall = fs.filter(f => f.h > 1.4);
+  if (tall.length) {
+    // saplar yazılmaya başlanmış ama bazı başlar hâlâ sapsız (iPad kaydı: üç baş, iki sap çizilip duraklanınca
+    // grup dörtlük olarak bitiyordu): yalnız dar dikeyler varken sapsız baş sütunu kaldıysa bekle
+    if (tall.some(f => f.w > 0.6)) return false;
+    const stemLike = f => f.h >= 0.9 && f.h >= 2 * f.w;
+    const stems = fs.filter(stemLike);
+    const hs = fs.filter(f => !stemLike(f) && f.maxDim >= 0.35 && f.maxDim <= 1.3 && f.h >= 0.3 && f.w / Math.max(0.05, f.h) <= 2.5)
+      .map(f => f.cx).sort((a, b) => a - b);
+    const cols = hs.filter((x, i) => i === 0 || x - hs[i - 1] >= 0.8);
+    return cols.length >= 2 && stems.length >= 1 && stems.length < cols.length;
+  }
   const heads = fs.filter(f => f.maxDim >= 0.35 && f.maxDim <= 1.3 && f.h >= 0.3 && f.w / Math.max(0.05, f.h) <= 2.5);
   const others = fs.filter(f => !heads.includes(f));
   // diğerleri yalnız ek çizgi olabilir (kısa yatay)

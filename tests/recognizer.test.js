@@ -297,7 +297,9 @@ for (let trial = 0; trial < 4; trial++) {
   const y5 = yFromPos(5);
   check('yalnız başlar: sap bekleniyor', awaitingStems([scribble(5, y5), scribble(6.5, y5 + 0.5), scribble(8, y5 + 0.5)]), true);
   check('ek çizgili başlar: sap bekleniyor', awaitingStems([line(4.3, -1, 5.7, -1), scribble(5, -1), scribble(6.8, -0.5)]), true);
-  check('saplı nota: beklemez', awaitingStems([scribble(5, y5), line(5.6, y5, 5.6, y5 - 3.4), scribble(7, y5)]), false);
+  // (iPad kaydı: saplar sonradan tek tek çizilirken arada duraklanıyor; sapsız baş kaldıkça beklenir)
+  check('sapı henüz çizilmemiş ikinci baş: bekler', awaitingStems([scribble(5, y5), line(5.6, y5, 5.6, y5 - 3.4), scribble(7, y5)]), true);
+  check('her başın sapı var: beklemez', awaitingStems([scribble(5, y5), line(5.6, y5, 5.6, y5 - 3.4), scribble(7, y5), line(7.6, y5, 7.6, y5 - 3.4)]), false);
   check('tek baş (birlik): beklemez', awaitingStems([ellipse(5, y5)]), false);
 }
 
