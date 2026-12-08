@@ -952,7 +952,7 @@ function finalizeGroup() {
   if (!res.ops.length) logRec(recEntry);
   if (ctx.aeuHint && !res.ops.length) {
     g.strokes.forEach(s => s.el.remove());
-    toast(`${accLabel(ctx.aeuHint, 'aeu')} algılandı, ama bu notanın yazım sistemi Batı. Üstteki "Batı" düğmesine dokunup AEU'ya geçin.`, true);
+    toast(`${accLabel(ctx.aeuHint, 'aeu')} algılandı, ama bu notanın yazım sistemi Batı. ⋮ Menü → Yazım sistemi'nden AEU'ya geçin.`, true);
     return;
   }
   if (!res.ops.length) {
@@ -2447,7 +2447,7 @@ function finishCalib() {
     ${wrongFirst.length ? `<p class="hint">İlk seferde yanlış tanınanlar: ${wrongFirst.map(it => it.name).join(', ')}</p>` : ''}
     <p><b>Size göre ayarlananlar</b></p><ul>${lines.map(l => `<li>${l}</li>`).join('')}</ul>
     ${learned.length ? `<p><b>Öğrenilen yazımlarınız:</b> ${learned.map(lname).join(', ')}</p>` : ''}
-    <p class="hint">Ayarlar bu cihazda saklanır; ☰ Menü → Kendini tanıt ile yeniden yapabilir ya da sıfırlayabilirsiniz.</p>
+    <p class="hint">Ayarlar bu cihazda saklanır; ⋮ Menü → Kendini tanıt ile yeniden yapabilir ya da sıfırlayabilirsiniz.</p>
     <div class="buttons"><button value="close" class="primary">Tamam</button></div></form>`;
   d.showModal();
 }

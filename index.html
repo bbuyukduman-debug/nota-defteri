@@ -131,61 +131,91 @@
   </div>
 
   <!-- menü -->
-  <dialog id="menu">
-    <form method="dialog" class="menu">
-      <h2>Nota Defteri</h2>
+  <dialog id="menu" class="sidepanel">
+    <form method="dialog" class="menu side">
+      <div class="sphead"><h2>Nota Defteri</h2><button value="close" class="tb-icon" title="Kapat" aria-label="Kapat"><i data-icon="close"></i></button></div>
       <div class="quick">
         <button type="button" data-mode="teach" id="teachModeBtn" title="Öğret: el yazını tanıt"><i data-icon="teach"></i><span>Öğret</span></button>
         <button type="button" id="themeBtn" title="Gece / gündüz"><i data-icon="moon"></i><span>Gece</span></button>
         <button type="button" id="fullBtn" title="Tam ekran"><i data-icon="maximize"></i><span>Tam ekran</span></button>
       </div>
-      <div class="grid">
-        <label>Yazım sistemi (bu nota)
-          <select id="system">
-            <option value="aeu">Türk mûsikîsi (AEU, 24 koma)</option>
-            <option value="west">Batı müziği (12 ses)</option>
-          </select>
-        </label>
-        <label>Tempo (♩/dk)
-          <input id="tempo" type="number" min="20" max="300" value="90">
-        </label>
-        <label>Porte boyutu
-          <input id="zoom" type="range" min="14" max="48" value="24">
-        </label>
-        <label>Tanıma bekleme (ms)
-          <input id="delay" type="range" min="250" max="1500" step="50" value="600">
-          <span id="delayVal"></span>
-        </label>
-        <label>Görünüm
-          <select id="theme"><option value="auto">Sistemle aynı</option><option value="light">Gündüz</option><option value="dark">Gece</option></select>
-        </label>
-        <label class="check"><input id="showInk" type="checkbox"> El yazısını soluk göster</label>
+
+      <section>
+        <h3>Bu eser</h3>
+        <div class="mlist">
+          <button type="button" id="kunyeBtn"><i data-icon="info"></i><span>Künye<small>başlık, usûl, beste, güfte</small></span></button>
+          <button type="button" id="pdfDoc"><i data-icon="pdf"></i><span>PDF indir<small>A4, İndirilenler klasörüne</small></span></button>
+          <button type="button" id="printDoc"><i data-icon="print"></i><span>Yazdır</span></button>
+          <button type="button" id="saveDoc"><i data-icon="export"></i><span>Yedekle (.json)<small>bu eserin dosyası</small></span></button>
+          <button type="button" id="exportXml"><i data-icon="file"></i><span>MusicXML<small>MuseScore ve başka programlar için</small></span></button>
+          <button type="button" id="respaceBtn"><i data-icon="wand"></i><span>Aralıkları düzelt<small>bütün eser</small></span></button>
+          <button type="button" id="toScroll"><i data-icon="chevron"></i><span>Tek porteye çevir</span></button>
+        </div>
+        <div class="grid">
+          <label>Yazım sistemi
+            <select id="system">
+              <option value="aeu">Türk mûsikîsi (AEU, 24 koma)</option>
+              <option value="west">Batı müziği (12 ses)</option>
+            </select>
+          </label>
+          <label>Tempo (♩/dk)
+            <input id="tempo" type="number" min="20" max="300" value="90">
+          </label>
+        </div>
+        <label class="check"><input id="courtesy" type="checkbox"> Hatırlatma arızaları (önceki ölçüdeki arıza, parantez içinde)</label>
+      </section>
+
+      <section>
+        <h3>Defter</h3>
+        <div class="mlist">
+          <button type="button" id="newDoc"><i data-icon="plus"></i><span>Yeni eser</span></button>
+          <button type="button" id="openDoc"><i data-icon="import"></i><span>Dosyadan ekle<small>.json, MusicXML, MuseScore</small></span></button>
+        </div>
+      </section>
+
+      <section>
+        <h3>Görünüm</h3>
+        <div class="grid">
+          <label>Porte boyutu
+            <input id="zoom" type="range" min="14" max="48" value="24">
+          </label>
+          <label>Tema
+            <select id="theme"><option value="auto">Sistemle aynı</option><option value="light">Gündüz</option><option value="dark">Gece</option></select>
+          </label>
+        </div>
         <label class="check"><input id="showKunye" type="checkbox" checked> Künyeyi ekranda göster</label>
-        <label class="check"><input id="autoBars" type="checkbox"> Ölçü çizgileri kendiliğinden (ölçü işaretine göre)</label>
+        <label class="check"><input id="showInk" type="checkbox"> El yazısını soluk göster</label>
+      </section>
+
+      <section>
+        <h3>Yazma</h3>
+        <label>Tanıma bekleme (ms) <span id="delayVal"></span>
+          <input id="delay" type="range" min="250" max="1500" step="50" value="600">
+        </label>
         <label class="check"><input id="fixedSpacing" type="checkbox" checked> Notaları eşit aralıkla diz (süreye göre, yazdığınız aralıktan bağımsız)</label>
-        <label class="check"><input id="courtesy" type="checkbox"> Bu eserde hatırlatma arızaları (önceki ölçüdeki arıza, parantez içinde)</label>
+        <label class="check"><input id="autoBars" type="checkbox"> Ölçü çizgileri kendiliğinden (ölçü işaretine göre)</label>
         <label class="check"><input id="sound" type="checkbox" checked> Yazarken sesli geri bildirim</label>
         <label class="check"><input id="finger" type="checkbox"> Kalem algılansa da parmakla yaz</label>
-      </div>
-      <p class="hint">Donanımı ve ölçüyü porteye elle yazın: satır başındaki kesik çizgili <b>donanım</b> ve <b>ölçü</b> alanlarına. Eser ortasındaki ölçü değişikliği ölçü çizgisinden hemen sonra yazılır. Anahtarı değiştirmek için <b>Seç</b> modunda anahtara dokunun.</p>
-      <div class="buttons">
-        <button type="button" id="newDoc">Yeni eser</button>
-        <button type="button" id="kunyeBtn">Künye (başlık, usûl, beste, güfte)</button>
-        <button type="button" id="toScroll">Tek porteye çevir</button>
-        <button type="button" id="respaceBtn">Aralıkları düzelt (bütün eser)</button>
-        <button type="button" id="openDoc">Dosyadan ekle (.json, MusicXML, MuseScore)</button>
-        <button type="button" id="saveDoc">Dışa aktar (.json)</button>
-        <button type="button" id="exportXml">MusicXML</button>
-        <button type="button" id="pdfDoc">PDF indir</button>
-        <button type="button" id="printDoc">Yazdır</button>
-        <button type="button" id="exportLog">Tanıma kaydı (.json)</button>
-        <button type="button" id="calibBtn">Kendini tanıt</button>
-        <button type="button" id="wlibBtn">Yazım kütüphanesi</button>
-        <button type="button" id="collectBtn">Yazı toplama</button>
-        <button type="button" id="veriBtn">Veri toplama (katılımcı oturumu)</button>
-        <button type="button" id="helpBtn">Nasıl yazılır?</button>
-        <button value="close" class="primary">Tamam</button>
-      </div>
+        <p class="hint">Donanımı ve ölçüyü porteye elle yazın: satır başındaki kesik çizgili <b>donanım</b> ve <b>ölçü</b> alanlarına. Eser ortasındaki ölçü değişikliği ölçü çizgisinden hemen sonra yazılır. Anahtarı değiştirmek için <b>Seç</b> modunda anahtara dokunun.</p>
+      </section>
+
+      <section>
+        <h3>Yardım ve tanıma</h3>
+        <div class="mlist">
+          <button type="button" id="helpBtn"><i data-icon="help"></i><span>Nasıl yazılır?</span></button>
+          <button type="button" id="calibBtn"><i data-icon="teach"></i><span>Kendini tanıt<small>tanımayı yazınıza göre ayarlar</small></span></button>
+        </div>
+      </section>
+
+      <details class="research">
+        <summary><i data-icon="flask"></i> Araştırma araçları</summary>
+        <div class="mlist">
+          <button type="button" id="veriBtn"><i data-icon="flask"></i><span>Veri toplama<small>katılımcı oturumu</small></span></button>
+          <button type="button" id="wlibBtn"><i data-icon="defter"></i><span>Yazım kütüphanesi</span></button>
+          <button type="button" id="collectBtn"><i data-icon="pen"></i><span>Yazı toplama</span></button>
+          <button type="button" id="exportLog"><i data-icon="export"></i><span>Tanıma kaydı (.json)</span></button>
+        </div>
+      </details>
       <input type="file" id="fileInput" accept=".json,.musicxml,.xml,.mxl,.mscz,.mscx,application/json,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
     </form>
   </dialog>
@@ -278,6 +308,7 @@
     <form method="dialog" class="menu help">
       <h2>Nasıl yazılır?</h2>
       <ul>
+        <li><b>Üst çubuk:</b> solda Defter ve eser adı (altında usûl ve yazım sistemi; dokununca künye açılır), ortada araçlar: Kalem, Silgi, Seç, Söz, Çarpma — seçili olan adıyla görünür. Sağda geri al, yinele, ekran kilidi, Çal ve ⋮ Menü. Öğret, gece/gündüz ve tam ekran ⋮ Menü'nün en üstündedir; menü bölümlere ayrılmıştır (Bu eser, Defter, Görünüm, Yazma, Yardım ve tanıma).</li>
         <li><b>Nota başı:</b> boş halka = birlik/ikilik, içi karalanmış halka = dörtlük. Perde, başın porte üzerindeki yerinden okunur.</li>
         <li><b>Sap:</b> başın sağından yukarı ya da solundan aşağı düz çizgi. Baş ile sap tek hamlede de olur. Önce başları yazıp sapları sonra tek tek çizebilirsiniz: sapı çizilmemiş baş kaldıkça tanıma biraz daha bekler.</li>
         <li><b>Bayrak:</b> sapın ucundan sağa kıvrık çizgi. İki bayrak = onaltılık. Sonradan da eklenebilir.</li>
@@ -294,8 +325,8 @@
         <li><b>Üçleme ve n'leme:</b> notaların başı tarafına 3–9 arası bir rakam yazın: saplar yukarıysa notaların altına, saplar aşağıysa üstüne (porte içine de yazılabilir; rakamın iki yanına ince bir yay çekmek de olur). Rakamın ortasındaki o kadar nota gruba alınır (3 → üçleme, 5 → 5'leme …). Rakam, ortasında sayı olan ince bir yayla notaların baş tarafında, sapların tersinde görünür. Seç modunda kementle notaları seçip alttaki <i>n'leme yap</i> satırından 2–9 seçilebilir; tek notaya dokununca sayı değiştirilir ya da kaldırılır. Süreler: 2'leme 3, 3'leme 2, 4'leme 3, 5/6/7'leme 4, 8'leme 6, 9'lama 8 notanın süresinde.</li>
         <li><b>Tekrar:</b> ölçü çizgisinin soluna iki nokta = tekrar sonu (:|), sağına = tekrar başı (|:). Noktalar çizgiyle birlikte ya da sonradan yazılabilir.</li>
         <li><b>Çarpma:</b> üstteki <b>♪ Çarpma</b> düğmesini açın; yazdığınız notalar çarpma olur ve sağındaki notaya bağlanır (sağda nota yoksa mavi bekler, düğmeyi kapatıp asıl notayı yazınca ona bağlanır). Düğmesiz de olur: asıl notanın soluna belirgin küçük baş + kısa sap (isterseniz bayrak ve eğik çizgiyle). Ya da Seç modunda bir notaya "Çarpma yap" deyin; sağındaki notanın çarpması olur.</li>
-        <li><b>Eşit aralık:</b> notalar sizin yazdığınız aralıkla değil, sürelerine göre dizilir: sık da yazsanız geniş de yazsanız ekranda ve PDF'te aynı görünür (uzun nota daha geniş yer alır; arızalı nota, çarpma ve uzun güfte hecesi ayrıca yer açar). Bir nota yazınca, silince ya da süresini değiştirince o satır yeniden dizilir; sıra notaları yazdığınız yere göredir, araya yazmak için iki notanın arasına yazın. Yazılar, nüanslar, çatallar ve volta notalarıyla birlikte kayar. Eski eserler açılınca değişmez; bütün eseri dizmek için ☰ Menü → <i>Aralıkları düzelt</i> (geri alınabilir). Serbest aralık isterseniz ☰ Menü'deki "Notaları eşit aralıkla diz" seçeneğini kapatın.</li>
-        <li><b>Ölçü denetimi:</b> vuruşu fazla olan ölçünün arkası kırmızı, eksik olanınki sarı görünür (yazdırmada görünmez). Süre, ölçü işaretine göre sayılır: noktalar ve üçlemeler hesaba katılır, çarpmalar sayılmaz. Eksik ilk ölçü (anacrusis) ve henüz yazmakta olduğunuz son ölçü işaretlenmez. Seç modunda ölçü çizgisine dokunursanız ölçünün kaç vuruş olduğu yazar. Sap yönü notanın yüksekliğine göre kendiliğinden belirlenir. Hatırlatma arızaları (önceki ölçüde arıza almış perdenin bu ölçüde parantez içinde gösterilen arızası) eser başına ☰ Menü'deki "Bu eserde hatırlatma arızaları" seçeneğiyle açılır; kapalı başlar.</li>
+        <li><b>Eşit aralık:</b> notalar sizin yazdığınız aralıkla değil, sürelerine göre dizilir: sık da yazsanız geniş de yazsanız ekranda ve PDF'te aynı görünür (uzun nota daha geniş yer alır; arızalı nota, çarpma ve uzun güfte hecesi ayrıca yer açar). Bir nota yazınca, silince ya da süresini değiştirince o satır yeniden dizilir; sıra notaları yazdığınız yere göredir, araya yazmak için iki notanın arasına yazın. Yazılar, nüanslar, çatallar ve volta notalarıyla birlikte kayar. Eski eserler açılınca değişmez; bütün eseri dizmek için ⋮ Menü → <i>Aralıkları düzelt</i> (geri alınabilir). Serbest aralık isterseniz ⋮ Menü'deki "Notaları eşit aralıkla diz" seçeneğini kapatın.</li>
+        <li><b>Ölçü denetimi:</b> vuruşu fazla olan ölçünün arkası kırmızı, eksik olanınki sarı görünür (yazdırmada görünmez). Süre, ölçü işaretine göre sayılır: noktalar ve üçlemeler hesaba katılır, çarpmalar sayılmaz. Eksik ilk ölçü (anacrusis) ve henüz yazmakta olduğunuz son ölçü işaretlenmez. Seç modunda ölçü çizgisine dokunursanız ölçünün kaç vuruş olduğu yazar. Sap yönü notanın yüksekliğine göre kendiliğinden belirlenir. Hatırlatma arızaları (önceki ölçüde arıza almış perdenin bu ölçüde parantez içinde gösterilen arızası) eser başına ⋮ Menü → Bu eser bölümündeki "Hatırlatma arızaları" seçeneğiyle açılır; kapalı başlar.</li>
         <li><b>Otomatik ölçü çizgisi:</b> ölçü işaretini (ör. 4/4, 9/8) yazdıktan sonra ölçü dolunca çizgi kendiliğinden konur; sıradaki notayı çizginin sağına yazın. Son ölçünün arkasında soluk kesikli bir kutu sonraki ölçünün yerini gösterir. Bir ölçünün içine nota ekler ya da silerseniz otomatik çizgiler yeniden yerleşir. Elle çizdiğiniz çizgi sabittir: otomatik çizginin üstüne çift, tekrar ya da bitiş çizgisi çizerseniz onun yerini alır; ölçünün ortasına çizerseniz eksik ölçü (anacrusis gibi) olur. Seç modunda türü değiştirilen çizgi de sabitlenir. Menüden kapatılabilir.</li>
         <li><b>Satır ortasında anahtar ve donanım değişikliği:</b> Seç modunda bir ölçü çizgisine dokunun. <i>Anahtar değiştir</i> çizginin ardına Fa (ya da Sol) anahtarı koyar; sonraki notalar seslerini koruyarak yeni anahtara göre yazılır (anahtarı silince eskisine dönerler). <i>Donanım değiştir</i> her perde için arızayı seçtiğiniz pencereyi açar; kalkan arızalar için natürel kendiliğinden yazılır. Değişiklik çalmaya, ölçü denetimine, transpozeye, yazdırmaya ve MusicXML'e yansır; sonraki satır başları yeni donanımı gösterir.</li>
         <li><b>Tek porte:</b> yeni eserler tek bir portede açılır; yazdıkça sağa doğru uzar. Yazdığınız grup ekranın sağ dörtte birine gelince görünüm kendiliğinden kayar; parmakla da kaydırabilirsiniz. Sol baştaki anahtar ve donanım, görünen yerde geçerli olanı gösterir. Her ölçünün üstünde ölçü numarası yazar. Sol alttaki <i>Başa</i> ve <i>Sona</i> düğmeleri eserin başına ve sonuna götürür. Tablet yatayken en rahat yazılır (tam ekranda yatay kilitlenir). Satır satır yazılmış eski eserler olduğu gibi kalır; menüden <i>Tek porteye çevir</i> ile çevrilebilir (geri alınabilir). İçe aktarılan MusicXML ve MuseScore dosyaları da tek portede açılır. Yazdırırken (PDF) ölçüler sayfaya satır satır dizilir.</li>
@@ -313,11 +344,11 @@
         <li><b>Söz:</b> Araç çubuğunda <i>Söz</i>'e basın ve yöntemi seçin. <i>Kalemle</i>: sözün başlayacağı notaya dokunun, açılan alana satırın sözünü yazın (Samsung tablette S Pen ile doğrudan; Ayarlar → Gelişmiş özellikler → S Pen → <i>S Pen ile metne dönüştürme</i>). İlk hece dokunduğunuz notaya gelir; sonra sıradaki hecenin başladığı notaya dokunun — aradaki notalar önceki heceyi uzatır (melisma), araya sus girerse uzatma biter. Sözün kesildiği saz bölümü için <i>Saz (ara)</i>'ya basıp sazın başladığı notaya dokunun. <i>↶ Geri</i> son yerleştirmeyi geri alır. <i>Klavyeyle</i>: notaya dokunun, altındaki kutuya heceyi yazın; boşluk sonraki notaya geçer (boş bırakılan nota sözsüz kalır), tire (-) heceyi bir sonraki notaya uzatır. Kutunun yanındaki <i>Saz</i> düğmesi o notayı sözsüz bırakır (önceki hecenin uzatması da orada biter) ve sonraki notaya geçer; saz bölümü boyunca art arda basılır. Kutu boşken geri silme tuşu son hamleyi geri alır (önceki notaya döner, hecesi düzeltilebilir). Enter bitirir. Söz düğmesine yeniden basınca kapanır.</li>
         <li><b>1./2. son:</b> ölçünün üstüne "1" ya da "2" yazın; istenirse üstüne parantez çizgisi çekin. Çizgi çekilmezse son, ölçü çizgisine kadar sürer.</li>
         <li><b>Kaydırma:</b> iki parmakla. Etkin kalem (S Pen vb.) algılanınca tek parmak da kaydırır ve avuç içi yok sayılır.</li>
-        <li><b>Kayıt:</b> eserler, geri alma geçmişi ve tanıma kaydı her değişiklikte cihazın kalıcı deposuna (IndexedDB) kendiliğinden kaydedilir; uygulama arka plana alınırken bekleyen kayıt hemen yazılır. Depo cihazın diskinden pay aldığı için yüzlerce el yazılı esere yer vardır; tarayıcıdan verinin yer darlığında silinmemesi de istenir. Bir kayıt yazılamazsa ekranın üstünde kırmızı bir uyarı çıkar ve kapanmaz: hemen <b>Dışa aktar (.json)</b>'a basın. Sonraki kayıt başarılı olunca uyarı kalkar. Önemli eserlerin ara ara ☰ Menü → Dışa aktar ile yedeğini almak yine de iyidir.</li>
-        <li><b>Yazım kütüphanesi:</b> ☰ Menü → Yazım kütüphanesi. Eserlerinizde geçen her yazım biçimini (kirişli gruplar, tek notalar, suslar, arızalar, donanımlar, ölçüler, çizgiler) portede birçok kez yazarsınız. Arıza, sus, rakam ve donanım yazımlarınız kişisel şablon olarak hemen kullanılır; örnekleri Dışa aktar ile geliştiriciye verebilirsiniz.</li>
-        <li><b>Veri toplama (katılımcı oturumu):</b> ☰ Menü → Veri toplama. Uygulamanın başkalarının el yazısını da tanıyabilmesi için gönüllü katılımcılardan, izinleriyle, yaklaşık 40 dakikalık tek bir oturumda örnek toplanır: onay ve dört kısa soru, porte boyutu, 64 kısa örnek (yanlış tanınsa bile düzeltmeden "Sonraki"), en sonda 16 ölçülük örnek bir notanın kopyası. Ad sorulmaz, katılımcıya bir kod verilir. Oturum boyunca kişisel şablonlar kapalıdır, hiçbir şey öğrenilmez; bitince ya da "Ara ver"de her şey eskisi gibi olur. Kayıt sonunda tek dosya olarak gönderilir, sonra tabletten silinebilir.</li>
-        <li><b>Kendini tanıt:</b> ☰ Menü → Kendini tanıt. Örnek işaretleri portede tek tek yazarsınız; uygulama yazınızı ölçüp tanımayı size göre ayarlar, yanlış tanıdığı yazımlarınızı öğrenir. Ayarlar bu cihazda kalır, oradan sıfırlanabilir.</li>
-        <li><b>Kilit 🔒:</b> üstteki kilide dokunun; yazarken bilek ya da avuç ekrana değse de sayfa kaymaz, büyüyüp küçülmez. Kaydırmak için kilidi açın (🔓).</li>
+        <li><b>Kayıt:</b> eserler, geri alma geçmişi ve tanıma kaydı her değişiklikte cihazın kalıcı deposuna (IndexedDB) kendiliğinden kaydedilir; uygulama arka plana alınırken bekleyen kayıt hemen yazılır. Depo cihazın diskinden pay aldığı için yüzlerce el yazılı esere yer vardır; tarayıcıdan verinin yer darlığında silinmemesi de istenir. Bir kayıt yazılamazsa ekranın üstünde kırmızı bir uyarı çıkar ve kapanmaz: hemen <b>Dışa aktar (.json)</b>'a basın (ya da ⋮ Menü → Yedekle). Sonraki kayıt başarılı olunca uyarı kalkar. Önemli eserlerin ara ara ⋮ Menü → Yedekle (.json) ile yedeğini almak yine de iyidir.</li>
+        <li><b>Yazım kütüphanesi:</b> ⋮ Menü → Araştırma araçları → Yazım kütüphanesi. Eserlerinizde geçen her yazım biçimini (kirişli gruplar, tek notalar, suslar, arızalar, donanımlar, ölçüler, çizgiler) portede birçok kez yazarsınız. Arıza, sus, rakam ve donanım yazımlarınız kişisel şablon olarak hemen kullanılır; örnekleri Dışa aktar ile geliştiriciye verebilirsiniz.</li>
+        <li><b>Veri toplama (katılımcı oturumu):</b> ⋮ Menü → Araştırma araçları → Veri toplama. Uygulamanın başkalarının el yazısını da tanıyabilmesi için gönüllü katılımcılardan, izinleriyle, yaklaşık 40 dakikalık tek bir oturumda örnek toplanır: onay ve dört kısa soru, porte boyutu, 64 kısa örnek (yanlış tanınsa bile düzeltmeden "Sonraki"), en sonda 16 ölçülük örnek bir notanın kopyası. Ad sorulmaz, katılımcıya bir kod verilir. Oturum boyunca kişisel şablonlar kapalıdır, hiçbir şey öğrenilmez; bitince ya da "Ara ver"de her şey eskisi gibi olur. Kayıt sonunda tek dosya olarak gönderilir, sonra tabletten silinebilir.</li>
+        <li><b>Kendini tanıt:</b> ⋮ Menü → Kendini tanıt. Örnek işaretleri portede tek tek yazarsınız; uygulama yazınızı ölçüp tanımayı size göre ayarlar, yanlış tanıdığı yazımlarınızı öğrenir. Ayarlar bu cihazda kalır, oradan sıfırlanabilir.</li>
+        <li><b>Kilit:</b> üst çubuktaki kilit simgesine dokunun; yazarken bilek ya da avuç ekrana değse de sayfa kaymaz, büyüyüp küçülmez. Kaydırmak için kilidi yeniden dokunup açın.</li>
         <li><b>Geri tuşu:</b> son işlemi geri alır.</li>
         <li><b>Yakınlaştırma:</b> iki parmağı açıp kapatın (bilgisayarda Ctrl + tekerlek).</li>
         <li><b>Döngü:</b> Seç modunda bir notaya dokunup "Döngü başı", başka bir notada "Döngü sonu" deyin; Çal o bölümü durdurana kadar tekrar eder.</li>
