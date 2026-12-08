@@ -52,5 +52,11 @@ check('çizik baş + eğri sap: dörtlük', notes([dash(10, 2.5), path([[10.3, 2
   const sc = []; for (let k = 0; k <= 90; k++) { const a = k / 18 * 2 * Math.PI, r = 1 - k / 110; sc.push({ x: 12.25 + 0.26 * r * Math.cos(a), y: -0.3 + 0.24 * r * Math.sin(a) }); }
   check('tek hamle baş + kısa aşağı sap: dörtlük', notes([[...sc, ...path([[12.05, -0.2], [12.08, 1.4]])]]), ['q:9']);
 }
+// donanımda tek hamle ♭: halkası yüksekten başlar, altta sola kuyruk
+{
+  const st = path([[5.0, 1.0], [5.08, 1.9], [5.12, 2.3], [5.2, 1.95], [5.4, 1.6], [5.62, 1.62], [5.6, 2.0], [5.38, 2.35], [5.06, 2.62]]);
+  const r = recognizeGroup([st], { ...ctx(), headerEnd: 8, zones: { keyStart: 3, keyEnd: 8, timeEnd: 10 } });
+  check('kuyruklu ♭ donanımda natürel değil', r.ops.map(o => o.op + ':' + o.acc), ['keysig:flat']);
+}
 console.log(`\niPad biçimleri: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

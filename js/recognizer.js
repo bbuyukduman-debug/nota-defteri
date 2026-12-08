@@ -634,13 +634,13 @@ function compositeHead(prims, strokes) {
 //  halkasız: 1 dikey + 2 yatay → koma diyezi (d1); 1 dikey + 3 yatay → küçük mücenneb diyezi (d5)
 //            2 dikey + 2 yatay → ♯ (ya da natürel); 2 dikey + 3 yatay → büyük mücenneb diyezi (d8)
 /** Tek hamle bemol biçimi: üstten başlayan dar sap, altta yana açılıp sapa dönen halka. 'flat' (halka sağda), 'b1' (solda) ya da null */
-function singleStrokeFlat(stroke) {
+function singleStrokeFlat(stroke, topFrac = 0.4) {
   const pts = resample(stroke, 0.06);
   if (pts.length < 8) return null;
   const b = bbox(pts);
   if (b.h < 1.3 || b.w > 1.0 * b.h) return null;
   if (pts[0].y > b.minY + 0.3 * b.h) return null; // sap tepeden başlar
-  const top = pts.filter(q => q.y < b.minY + 0.4 * b.h), low = pts.filter(q => q.y > b.minY + 0.55 * b.h);
+  const top = pts.filter(q => q.y < b.minY + topFrac * b.h), low = pts.filter(q => q.y > b.minY + 0.55 * b.h);
   if (top.length < 3 || low.length < 5) return null;
   const tb = bbox(top);
   if (tb.w > Math.max(0.4, 0.25 * b.h)) return null; // üst bölüm dar (yalnız sap)
@@ -766,7 +766,7 @@ function classifyAccidental(strokeList, prims, ctx) {
   const res = ctx.pd.recognize(strokeList, allowed);
   const custom = res && ctx.pd.templates.some(t => t.custom && t.name === res.name) && res.score < PD_THRESHOLD * 0.6;
   const taught = res && ctx.pd.templates.some(t => t.taught && t.name === res.name) && res.score < PD_THRESHOLD * 0.6;
-  if (taught) return { name: res.name, score: res.score };
+  if (taught) return { name: res.name, score: res.score, taught: true };
   if (allowed.includes('natural') && hookNatural(strokeList)) return { name: 'natural', score: PD_THRESHOLD * 0.5, structural: true };
   // Öğret ile açıkça tanıtılan yazım her zaman önce gelir (yukarıda). Kütüphane/kendini tanıt örneklerinden
   // otomatik öğrenilen şablonlar ise yapı kuralını ezmez: yapı çizgi/halka SAYISINA bakar, şablon eşleşmesi (şekil
@@ -791,6 +791,10 @@ function classifyAccidental(strokeList, prims, ctx) {
   if (st && allowed.includes(st)) return { name: st, score: Math.min(res ? res.score : PD_THRESHOLD, PD_THRESHOLD * 0.9), structural: true };
   // Batı sisteminde AEU'ya özgü bir arıza çizildi: düz ♭/♯ sanmak yerine kullanıcıyı uyar
   if (st && !allowed.includes(st)) { ctx.aeuHint = st; return null; }
+  if (strokeList.length === 1) {
+    const side = singleStrokeFlat(strokeList[0]);
+    if (side && allowed.includes(side)) return { name: side, score: Math.min(res ? res.score : PD_THRESHOLD, PD_THRESHOLD * 0.9), structural: true };
+  }
   // natürel: sol sap yukarıda, sağ sap aşağıda → mürekkep sol-üst ve sağ-alt köşede var, sağ-üst ve sol-alt köşede yok
   if (res && res.name !== 'natural' && allowed.includes('natural') && strokeList.length <= 3) {
     const c = cornerInk(strokeList);
@@ -1291,7 +1295,12 @@ function recognizeKeyZone(strokes, gbox, ctx) {
   if (up) return up;
   const prims = strokes.flatMap((s, i) => decompose(s, i));
   markFlatBowls(prims, ctx.system === 'aeu');
-  const acc = classifyAccidental(strokes, prims, ctx);
+  let acc = classifyAccidental(strokes, prims, ctx);
+  // tek hamle ♭: halkası yüksekten başlamış, altta sola kuyruklu (iPad örneği) şekil benzerliğiyle natürel sanılıyordu
+  if (strokes.length === 1 && !(acc && (acc.structural || acc.taught))) {
+    const side = singleStrokeFlat(strokes[0]) || singleStrokeFlat(strokes[0], 0.3);
+    if (side && accClasses(ctx).includes(side)) acc = { name: side, structural: true };
+  }
   if (acc) return { ops: [{ op: 'keysig', x: gbox.minX, p: posFromY(accRefY(acc.name, gbox)), acc: acc.name }], label: 'Donanım: ' + accLabel(acc.name, ctx.system) };
   return { ops: [], label: null };
 }
