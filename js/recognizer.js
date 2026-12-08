@@ -1956,7 +1956,12 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       if (c) { c.idx.push(i); c.box = unionBox([c.box, b]); } else clusters.push({ idx: [i], box: b });
     }
     for (const c of clusters) {
-      const res = classifyAccidental(c.idx.map(i => strokes[i]), prims.filter(p => c.idx.includes(p.strokeIndex)), ctx);
+      // kalemin değdiği nokta ya da kısa çentik arıza değildir (şablon eşleşmesi küçük şekli büyütüp her arızaya benzetir);
+      // tek hamlede düz bir çizgi (eğik çekilmiş sap) da arıza olamaz
+      const cp = prims.filter(p => c.idx.includes(p.strokeIndex));
+      if (Math.max(c.box.w, c.box.h) < 0.8 || c.box.h < 0.6) continue;
+      if (c.idx.length === 1 && cp.length === 1 && cp[0].f.straight >= 0.7 && reversals(cp[0].pts, 'x', 0.15) === 0) continue;
+      const res = classifyAccidental(c.idx.map(i => strokes[i]), cp, ctx);
       if (res) {
         const ry = accRefY(res.name, c.box);
         let bestH = null, bd = Infinity;

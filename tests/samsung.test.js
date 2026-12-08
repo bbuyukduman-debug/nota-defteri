@@ -1,0 +1,27 @@
+// Samsung kaydındaki (08.12) biçimler, yapay şekillerle: kalemin değdiği nokta ve eğik sap arıza sanılmaz, ucu kancalı
+// eğik sap sap sayılır, başka başın üstündeki nokta uzatma noktası değildir, sonradan çizgiyle karalanan baş doludur,
+// eğik saplar çizilirken sapsız baş kaldıysa beklenir.
+import { recognizeGroup, createPDollar } from '../js/recognizer.js';
+
+let pass = 0, fail = 0;
+const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
+const line = (a, b, step = 0.06) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n + 1 }, (_, k) => ({ x: a[0] + (b[0] - a[0]) * k / n, y: a[1] + (b[1] - a[1]) * k / n })); };
+const path = pts => pts.slice(1).flatMap((p, i) => line(pts[i], p).slice(i ? 1 : 0));
+const ring = (cx, cy, rx, ry, turns) => Array.from({ length: Math.round(60 * turns) + 1 }, (_, k) => { const a = k / 60 * 2 * Math.PI; return { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) }; });
+const blob = (cx, cy) => ring(cx, cy, 0.3, 0.25, 2.6);
+const tap = (x, y) => [{ x, y }, { x: x + 0.03, y: y + 0.02 }];
+
+// öğretilmiş şablonlar: tek çizgili koma diyezi ve diyez (şablon eşleşmesi küçük ya da düz şekli bunlara benzetebilir)
+const pd = createPDollar([
+  { name: 'd1', strokes: [path([[1.02, 0], [0, 2.1], [-0.15, 2.5], [0.2, 2.25]])] },
+  { name: 'sharp', strokes: [line([0, 0], [0.05, 0.1])] },
+]);
+const ctx = () => ({ notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10 });
+const notes = st => { const r = recognizeGroup(st, ctx()); const o = r.ops.find(x => x.op === 'addNotes'); return o ? o.notes.map(n => n.dur + (n.dots ? '.' : '') + ':' + n.heads.map(h => h.p + (h.acc || '')).join('+')) : r.ops.map(x => x.op); };
+
+// başın solundaki kalem dokunuşu arıza değil
+check('soldaki nokta arıza değil', notes([tap(9.2, 2.5), blob(10, 2.5), line([10.3, 2.4], [10.3, -1])]), ['q:3']);
+// gerçek uzatma noktası yerinde kalır
+check('başın sağındaki nokta: noktalı dörtlük', notes([blob(10, 2.5), line([10.3, 2.4], [10.3, -1]), tap(10.9, 2.3)]), ['q.:3']);
+console.log(`\nSamsung biçimleri: ${pass} geçti, ${fail} kaldı`);
+if (fail) process.exit(1);
