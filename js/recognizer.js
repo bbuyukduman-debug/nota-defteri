@@ -1861,6 +1861,25 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   };
   const beamCand = p => !used.has(p) && ['hline', 'diag', 'curve', 'restbar'].includes(p.kind) && p.box.w >= 0.45 &&
     !(p.kind === 'curve' && p.f.straight < 0.75 && !thinBand(p)) && p.box.h < Math.max(0.9, 0.7 * p.box.w);
+  // kalem kayıp sap olağandışı uzamışsa (başından ~5 aralıktan çok) ve kiriş çizgileri sapı olağan boyda kesiyorsa,
+  // sapın ucu en dıştaki kirişin hizasıdır (Samsung kaydı 08.12: sap 10 aralık aşağı kaymış, kirişler ortada kalmıştı)
+  for (const s of stems) {
+    const edge = s.dir === 'up' ? Math.min(...s.heads.map(h => h.box.minY)) : Math.max(...s.heads.map(h => h.box.maxY));
+    if (Math.abs(s.tip.y - edge) <= 5) continue;
+    const ys = [];
+    for (const p of prims) {
+      if (!beamCand(p)) continue;
+      const L = lineOf(p);
+      const x = xAtY(s.prim, Math.min(Math.max(L.y(s.sx), s.prim.box.minY), s.prim.box.maxY));
+      if (x < L.l.x - 0.6 || x > L.r.x + 0.6) continue;
+      const y = L.y(Math.max(L.l.x, Math.min(L.r.x, x))), d = s.dir === 'up' ? edge - y : y - edge;
+      if (d >= 1 && d <= 4.5) ys.push(y);
+    }
+    if (ys.length) {
+      const y = s.dir === 'up' ? Math.min(...ys) : Math.max(...ys);
+      s.tip = { x: xAtY(s.prim, y), y };
+    }
+  }
   const full = [];
   for (const p of prims) {
     if (!beamCand(p)) continue;

@@ -39,6 +39,12 @@ check('başın sağındaki nokta: noktalı dörtlük', notes([blob(10, 2.5), lin
   check('halka + üstüne çizgi: dörtlük', notes([r, line([9.75, 1.2], [10.3, 0.8]), line([9.7, 1.1], [9.7, 3.4])]), ['q:6']);
   check('önce nokta sonra halka: ikilik', notes([tap(10, 1.0), r, line([9.7, 1.1], [9.7, 3.4])]), ['h:6']);
 }
+// kalem kayıp ikinci sap 10 aralık aşağı uzamış; iki kiriş sapları olağan boyda kesiyor: iki onaltılık
+{
+  const st = [blob(10, 0.45), blob(11, 0.85), line([9.7, 0.85], [9.6, 2.9]), path([[11.3, 1.2], [10.9, 3.1], [10.9, 10.2], [10.9, 9.5]]),
+    line([9.5, 3.0], [10.95, 3.05]), line([9.6, 2.5], [10.95, 2.55])];
+  check('olağandışı uzun sap: kirişler sapın ucu', notes(st), ['16:7', '16:6']);
+}
 // yatık saplar: dört baş, iki sap çizilmiş → beklenir
 {
   const hs = [10, 11.5, 13, 14.5].map(x => blob(x, 2.5));
