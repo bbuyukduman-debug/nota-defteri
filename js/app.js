@@ -871,7 +871,8 @@ function addStrokeToGroup(st) {
   };
   clearTimeout(groupTimer);
   // yalnız başlar yazılmışsa (saplar sonra gelecek) daha uzun bekle
-  groupTimer = setTimeout(finalizeGroup, awaitingStems(group.strokes.map(s => s.pts)) ? Math.max(1400, 2 * settings.delay) : settings.delay);
+  // (Samsung kaydı 08.12: başlardan saplara geçerken 1,4 sn.den uzun duraklanıyor; grup sapsız dörtlük olarak bitiyordu)
+  groupTimer = setTimeout(finalizeGroup, awaitingStems(group.strokes.map(s => s.pts)) ? Math.max(2200, 3 * settings.delay) : settings.delay);
 }
 
 function finalizeGroup() {

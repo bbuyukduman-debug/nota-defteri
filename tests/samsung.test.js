@@ -1,7 +1,7 @@
 // Samsung kaydındaki (08.12) biçimler, yapay şekillerle: kalemin değdiği nokta ve eğik sap arıza sanılmaz, ucu kancalı
 // eğik sap sap sayılır, başka başın üstündeki nokta uzatma noktası değildir, sonradan çizgiyle karalanan baş doludur,
 // eğik saplar çizilirken sapsız baş kaldıysa beklenir.
-import { recognizeGroup, createPDollar } from '../js/recognizer.js';
+import { recognizeGroup, createPDollar, awaitingStems } from '../js/recognizer.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -39,5 +39,11 @@ check('başın sağındaki nokta: noktalı dörtlük', notes([blob(10, 2.5), lin
   check('halka + üstüne çizgi: dörtlük', notes([r, line([9.75, 1.2], [10.3, 0.8]), line([9.7, 1.1], [9.7, 3.4])]), ['q:6']);
   check('önce nokta sonra halka: ikilik', notes([tap(10, 1.0), r, line([9.7, 1.1], [9.7, 3.4])]), ['h:6']);
 }
+// yatık saplar: dört baş, iki sap çizilmiş → beklenir
+{
+  const hs = [10, 11.5, 13, 14.5].map(x => blob(x, 2.5));
+  check('yatık iki sap, dört baş: bekle', awaitingStems([...hs, line([10.3, 2.4], [11.1, -0.3]), line([11.8, 2.4], [12.6, -0.3])]), true);
+}
+
 console.log(`\nSamsung biçimleri: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

@@ -321,7 +321,7 @@ export function awaitingStems(strokes) {
   if (tall.length) {
     // saplar yazılmaya başlanmış ama bazı başlar hâlâ sapsız (iPad kaydı: üç baş, iki sap çizilip duraklanınca
     // grup dörtlük olarak bitiyordu): yalnız dar dikeyler varken sapsız baş sütunu kaldıysa bekle
-    if (tall.some(f => f.w > 0.6)) return false;
+    if (tall.some(f => f.w > Math.max(0.6, 0.45 * f.h))) return false; // (eğik çekilmiş sap da olur)
     const stemLike = f => f.h >= 0.9 && f.h >= 2 * f.w;
     const stems = fs.filter(stemLike);
     const hs = fs.filter(f => !stemLike(f) && f.maxDim >= 0.35 && f.maxDim <= 1.3 && f.h >= 0.3 && f.w / Math.max(0.05, f.h) <= 2.5)
