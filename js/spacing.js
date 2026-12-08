@@ -7,6 +7,7 @@ import { ACCS } from './accidentals.js';
 
 const SLOT = new Set(['note', 'rest', 'bar', 'clef', 'keysig', 'timesig']);
 const LEAD = 1.3; // satırın nota alanı başından ilk notaya pay
+export const EMPTY_MEASURE = 5; // boş ölçünün (iki çizgi arası, içinde nota/sus yok) en az genişliği: içine yazılabilsin
 
 /** Notanın (ya da susun) kendinden sonraki yer payı */
 export function noteAdvance(s) {
@@ -42,11 +43,13 @@ export function respaceRow(doc, si, start, courtesy = new Map()) {
   const oldX = new Map(slots.map(s => [s, s.x]));
   const newX = new Map();
   let cursor = start + LEAD, prev = null; // prev: { sym, x } son nota (akor için)
+  let afterBar = null; // son çizgiden sonra nota/sus gelmediyse çizginin ardındaki yer
   for (const s of slots) {
     if (s.type === 'note' && prev && Math.abs(oldX.get(s) - oldX.get(prev.sym)) < 0.8 && !(s.beam && s.beam === prev.sym.beam)) {
       newX.set(s, prev.x); continue; // akor: aynı sütun
     }
     if (s.type === 'note' || s.type === 'rest') {
+      afterBar = null;
       cursor += preOf(s, courtesy);
       newX.set(s, cursor);
       prev = s.type === 'note' ? { sym: s, x: cursor } : null;
@@ -55,7 +58,9 @@ export function respaceRow(doc, si, start, courtesy = new Map()) {
     }
     prev = null;
     if (s.type === 'bar') {
+      if (afterBar != null) cursor = Math.max(cursor, afterBar + EMPTY_MEASURE);
       cursor += 0.2; newX.set(s, cursor);
+      afterBar = cursor;
       cursor += (s.kind === 'repStart' || s.kind === 'repBoth' ? 1.6 : 0.8) + 0.6;
     } else if (s.type === 'timesig') { newX.set(s, cursor + 1.0); cursor += 2.8; }
     else if (s.type === 'clef') { newX.set(s, cursor + 0.2); cursor += 2.2; }

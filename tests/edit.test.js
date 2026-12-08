@@ -1,6 +1,7 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures } from '../js/edit.js';
+import { respaceRow, EMPTY_MEASURE } from '../js/spacing.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -227,6 +228,55 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   const s2 = pitchDragStart(d, ['a', 'b']);
   pitchDragApply(d, s2, -2);
   check('seçili notaların hepsi (çarpmalarıyla) oynar', [d.symbols[0].heads.map(h => h.p), d.symbols[1].heads[0].p, d.symbols[1].graces[0].p], [[0, 2], 4, 5]);
+}
+
+
+// ---- ölçü seçimi, ekleme, kaldırma ----
+{
+  const mk = () => {
+    const d = newDoc('scroll');
+    let id = 0;
+    const n = (x, p) => d.symbols.push({ id: 'n' + (++id), type: 'note', staff: 0, x, dur: 'h', heads: [{ p }] });
+    d.symbols.push({ id: 'ts', type: 'timesig', staff: 0, x: 4, num: 2, den: 2 });
+    n(6, 4); d.symbols.push({ id: 'b1', type: 'bar', staff: 0, x: 8, kind: 'single', auto: true });
+    n(10, 5); d.symbols.push({ id: 'b2', type: 'bar', staff: 0, x: 12, kind: 'single' });
+    n(14, 6); d.symbols.push({ id: 'tx', type: 'text', staff: 0, x: 14.2, place: 'above', text: 'Meyan' });
+    d.symbols.push({ id: 'b3', type: 'bar', staff: 0, x: 16, kind: 'final' });
+    d.symbols.push({ id: 'sl', type: 'slur', staff: 0, from: 'n2', to: 'n3' });
+    d.nextId = 100;
+    return d;
+  };
+  const START = 5, newId = (d => () => 'x' + (d.k = (d.k || 0) + 1))({});
+  let d = mk();
+  check('ölçü sırası', [measureIndexAt(d, 0, 6), measureIndexAt(d, 0, 9), measureIndexAt(d, 0, 12), measureIndexAt(d, 0, 15), measureIndexAt(d, 0, 20)], [0, 1, 1, 2, 3]);
+  check('ölçü sınırları', [measureBounds(d, 0, 0, START), measureBounds(d, 0, 2, START), measureBounds(d, 0, 3, START)], [{ x0: 5, x1: 8 }, { x0: 12, x1: 16 }, { x0: 16, x1: null }].map(o => ({ ...o, x1: o.x1 == null ? Infinity : o.x1 })));
+  check('ölçü sayısı (son çizgiden sonra bir şey yok)', measureCount(d, 0), 3);
+  check('ölçü aralığı: içerik + kapanış çizgisi, iki ucu seçili yay', [...measureRangeIds(d, 0, 1, 2, START)].sort(), ['b2', 'b3', 'n2', 'n3', 'sl', 'tx']);
+  check('ilk ölçü: ölçü işareti alınmaz', [...measureRangeIds(d, 0, 0, 0, START)].sort(), ['b1', 'n1']);
+
+  const ins = insertMeasures(d, 0, 1, 2, 4, START, newId);
+  const x = id => d.symbols.find(s => s.id === id).x;
+  check('ekleme: iki yeni çizgi, sonrası 8 kayar', [ins.length, x('n1'), x('b1'), x('n2'), x('b2'), x('tx'), x('b3')], [2, 6, 8, 18, 20, 22.2, 24]);
+  check('ekleme: yeni çizgiler elle çizilmiş sayılır, baştaki otomatik çizgi sabitlenir', [d.symbols.filter(s => ins.includes(s.id)).map(s => [s.x, s.kind, !!s.auto]), !!d.symbols.find(s => s.id === 'b1').auto], [[[12, 'single', false], [16, 'single', false]], false]);
+  check('ekleme sonrası ölçü sayısı', measureCount(d, 0), 5);
+
+  const gone = removeMeasures(d, 0, 1, 2, START);
+  check('kaldırma: boş iki ölçü gider, sonrası geri kayar', [gone, x('n2'), x('b2'), x('b3'), measureCount(d, 0)], [2, 10, 12, 16, 3]);
+
+  d = mk();
+  removeMeasures(d, 0, 1, 1, START);
+  check('dolu ölçü kaldırma: nota, çizgi ve yayı gider', [d.symbols.map(s => s.id).sort(), x('n3'), x('b3')], [['b1', 'b3', 'n1', 'n3', 'ts', 'tx'], 10, 12]);
+  d = mk();
+  removeMeasures(d, 0, 0, 0, START);
+  check('ilk ölçüyü kaldırma: ölçü işareti kalır', [d.symbols.some(s => s.id === 'ts'), x('n2'), x('b2')], [true, 7, 9]);
+
+  // sabit aralık: boş ölçü içine yazılabilecek kadar geniş kalır
+  d = newDoc('scroll');
+  d.symbols.push({ id: 'a', type: 'note', staff: 0, x: 6, dur: 'h', heads: [{ p: 4 }] }, { id: 'b', type: 'bar', staff: 0, x: 8, kind: 'single' },
+    { id: 'c', type: 'bar', staff: 0, x: 8.5, kind: 'single' }, { id: 'e', type: 'note', staff: 0, x: 9, dur: 'h', heads: [{ p: 4 }] });
+  respaceRow(d, 0, 5);
+  const bx = id => d.symbols.find(s => s.id === id).x;
+  check('boş ölçü en az EMPTY_MEASURE genişliğinde', bx('c') - bx('b') >= EMPTY_MEASURE, true);
 }
 
 console.log(`\nToplu düzenleme: ${pass} geçti, ${fail} kaldı`);

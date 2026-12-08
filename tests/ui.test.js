@@ -31,5 +31,12 @@ check('boş eser ipucu', app.includes('class="emptyhint"'), true);
   check('yazılan nota solda kaldıysa geri kaydırılır', /px < sheet\.scrollLeft \+ head/.test(fw), true);
   check('sağa taşınca ileri kaydırılır', /px > sheet\.scrollLeft \+ sheet\.clientWidth \* 0\.75/.test(fw), true);
 }
+// ölçü seçimi: komut satırı çoklu seçim şeridinde, ölçü çizgisi türleri düzenleyicide
+{
+  const me = html.slice(html.indexOf('<div id="multiEd"'), html.indexOf('<!-- menü -->'));
+  check('ölçü komutları çoklu şeritte', ['mBarRow', 'mBarIns', 'mBarDel', 'mSelAll'].every(id => me.includes(`id="${id}"`)), true);
+  check('altı ölçü çizgisi türü', [...ed.matchAll(/data-barkind="(\w+)"/g)].map(m => m[1]), ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final']);
+  check('çift dokunuş ölçü seçer', /function measureTap\(pt\)/.test(app) && /now - prev\.t < 450/.test(app), true);
+}
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

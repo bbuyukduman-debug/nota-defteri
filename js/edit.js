@@ -280,6 +280,66 @@ export function transposeChromatic(doc, ids, n) {
   return doc;
 }
 
+
+// ---------- ölçü seçimi, ölçü ekleme ve kaldırma (tek porte düzeni) ----------
+/** Satırdaki ölçü çizgilerinin yerleri (soldan sağa) */
+function barXs(doc, staff) {
+  return doc.symbols.filter(s => s.type === 'bar' && s.staff === staff).map(b => b.x).sort((a, b) => a - b);
+}
+/** x'in düştüğü ölçünün sırası (0'dan; ölçü çizgisinin üstü sağdaki ölçüye sayılmaz) */
+export function measureIndexAt(doc, staff, x) {
+  return barXs(doc, staff).filter(b => b < x - 1e-6).length;
+}
+/** i'inci ölçünün sınırları: x0 (başındaki çizgi ya da nota alanı başı), x1 (sonundaki çizgi; açık son ölçüde Infinity) */
+export function measureBounds(doc, staff, i, start) {
+  const bars = barXs(doc, staff);
+  return { x0: i === 0 ? start : bars[i - 1] != null ? bars[i - 1] : Infinity, x1: bars[i] != null ? bars[i] : Infinity };
+}
+/** Satırdaki ölçü sayısı (son çizgiden sonra yazılmış bir şey varsa açık son ölçü de sayılır) */
+export function measureCount(doc, staff) {
+  const bars = barXs(doc, staff);
+  const last = bars.length ? bars[bars.length - 1] : -Infinity;
+  const tail = doc.symbols.some(s => s.staff === staff && s.type !== 'slur' && typeof s.x === 'number' && s.x > last + 1e-6 && !isHeaderKeysig(s) && (s.type === 'note' || s.type === 'rest'));
+  return bars.length + (tail || !bars.length ? 1 : 0);
+}
+/**
+ * Ölçü aralığındaki semboller (i0..i1 dahil): içerik ve son ölçünün kapanış çizgisi.
+ * Satır başı donanımı ve ilk ölçü işareti alınmaz.
+ */
+export function measureRangeIds(doc, staff, i0, i1, start) {
+  const a = measureBounds(doc, staff, Math.min(i0, i1), start), b = measureBounds(doc, staff, Math.max(i0, i1), start);
+  const ids = doc.symbols.filter(s => s.staff === staff && s.type !== 'slur' && typeof s.x === 'number' && !isHeaderKeysig(s)
+    && !(s.type === 'timesig' && s.x < start) && s.x > a.x0 + 1e-6 && s.x <= b.x1 + 1e-6).map(s => s.id);
+  return expandSelection(doc, ids);
+}
+/**
+ * i'inci ölçünün önüne n boş ölçü ekle: sonrası n·w sağa kayar, araya elle çizilmiş sayılan tek çizgiler girer.
+ * Döndürür: eklenen çizgilerin kimlikleri.
+ */
+export function insertMeasures(doc, staff, i, n, w, start, newId) {
+  const { x0 } = measureBounds(doc, staff, i, start);
+  if (!isFinite(x0) || n < 1) return [];
+  // başındaki otomatik çizgi sabitlenir: boş ölçü otomatik çizgilerle birleşmesin
+  for (const s of doc.symbols) if (s.type === 'bar' && s.staff === staff && Math.abs(s.x - x0) < 1e-6) delete s.auto;
+  shiftRow(doc, staff, x0 + 0.02, n * w);
+  const ids = [];
+  for (let k = 1; k <= n; k++) {
+    const bar = { id: newId(), type: 'bar', staff, x: x0 + k * w, kind: 'single' };
+    doc.symbols.push(bar); ids.push(bar.id);
+  }
+  return ids;
+}
+/** i0..i1 ölçülerini (içerik ve kapanış çizgisiyle) kaldır; sonrası sola kayar. Döndürür: silinen sembol sayısı */
+export function removeMeasures(doc, staff, i0, i1, start) {
+  const lo = Math.min(i0, i1), hi = Math.max(i0, i1);
+  const a = measureBounds(doc, staff, lo, start), b = measureBounds(doc, staff, hi, start);
+  if (!isFinite(a.x0)) return 0;
+  const ids = measureRangeIds(doc, staff, lo, hi, start);
+  deleteSymbols(doc, [...ids]);
+  if (isFinite(b.x1)) shiftRow(doc, staff, b.x1 + 0.02, -(b.x1 - a.x0));
+  return ids.size;
+}
+
 // ---------- satır ortasında anahtar ve donanım değişikliği ----------
 // Değişiklik bir ölçü çizgisinin hemen ardına konur: önce anahtar, sonra donanım.
 const CLEF_W = 2.2;  // satır ortası anahtarın kapladığı yer

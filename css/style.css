@@ -122,6 +122,8 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 :is(#svg, .printsvg) .headerline { stroke: var(--staff); stroke-width: 0.05; stroke-dasharray: 0.3 0.3; opacity: .55; }
 :is(#svg, .printsvg) .headbg { fill: var(--paper); }
 #svg .loopband { fill: var(--accent); opacity: .7; }
+#svg .barsel { fill: var(--accent); opacity: .13; pointer-events: none; }
+#edBarKinds { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 :is(#svg, .printsvg) .headedge { stroke: transparent; stroke-width: 0.06; }
 #svg.scrolled .headedge { stroke: var(--staff); opacity: .35; }
 :is(#svg, .printsvg) .zonelabel { font-family: system-ui, sans-serif; font-size: 0.8px; fill: var(--staff); opacity: .6; }

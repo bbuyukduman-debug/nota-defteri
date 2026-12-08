@@ -27,7 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
-import { pitchDragStart, pitchDragApply, dragSteps, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -73,6 +73,8 @@ const UNDO_MAX = 60;
 let layouts = [];
 let selected = null;      // sembol id
 let multi = new Set();    // kementle seçilen semboller
+let barSel = null;        // ölçü seçimi { staff, a, b (ölçü sıraları), multi (seçimin kümesi) }
+let lastEmptyTap = null;  // çift dokunuşu tanımak için boş yere son dokunuş { t, x, y }
 let pasteArmed = false;   // Yapıştır'a basıldı: porteye dokunulan yere yapıştırılacak
 let selectedHeadP = null;
 let stopPlayback = null;
@@ -123,7 +125,7 @@ function changed() {
   if (calib) calibStatus();
   if (wlib) wlibStatus();
   if (veri) veriChanged();
-  if (multi.size) { const ids = new Set(doc.symbols.map(s => s.id)); multi = new Set([...multi].filter(id => ids.has(id))); }
+  if (multi.size) { const ids = new Set(doc.symbols.map(s => s.id)); const keepBar = barOn(); multi = new Set([...multi].filter(id => ids.has(id))); if (keepBar) barSel.multi = multi; }
   updateMultiBar();
   clearTimeout(saveTimer);
   saveTimer = setTimeout(() => {
@@ -520,7 +522,7 @@ function render() {
     const hx = (scroll ? headerX() : zonesFor(doc, 0).musicStart) + 1;
     extra += `<text class="emptyhint" x="${hx}" y="${STAFF_TOP + 6.6}">Kalemle porteye yazın: nota, sus, arıza, ölçü çizgisi…</text>`;
   }
-  musicG.innerHTML = res.svg + extra + loopBandSvg();
+  musicG.innerHTML = barSelSvg() + res.svg + extra + loopBandSvg();
   headsG.innerHTML = res.heads;
   updateHeads();
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
@@ -912,6 +914,7 @@ function endPointer(e) {
     // seç modunda kısa parmak dokunuşu: yazıya dokunulduysa düzenleyici (kaydırma olmadıysa)
     if (mode === 'select' && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) {
       const pt = eventPoint(e, svg.getBoundingClientRect());
+      if (!sozMode && !pasteArmed && measureTap(pt)) return; // parmakla çift dokunuş: ölçü seçimi
       const h = hitTest(pt).hit;
       if (h && (h.g.sym.type === 'text' || h.g.sym.type === 'hairpin')) { selected = h.id; render(); openEditor(); }
     }
@@ -1259,6 +1262,7 @@ function hitTest(pt) {
 }
 
 function handleSelectTap(pt) {
+  if (measureTap(pt)) return;
   if (multi.size) { multi = new Set(); render(); updateMultiBar(); }
   const { staff, lp, hit } = hitTest(pt);
   if (!hit && lp.x < CLEF_END && lp.y > -1.5 && lp.y < 5.5) {
@@ -1283,6 +1287,78 @@ function handleSelectTap(pt) {
 }
 
 function selSym() { return doc.symbols.find(s => s.id === selected); }
+
+// ---------- ölçü seçimi ----------
+// Seç modunda bir ölçünün boş yerine çift dokunmak ölçüyü seçer; seçim varken başka ölçüye dokunmak aralığı oraya kadar uzatır.
+const barOn = () => !!(barSel && barSel.multi === multi);
+const musicStartOf = staff => zonesFor(doc, staff).musicStart;
+/** Dokunuş ölçü seçimiyle ilgiliyse işler ve true döner */
+function measureTap(pt) {
+  const { staff, lp, hit } = hitTest(pt);
+  const inStaff = lp.y > -2 && lp.y < 6 && lp.x > musicStartOf(staff);
+  if (barOn()) {
+    if (inStaff && staff === barSel.staff) { barSel.b = measureIndexAt(doc, staff, lp.x); selectMeasures(); return true; }
+    return false;
+  }
+  if (hit || !inStaff) { lastEmptyTap = null; return false; }
+  const now = Date.now(), prev = lastEmptyTap;
+  lastEmptyTap = { t: now, x: pt.x, y: pt.y };
+  if (prev && now - prev.t < 450 && Math.hypot(pt.x - prev.x, pt.y - prev.y) < 1.5) {
+    lastEmptyTap = null;
+    const i = measureIndexAt(doc, staff, lp.x);
+    barSel = { staff, a: i, b: i };
+    selectMeasures();
+    return true;
+  }
+  return false;
+}
+function selectMeasures() {
+  const { staff, a, b } = barSel;
+  $('editor').hidden = true; selected = null; pasteArmed = false;
+  multi = measureRangeIds(doc, staff, a, b, musicStartOf(staff));
+  barSel.multi = multi;
+  render(); updateMultiBar();
+}
+function clearBarSel() { barSel = null; multi = new Set(); render(); updateMultiBar(); }
+/** Seçili ölçülerin arkasındaki bant */
+function barSelSvg() {
+  if (!barOn()) return '';
+  const { staff, a, b } = barSel, st = musicStartOf(staff);
+  const m0 = measureBounds(doc, staff, Math.min(a, b), st), m1 = measureBounds(doc, staff, Math.max(a, b), st);
+  if (!isFinite(m0.x0)) return '';
+  const x1 = isFinite(m1.x1) ? m1.x1 : Math.max(m0.x0 + 4, lastX() + 1.5);
+  const y = staff * SYS_H + STAFF_TOP - 1;
+  return `<rect class="barsel" x="${m0.x0}" y="${y}" width="${x1 - m0.x0}" height="6" rx="0.3"/>`;
+}
+function barEditAllowed() {
+  if (isScroll(doc)) return true;
+  toast('Ölçü ekleme ve kaldırma tek porte düzeninde çalışır: ⋮ Menü → Tek porteye çevir', true);
+  return false;
+}
+$('mBarIns').onclick = () => {
+  if (!barOn() || !barEditAllowed()) return;
+  const { staff, a, b } = barSel, lo = Math.min(a, b), n = Math.abs(b - a) + 1;
+  pushUndo();
+  insertMeasures(doc, staff, lo, n, 6, musicStartOf(staff), newId);
+  changed();
+  barSel = { staff, a: lo, b: lo + n - 1 };
+  selectMeasures();
+  toast(`${n} boş ölçü eklendi`);
+};
+$('mBarDel').onclick = () => {
+  if (!barOn() || !barEditAllowed()) return;
+  const { staff, a, b } = barSel, n = Math.abs(b - a) + 1;
+  pushUndo();
+  removeMeasures(doc, staff, a, b, musicStartOf(staff));
+  barSel = null; multi = new Set();
+  changed(); updateMultiBar();
+  toast(`${n} ölçü kaldırıldı`);
+};
+$('mSelAll').onclick = () => {
+  const staff = barOn() ? barSel.staff : 0;
+  barSel = { staff, a: 0, b: Math.max(0, measureCount(doc, staff) - 1) };
+  selectMeasures();
+};
 
 // ---------- notayı kalemle sürükleyerek perde değiştirme ----------
 /** Dokunulan yer bir nota başının üstündeyse { id, p } */
@@ -1358,12 +1434,14 @@ function finishLasso(st) {
 function updateMultiBar() {
   const bar = $('multiEd');
   if (!bar) return;
-  const show = mode === 'select' && (multi.size > 0 || pasteArmed);
+  const bars = barOn();
+  const show = mode === 'select' && (multi.size > 0 || pasteArmed || bars);
   bar.hidden = !show;
   if (!show) return;
   const has = multi.size > 0;
   for (const id of ['mCopy', 'mCut', 'mDelete', 'mDiaUp', 'mDiaDown', 'mChrUp', 'mChrDown', 'mChrN']) $(id).disabled = !has;
   $('mPaste').disabled = !clip;
+  $('mBarRow').style.display = bars ? '' : 'none';
   $('mPaste').classList.toggle('on', pasteArmed);
   const unit = doc.system === 'west' ? 'yarım ses' : 'koma';
   if ($('mChrUnit').textContent !== unit) { $('mChrUnit').textContent = unit; $('mChrN').value = doc.system === 'west' ? 1 : 9; $('mChrN').max = doc.system === 'west' ? 12 : 53; }
@@ -1373,7 +1451,9 @@ function updateMultiBar() {
   const music = doc.symbols.filter(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest'));
   $('mTupRow').style.display = music.length >= 2 ? '' : 'none';
   $('mTupDel').disabled = !music.some(s => s.tuplet);
-  $('mInfo').textContent = pasteArmed ? `Yapıştırılacak yere dokunun (${clip ? clip.syms.length : 0} sembol)` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}`;
+  const lo = bars ? Math.min(barSel.a, barSel.b) + 1 : 0, hi = bars ? Math.max(barSel.a, barSel.b) + 1 : 0;
+  $('mInfo').textContent = pasteArmed ? `Yapıştırılacak yere dokunun (${clip ? clip.syms.length : 0} sembol)`
+    : bars ? `${hi - lo + 1} ölçü seçili (${lo === hi ? lo : lo + '–' + hi}. ölçü) · başka ölçüye dokunarak aralığı değiştirin` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}`;
 }
 function setClip(c) { clip = c; store.set('nd.clip', c); }
 function copySel() {
@@ -1482,7 +1562,8 @@ function openEditor() {
   $('edText').style.display = s.type === 'text' ? '' : 'none';
   $('edNudgeL').style.display = $('edNudgeR').style.display = s.type === 'text' || s.type === 'hairpin' ? '' : 'none';
   $('edHairShort').style.display = $('edHairLong').style.display = $('edHairFlip').style.display = s.type === 'hairpin' ? '' : 'none';
-  $('edBarKind').style.display = s.type === 'bar' ? '' : 'none';
+  $('edBarKinds').style.display = s.type === 'bar' ? '' : 'none';
+  if (s.type === 'bar') document.querySelectorAll('[data-barkind]').forEach(b => b.classList.toggle('on', b.dataset.barkind === s.kind));
   $('edClefChg').style.display = s.type === 'bar' ? '' : 'none';
   if (s.type === 'bar') $('edClefChg').textContent = changesAfter(doc, s).clef ? 'Anahtar değişikliğini kaldır' : 'Anahtar değiştir';
   $('edKeyChg').style.display = s.type === 'bar' || (s.type === 'keysig' && !isHeaderKeysig(s)) ? '' : 'none';
@@ -2010,8 +2091,7 @@ document.querySelectorAll('[data-edtup]').forEach(b => b.onclick = () => editSel
   for (const x of doc.symbols) if (x.tuplet === s.tuplet) { if (n === 3) delete x.tupletN; else x.tupletN = n; }
 }));
 $('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.forEach(x => { if (x.tuplet === t) { delete x.tuplet; delete x.tupletN; } }); });
-const BAR_KINDS = ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final'];
-$('edBarKind').onclick = () => editSel(s => { s.kind = BAR_KINDS[(BAR_KINDS.indexOf(s.kind) + 1) % BAR_KINDS.length]; });
+document.querySelectorAll('[data-barkind]').forEach(b => b.onclick = () => editSel(s => { if (s.type === 'bar') { s.kind = b.dataset.barkind; delete s.auto; } }));
 $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
 // ---------- yazı (nüans, tempo, ifade) ve çatal ----------
 // Seç modunda portenin üstüne ya da altına uzun basılınca yazı kutusu açılır; yeri türünü belirler
