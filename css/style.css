@@ -452,3 +452,22 @@ dialog.sidepanel[open] { animation: slidein .18s ease-out; }
 .menu.side details.research summary { cursor: pointer; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--muted); list-style: none; }
 .menu.side details.research summary .ico { width: 17px; height: 17px; }
 .menu.side details.research .mlist { margin-top: 8px; }
+
+/* ilk açılış tanıtımı */
+dialog.intro { width: min(480px, calc(100% - 32px)); background: var(--chrome); color: var(--chrome-text); box-shadow: var(--shadow); }
+.introbox { padding: 0 0 18px; display: flex; flex-direction: column; gap: 10px; }
+.introart { background: var(--paper); color: var(--ink); padding: 18px 24px 10px; border-bottom: 1px solid var(--chrome-line); }
+.introart svg { display: block; width: 100%; height: auto; max-height: 150px; }
+.introdots { display: flex; gap: 6px; justify-content: center; margin-top: 4px; }
+.introdots i { width: 7px; height: 7px; border-radius: 50%; background: var(--chrome-line); transition: width .2s; }
+.introdots i.on { width: 20px; border-radius: 4px; background: var(--accent); }
+.introbox h2 { margin: 2px 22px 0; font-size: 21px; }
+.introbox p { margin: 0 22px; line-height: 1.5; color: var(--chrome-text); }
+.introcalib { margin: 4px 22px 0; padding: 10px 12px; border-radius: var(--radius); background: var(--chrome-2); font-size: 14px; line-height: 1.45; }
+.introbox .buttons { display: flex; align-items: center; gap: 8px; margin: 6px 18px 0; }
+.introbox .buttons .grow { flex: 1; }
+.introbox .buttons button { height: 42px; padding: 0 16px; border-radius: var(--radius); border: 1px solid var(--chrome-line); background: transparent; color: inherit; font-size: 15px; }
+.introbox .buttons button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
+.introbox .buttons button.link { border: 0; padding: 0 6px; color: var(--chrome-muted); text-decoration: underline; text-underline-offset: 3px; }
+dialog.intro[open] { animation: introin .2s ease-out; }
+@keyframes introin { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }

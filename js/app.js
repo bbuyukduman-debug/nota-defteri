@@ -19,6 +19,7 @@ import { importMusicXML, unzipMxl } from './importxml.js';
 import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
 import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeMatches } from './kunye.js';
+import { INTRO_STEPS, INTRO_KEY } from './intro.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import * as Veri from './veritoplama.js';
 import { fillIcons, setButton } from './icons.js';
@@ -2357,6 +2358,41 @@ function stopRhythm() {
   toast('Ritim toplama bitti — örnekler Yazı toplama ekranından dışa aktarılır');
 }
 
+// ---------- ilk açılış tanıtımı: üç adım, sonunda "Kendini tanıt" önerisi ----------
+function openIntro(first = false) {
+  let d = byId('intro');
+  if (!d) { d = document.createElement('dialog'); d.id = 'intro'; d.className = 'intro'; document.body.appendChild(d); }
+  let i = 0;
+  const n = INTRO_STEPS.length;
+  const done = () => { store.set(INTRO_KEY, true); if (first) store.set('nd.calibAsked', true); };
+  const draw = () => {
+    const st = INTRO_STEPS[i], last = i === n - 1;
+    d.innerHTML = `<form method="dialog" class="introbox">
+      <div class="introart">${st.art}</div>
+      <div class="introdots">${INTRO_STEPS.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
+      <h2>${i + 1}. ${st.title}</h2>
+      <p>${st.text}</p>
+      ${last ? `<div class="introcalib"><b>Son bir öneri:</b> "Kendini tanıt" ile uygulamayı 8–10 dakikada el yazınıza alıştırın; tanıma belirgin biçimde iyileşir. İsterseniz sonra ⋮&nbsp;Menü'den de yapabilirsiniz.</div>` : ''}
+      <div class="buttons">
+        <button type="button" id="introSkip" class="link">${last ? 'Nasıl yazılır?' : 'Geç'}</button>
+        <span class="grow"></span>
+        ${i ? '<button type="button" id="introBack">Geri</button>' : ''}
+        ${last ? '<button type="button" id="introWrite">Hemen yaz</button><button type="button" id="introCalib" class="primary">Kendini tanıt</button>'
+               : '<button type="button" id="introNext" class="primary">İleri</button>'}
+      </div></form>`;
+    const on = (id, f) => { const b = d.querySelector('#' + id); if (b) b.onclick = f; };
+    on('introNext', () => { i++; draw(); });
+    on('introBack', () => { i--; draw(); });
+    on('introSkip', () => { done(); d.close(); if (last) $('help').showModal(); });
+    on('introWrite', () => { done(); d.close(); });
+    on('introCalib', () => { done(); d.close(); startCalib(); });
+  };
+  draw();
+  d.onclose = done;
+  d.showModal();
+}
+$('introBtn').onclick = () => { $('menu').close(); openIntro(false); };
+
 // ---------- "Kendini tanıt": örnek nota adım adım, gerçek portede ----------
 function calibTemplatesCount() { return templates.filter(t => t.calib).length; }
 function openCalibIntro(first = false) {
@@ -3117,7 +3153,7 @@ document.addEventListener('keydown', e => {
 updateUndoButtons();
 normalizeLayout();
 render();
-if (!store.get('nd.seenHelp', false)) { store.set('nd.seenHelp', true); setTimeout(() => $('help').showModal(), 400); }
+if (!store.get('nd.seenHelp', false) && !store.get(INTRO_KEY, false)) { store.set('nd.seenHelp', true); setTimeout(() => openIntro(true), 400); }
 // açılış ekranı: birden çok eser varsa Defter (en son düzenlenen önde, tek dokunuşla devam)
 else if (settings.startLibrary !== false && library.length > 1) openLibrary();
 
