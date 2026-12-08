@@ -3,6 +3,7 @@ node_modules/
 *.log
 desktop.ini
 yazi-ornekleri-*.json
+veri-toplama-*.json
 tanima-kaydi-*.json
 /*.mscz
 /*.mscx

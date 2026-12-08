@@ -1,5 +1,5 @@
 // Yazım kütüphanesi örnekleriyle ölçüm (Menü > Yazım kütüphanesi > Dışa aktar).
-// Kullanım: node tools/lib-eval.mjs yazim-kutuphanesi-*.json [--recheck] [--tpl | --mytpl] [--dump=<regex>]
+// Kullanım: node tools/lib-eval.mjs yazim-kutuphanesi-*.json (ya da veri-toplama-*.json) [--recheck] [--tpl | --mytpl] [--dump=<regex>]
 //   Kayıttaki sonuç: örnek yazılırken uygulamanın canlı tanıması (✓/✗).
 //   --recheck: mürekkep güncel tanıyıcıdan, yazılış sırası ve duraklamalarıyla gruplara bölünerek yeniden geçirilir
 //   (uygulamadaki dizgi geometrisi yerine el yazısı geometrisi kullanılır: yaklaşık bir yeniden deneme).
@@ -9,7 +9,8 @@ import { LIB_ITEMS, libMatches, libTemplates } from '../js/writelib.js';
 
 const file = process.argv[2];
 if (!file) { console.error('Dosyayı verin (yazim-kutuphanesi-*.json)'); process.exit(1); }
-const data = JSON.parse(fs.readFileSync(file, 'utf8')), raw = data.samples;
+// veri toplama dosyası (veri-toplama-*.json) da okunur: yönlendirmeli örnekleri aynı biçimdedir
+const data = JSON.parse(fs.readFileSync(file, 'utf8')), raw = data.kind === 'veri' ? data.guided : data.samples;
 const samples = raw.filter(s => s.kind === 'lib');
 const fails = raw.filter(s => s.kind === 'libfail'); // Temizle/Atla ile silinmiş yanlış denemeler
 const RECHECK = process.argv.includes('--recheck');
