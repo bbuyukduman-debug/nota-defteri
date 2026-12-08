@@ -147,7 +147,9 @@ function classifyPart(pts, strokeIndex) {
     const ring = f.maxDim > 0.8 && hollowRing(pts);
     return { ...base, kind: 'head', filled: !ring && (r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r)) };
   }
-  return { ...base, kind: 'curve' };
+  // ileri geri çekilmiş kısa eğik çizgi (iPad örnekleri: kapalı değil, tur < 1,45): sapa yakınsa baş olarak alınır,
+  // yoksa grubun sonunda (bkz. dashHeads) dolu baş sayılır
+  return { ...base, kind: 'curve', dash: f.maxDim <= 1.3 && f.maxDim >= 0.5 && f.straight < 0.5 && scribbled(pts, r) };
 }
 
 /** Bir çizgiyi parçalara ayır: uzun dikey bölüm (sap) varsa onu ayırır. */
@@ -437,6 +439,7 @@ export function recognizeGroup(strokes, ctx) {
   markDotBlobs(prims, ctx);
   promoteStemBlobs(prims);
   compositeHead(prims, strokes);
+  dashHeads(prims);
   let heads = prims.filter(p => p.kind === 'head');
 
   // üst üste binen başları birleştir (önce boş çizip sonra içini doldurma)
@@ -453,6 +456,15 @@ export function recognizeGroup(strokes, ctx) {
 // Bemol: küçük halkanın SOL kenarından YUKARI çıkan çizgi. Notada sol kenardaki sap aşağı iner.
 // AEU koma bemolü (ters bemol): küçük BOŞ halkanın SAĞ kenarından yukarı çıkan KISA çizgi.
 // İkilik notadan farkı: halka küçük (≤ ~1 aralık) ve çizgi kısa (≤ ~3 aralık).
+/** Sapa bağlanamamış, ileri geri çekilmiş kısa eğik çizgi dolu baştır (başka bir başın üstüne binmiyorsa:
+ *  boş başın içindeki küçük çizik başı doldurmaz). */
+function dashHeads(prims) {
+  const heads = prims.filter(p => p.kind === 'head');
+  for (const p of prims) {
+    if (p.kind !== 'curve' || !p.dash || heads.some(h => overlap(h.box, p.box) > 0.3)) continue;
+    p.kind = 'head'; p.filled = true;
+  }
+}
 function markFlatBowls(prims, aeu) {
   // 1) bemol halkası (boyuttan bağımsız): sapın ALT bölümünde, SAĞINDA, sapa değen parça(lar).
   //    Nota olamaz: yukarı saplı notada baş sapın solunda, aşağı saplı notada sapın üst ucundadır.
@@ -555,12 +567,16 @@ function promoteFor(prims, v) {
     if (p.strokeIndex === v.strokeIndex && !(p.kind === 'restbar' || ratio(p) >= 1.3 || isLoop)) return false;
     return true;
   };
-  const low = prims.find(p => blob(p) && p.box.cy - v.box.maxY <= 1.0 && v.box.maxY - p.box.cy <= 0.6 &&
+  // iki sapın ucunu birleştiren yatay leke kiriştir (iPad örneği: sap başa değmeyince kiriş baş sanılıyordu)
+  const bridges = p => p.box.w >= 1.2 && prims.some(q => q !== v && q !== p && (q.kind === 'vline' || q.kind === 'short') && q.box.h >= 1.0 &&
+    Math.abs(q.box.cx - sx) > 0.6 && q.box.cx > p.box.minX - 0.15 && q.box.cx < p.box.maxX + 0.15 &&
+    (Math.abs(q.box.minY - p.box.cy) <= 0.8 || Math.abs(q.box.maxY - p.box.cy) <= 0.8));
+  const low = prims.find(p => blob(p) && !bridges(p) && p.box.cy - v.box.maxY <= 1.0 && v.box.maxY - p.box.cy <= 0.6 &&
     p.box.cx < sx && p.box.minX < sx - 0.15 && p.box.maxX > sx - 0.9 && p.box.maxX < sx + (p.box.cx < sx - 0.1 ? 0.8 : 0.35));
   // sapın sağ üstünde (aşağı saplı nota) bemol halkasıyla karışma yok: açık halka da baş sayılır
   // yukarı çekilen sapın tepesinden devam eden kıvrım bayraktır (baş değil)
   const flagTail = p => p.fromStemEnd && p.strokeIndex === v.strokeIndex && v.pts[0].y > v.pts[v.pts.length - 1].y;
-  const highBlob = p => !flagTail(p) && (blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5));
+  const highBlob = p => !flagTail(p) && !bridges(p) && (blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5));
   // eğik aşağı sapta başa değen uç sapın tepesidir
   const vTop = v.pts.reduce((m, q) => (q.y < m.y ? q : m)), sxTop = v.box.w > 0.3 ? Math.max(sx, vTop.x) : sx;
   // (küçük yazılmış başla tam boy sapın tepesi arasında ~0,5 aralık boşluk kalabilir)
@@ -570,7 +586,8 @@ function promoteFor(prims, v) {
     .sort((a, b) => b.f.maxDim - a.f.maxDim)[0];
   const b = low || high;
   if (!b) return;
-  const gapHead = high && v.box.h >= 1.9 && b.box.maxY < v.box.minY - 0.25 && b.box.w <= 0.6 && b.box.h >= 0.3; // sapa değmeyen küçük baş: kendi yüksekliği
+  const gapHead = (high && v.box.h >= 1.9 && b.box.maxY < v.box.minY - 0.25 && b.box.w <= 0.6 && b.box.h >= 0.3) || // sapa değmeyen küçük baş: kendi yüksekliği
+    (low && b.dash && b.box.minY > v.box.maxY + 0.4 && b.box.h >= 0.3); // (yukarı saplıda ileri geri çizik baş, sap ona inmemiş)
   const cy = gapHead ? b.box.cy : Math.max(v.box.minY - 0.3, Math.min(v.box.maxY + 0.3, b.box.cy));
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş

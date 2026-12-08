@@ -23,6 +23,22 @@ for (const t of [1.6, 2.3]) {
   const sc = []; for (let k = 0; k <= 200; k++) { const a = k / 30 * 2 * Math.PI, s = 1 - k / 230; sc.push({ x: 10 + 0.4 * s * Math.cos(a), y: 2.5 + 0.32 * s * Math.sin(a) }); }
   check('karalanmış baş: dörtlük', notes([sc, line([10.4, 2.4], [10.4, -0.9])]), ['q:3']);
 }
+// ileri geri kısa çizgi + sap: dörtlük
+check('çizik baş + sap: dörtlük', notes([dash(10, 2.5), line([10.32, 2.3], [10.32, -0.9])]), ['q:3']);
+// sap eğri çekilmiş (sap sayılmıyor): çizik yine baştır, sus değil
+check('çizik baş + eğri sap: dörtlük', notes([dash(10, 2.5), path([[10.3, 2.3], [10.05, 1.2], [10.1, 0.2], [10.6, -0.9]])]), ['q:3']);
+// kirişli üç onaltılık: ilk notanın sapı başa inmemiş (aradaki boşluk ~0,6); kirişin üst çizgisi iki parçada
+{
+  const st = [
+    dash(12.2, 2.55), ring(13.15, 2.55, 0.34, 0.27, 2.6), ring(14.3, 2.55, 0.34, 0.27, 2.6).map(p => ({ x: p.x + (p.y - 2.55) * 0.3, y: p.y })),
+    line([12.55, 1.7], [12.55, 0.5]), line([13.48, 2.4], [13.48, 0.3]), line([14.62, 2.4], [14.62, 0.3]),
+    line([12.55, 0.35], [13.6, 0.3]), line([13.55, 0.27], [14.65, 0.27]), line([12.5, 1.0], [14.65, 1.0]),
+  ];
+  // (ring 2,6 tur ama sıkı karalanmış gibi değil: küçük başlar zaten dolu sayılır)
+  const got = notes(st);
+  check('sapı inmemiş çizik baş: aynı yükseklik, kiriş baş sayılmaz', got.map(s => s.split(':')[1]), ['3', '3', '3']);
+  check('üç onaltılık', got.map(s => s.split(':')[0]), ['16', '16', '16']);
+}
 // kiriş kalem ileri geri götürülerek çekilmiş (düz değil ama ince bant)
 {
   const heads = [10, 11.5, 13, 14.5].map(x => ring(x, 2.5, 0.3, 0.24, 2.6));
