@@ -199,7 +199,12 @@ export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
       if (len(rest) >= 0.8 && Math.max(...rest.map(q => q.x)) > top.x + 0.15 && Math.max(...rest.map(q => q.y)) > top.y + 0.4) best = { ...b2, slant: true };
     }
   }
-  if (best && (best.len >= minRun || best.slant)) {
+  // tek hamlede karalanmış baş + kısa sap (iPad örneği: baş üstte, sap ondan ~1,4 aralık aşağı iner)
+  if (depth === 0 && best && !best.slant && best.len >= 1.2 && best.len < minRun && len(pts.slice(best.e)) < 0.4) {
+    const hp = pts.slice(0, best.s + 1), c = len(hp) >= 1.0 ? classifyPart(hp, strokeIndex) : null;
+    if (c && c.f.maxDim <= 1.1 && ((c.kind === 'head' && c.filled) || c.dash)) best.headStem = true;
+  }
+  if (best && (best.len >= minRun || best.slant || best.headStem)) {
     const parts = [];
     const before = pts.slice(0, best.s + 1);
     const run = pts.slice(best.s, best.e + 1);

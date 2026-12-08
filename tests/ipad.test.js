@@ -47,5 +47,10 @@ check('çizik baş + eğri sap: dörtlük', notes([dash(10, 2.5), path([[10.3, 2
   check('ileri geri çekilmiş iki kiriş: onaltılıklar', notes([...heads, ...stems, band(0), band(0.6)]).map(s => s.split(':')[0]), ['16', '16', '16', '16']);
 }
 
+// tek hamlede üstte karalanmış küçük baş, ondan inen kısa sap (≈1,5 aralık): dörtlük, sus değil
+{
+  const sc = []; for (let k = 0; k <= 90; k++) { const a = k / 18 * 2 * Math.PI, r = 1 - k / 110; sc.push({ x: 12.25 + 0.26 * r * Math.cos(a), y: -0.3 + 0.24 * r * Math.sin(a) }); }
+  check('tek hamle baş + kısa aşağı sap: dörtlük', notes([[...sc, ...path([[12.05, -0.2], [12.08, 1.4]])]]), ['q:9']);
+}
 console.log(`\niPad biçimleri: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
