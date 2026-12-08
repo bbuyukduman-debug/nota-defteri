@@ -19,6 +19,11 @@ const pd = createPDollar([
 const ctx = () => ({ notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10 });
 const notes = st => { const r = recognizeGroup(st, ctx()); const o = r.ops.find(x => x.op === 'addNotes'); return o ? o.notes.map(n => n.dur + (n.dots ? '.' : '') + ':' + n.heads.map(h => h.p + (h.acc || '')).join('+')) : r.ops.map(x => x.op); };
 
+// aşağı saplı iki sekizlik: ilk sap ~26° yatık, birinin ucunda kalem kalkarken kalan kanca; kiriş altta
+{
+  const st = [blob(10.6, 1.0), blob(13.2, 0.3), path([[10.32, 1.1], [9.3, 3.2], [9.15, 3.6], [9.5, 3.35]]), line([12.9, 0.45], [12.25, 2.7]), line([9.15, 3.5], [12.25, 2.75])];
+  check('kancalı eğik sap: arıza değil, iki sekizlik', notes(st), ['8:6', '8:7']);
+}
 // başın solundaki kalem dokunuşu arıza değil
 check('soldaki nokta arıza değil', notes([tap(9.2, 2.5), blob(10, 2.5), line([10.3, 2.4], [10.3, -1])]), ['q:3']);
 // gerçek uzatma noktası yerinde kalır

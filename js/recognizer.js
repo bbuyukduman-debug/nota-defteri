@@ -152,12 +152,37 @@ function classifyPart(pts, strokeIndex) {
   return { ...base, kind: 'curve', dash: f.maxDim <= 1.3 && f.maxDim >= 0.5 && f.straight < 0.5 && scribbled(pts, r) };
 }
 
+/** Uçlarındaki kısa kancalar (her uçta en çok 0,7 aralık ve yolun dörtte biri) atılınca düz, dikeye en çok 30° yatık
+ *  ve en az 1,4 aralık boyunda kalan gövde; yoksa null */
+function hookedLine(pts) {
+  const L = len(pts), cap = Math.min(0.7, 0.25 * L), cum = [0];
+  for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
+  let best = null;
+  for (let i = 0; i < pts.length && cum[i] <= cap; i++) {
+    for (let j = pts.length - 1; j > i && L - cum[j] <= cap; j--) {
+      const a = pts[i], b = pts[j], segL = cum[j] - cum[i];
+      const dx = Math.abs(b.x - a.x), dy = Math.abs(b.y - a.y);
+      if (segL <= 0 || dy < 1.4 || dx > Math.tan(30 * Math.PI / 180) * dy) continue;
+      if (Math.hypot(dx, dy) / segL < 0.95) continue;
+      if (!best || segL > best.segL) best = { i, j, segL };
+    }
+  }
+  return best && (best.i > 0 || best.j < pts.length - 1) ? pts.slice(best.i, best.j + 1) : null;
+}
+
 /** Bir çizgiyi parçalara ayır: uzun dikey bölüm (sap) varsa onu ayırır. */
 export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
   const pts = resample(stroke, 0.1);
   if (pts.length < 2) return [classifyPart(stroke.length ? stroke : [{ x: 0, y: 0 }], strokeIndex)];
   const f = strokeFeatures(pts);
   if (f.maxDim < 0.45 || (f.straight > 0.88 && f.L >= 0.6)) return [classifyPart(pts, strokeIndex)];
+
+  // eğik çekilmiş, ucunda kalem kalkarken kısa kanca kalan sap (Samsung kaydı 08.12: 20–30° yatık, kanca yüzünden
+  // düz sayılmıyor, şablonla koma diyezi sanılıyordu): kancalar atılır, gövde sap olur
+  if (depth === 0 && f.h >= 1.5 && f.w <= 0.65 * f.h) {
+    const seg = hookedLine(pts);
+    if (seg) return [{ ...classifyPart(seg, strokeIndex), kind: 'vline' }];
+  }
 
   // dikey bölümleri bul
   const n = pts.length - 1;
