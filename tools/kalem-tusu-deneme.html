@@ -1,0 +1,83 @@
+<!doctype html>
+<!-- Deneme sayfası: kalemin yan tuşu / silgi ucu bu tarayıcıda hangi olaylarla bildiriliyor?
+     Nota Defteri yan tuşu silgi sayar (js/input.js); tuş hiç bildirilmiyorsa burada görülür. -->
+<html lang="tr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no">
+<title>Kalem tuşu denemesi</title>
+<style>
+  body { font-family: system-ui, sans-serif; margin: 16px; color: #222; background: #fafafa; }
+  h1 { font-size: 1.3em; margin: 0 0 8px; }
+  #alan { display: block; width: 100%; height: 240px; background: #fff; border: 2px solid #888; border-radius: 8px; margin: 12px 0 8px; touch-action: none; }
+  #ozet { font-size: 1.15em; background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 10px 14px; line-height: 1.6; }
+  .ok { color: #17803d; font-weight: 600; } .no { color: #b3261e; font-weight: 600; }
+  #kayit { font: 13px/1.4 monospace; white-space: pre; background: #fff; border: 1px solid #ccc; border-radius: 8px; padding: 8px; max-height: 320px; overflow: auto; }
+  button { font-size: 1.05em; padding: 8px 16px; margin-right: 8px; border-radius: 8px; border: 1px solid #888; background: #fff; }
+  small { color: #666; }
+</style></head>
+<body>
+<h1>Kalem tuşu denemesi</h1>
+<p>1) Kutuya kalemle normal bir çizgi çizin. 2) Yan tuşa <b>basılı tutarak</b> bir çizgi daha çizin.
+3) Kalemi ekrana değdirmeden, kutunun üstünde havada tutup yan tuşa basın. 4) Çizerken, çizginin ortasında yan tuşa basın.
+Sonra <b>Kopyala</b>'ya basıp sonucu bana gönderin.</p>
+<canvas id="alan"></canvas>
+<div id="ozet">Henüz kalem olayı yok.</div>
+<p><button id="kopyala">Kopyala</button><button id="temizle">Temizle</button></p>
+<div id="kayit"></div>
+<p><small id="ua"></small></p>
+<script>
+const $ = id => document.getElementById(id);
+$('ua').textContent = 'Tarayıcı: ' + navigator.userAgent;
+const alan = $('alan'), cx = alan.getContext('2d');
+function boyutla() { const r = alan.getBoundingClientRect(); alan.width = r.width; alan.height = r.height; }
+boyutla(); addEventListener('resize', boyutla);
+const satirlar = [];
+const gorulen = { kalem: false, yanTusDegerken: false, yanTusHavada: false, silgiUcu: false, sagTik: false, tus: [] };
+let son = '';
+function yaz(t) {
+  if (t === son) return; // aynı satırı tekrarlama
+  son = t;
+  satirlar.push(t);
+  if (satirlar.length > 200) satirlar.shift();
+  $('kayit').textContent = satirlar.join('\n');
+  $('kayit').scrollTop = 1e9;
+}
+function ozet() {
+  const s = (ad, v) => `${ad}: <span class="${v ? 'ok' : 'no'}">${v ? 'görüldü' : 'görülmedi'}</span><br>`;
+  $('ozet').innerHTML = s('Kalem (pen)', gorulen.kalem) + s('Yan tuş, kalem ekrandayken', gorulen.yanTusDegerken)
+    + s('Yan tuş, kalem havadayken', gorulen.yanTusHavada) + s('Silgi ucu', gorulen.silgiUcu)
+    + s('Sağ tık / bağlam menüsü olayı', gorulen.sagTik) + (gorulen.tus.length ? `Klavye tuşu: ${gorulen.tus.join(', ')}<br>` : '');
+}
+let ciz = null;
+function olay(e) {
+  const r = alan.getBoundingClientRect();
+  const x = e.clientX - r.left, y = e.clientY - r.top;
+  const tip = e.type.replace('pointer', '');
+  yaz(`${tip.padEnd(6)} ${e.pointerType.padEnd(5)} button=${e.button} buttons=${e.buttons} basınç=${(e.pressure || 0).toFixed(2)}`);
+  if (e.pointerType === 'pen') gorulen.kalem = true;
+  if (e.buttons & 32 || e.button === 5) gorulen.silgiUcu = true;
+  if ((e.buttons & 2) || e.button === 2) {
+    if (e.buttons & 1 || e.type === 'pointerdown') gorulen.yanTusDegerken = true; else gorulen.yanTusHavada = true;
+  }
+  ozet();
+  if (e.type === 'pointerdown') { e.preventDefault(); ciz = { x, y, sil: !!((e.buttons & 34) || e.button === 2 || e.button === 5) }; }
+  else if (e.type === 'pointermove' && ciz) {
+    const sil = ciz.sil || !!(e.buttons & 34);
+    cx.strokeStyle = sil ? '#d33' : '#222'; cx.lineWidth = sil ? 8 : 2; cx.lineCap = 'round';
+    cx.beginPath(); cx.moveTo(ciz.x, ciz.y); cx.lineTo(x, y); cx.stroke();
+    ciz = { x, y, sil };
+  } else if (e.type === 'pointerup' || e.type === 'pointercancel') ciz = null;
+}
+for (const t of ['pointerdown', 'pointermove', 'pointerup', 'pointercancel']) alan.addEventListener(t, olay);
+alan.addEventListener('contextmenu', e => { e.preventDefault(); gorulen.sagTik = true; yaz('contextmenu'); ozet(); });
+alan.addEventListener('auxclick', e => { yaz(`auxclick button=${e.button}`); });
+addEventListener('keydown', e => { gorulen.tus.push(e.key); yaz(`keydown ${e.key} (${e.code})`); ozet(); });
+for (const t of ['touchstart', 'touchmove']) alan.addEventListener(t, e => e.preventDefault(), { passive: false });
+$('temizle').onclick = () => { satirlar.length = 0; son = ''; $('kayit').textContent = ''; cx.clearRect(0, 0, alan.width, alan.height); };
+$('kopyala').onclick = async () => {
+  const metin = $('ozet').innerText + '\n' + navigator.userAgent + '\n\n' + satirlar.join('\n');
+  try { await navigator.clipboard.writeText(metin); $('kopyala').textContent = 'Kopyalandı ✓'; }
+  catch { const t = document.createElement('textarea'); t.value = metin; document.body.appendChild(t); t.select(); document.execCommand('copy'); t.remove(); $('kopyala').textContent = 'Kopyalandı ✓'; }
+  setTimeout(() => { $('kopyala').textContent = 'Kopyala'; }, 1500);
+};
+</script>
+</body></html>

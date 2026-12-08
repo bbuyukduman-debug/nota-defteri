@@ -26,6 +26,7 @@ import { fillIcons, setButton } from './icons.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
+import { penButtonErase } from './input.js';
 import { lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
@@ -644,11 +645,10 @@ let eraseBatch = null;
 function eventPoint(e, rect) {
   return { x: (e.clientX - rect.left) / S(), y: (e.clientY - rect.top) / S() };
 }
-function isEraserEvent(e) {
-  if (e.pointerType === 'pen' && ((e.buttons & 32) || (e.buttons & 2) || e.button === 5)) return true;
-  if (e.pointerType === 'mouse' && e.button === 2) return true;
-  return false;
-}
+// Kalemin silgi ucu (buttons 32 / button 5) ya da yan tuşu (S Pen vb.: buttons 2 / button 2).
+// Bazı tabletler yan tuşu yalnız kalem havadayken (hover) bildirir: o zaman son havadaki durum da sayılır.
+let penBarrelAt = 0; // kalem havadayken yan tuşun basılı görüldüğü son an
+function isEraserEvent(e) { return penButtonErase(e, penBarrelAt); }
 
 svg.addEventListener('contextmenu', e => e.preventDefault());
 
@@ -824,7 +824,10 @@ svg.addEventListener('pointerdown', e => {
 
 svg.addEventListener('pointermove', e => {
   // kalem ekrana yaklaşınca (havada) da bildirilir: avuç koruması kalem değmeden başlasın
-  if (e.pointerType === 'pen') penSeenAt = Date.now();
+  if (e.pointerType === 'pen') {
+    penSeenAt = Date.now();
+    if (e.buttons & 34) { if (!penBarrelAt || Date.now() - penBarrelAt > 2000) logInput(e, 'yan tuş'); penBarrelAt = Date.now(); }
+  }
   if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
     const t = touches.get(e.pointerId);
     t.x = e.clientX; t.y = e.clientY;
@@ -837,6 +840,13 @@ svg.addEventListener('pointermove', e => {
   }
   if (!current || e.pointerId !== current.id) return;
   if (e.pointerType === 'pen') penSeenAt = Date.now();
+  // yazarken yan tuşa basıldı (tuş durumu çizginin ortasında geldi): çizgi silgiye döner, geçtiği yol silinir
+  if (!current.erasing && !current.lasso && !current.drag && mode !== 'select' && !sozMode && isEraserEvent(e)) {
+    current.erasing = true;
+    current.el.setAttribute('class', 'inkline erase');
+    eraseBatch = eraseBatch || { ids: new Set() };
+    for (const p of current.pts) eraseAt(p);
+  }
   if (current.drag) {
     const c = current, dx = eventPoint(e, c.rect).x - c.x0;
     if (!c.moved && Math.abs(dx) < 0.3) return;
