@@ -157,13 +157,13 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 .addrow button { border: 1px dashed var(--muted-line); background: transparent; color: var(--muted); border-radius: 8px; padding: 10px 18px; }
 
 .toast {
-  position: fixed; left: 50%; top: 68px; transform: translateX(-50%) translateY(-12px);
-  background: rgba(30,36,50,.92); color: #fff; padding: 10px 16px; border-radius: 20px;
+  position: fixed; left: 50%; top: 64px; transform: translateX(-50%) translateY(-10px);
+  background: var(--chrome-text); color: var(--chrome); padding: 10px 18px; border-radius: 999px;
   font-size: 15px; opacity: 0; pointer-events: none; transition: opacity .2s, transform .2s; z-index: 30;
-  max-width: calc(100% - 32px); text-align: center;
+  max-width: calc(100% - 32px); text-align: center; box-shadow: var(--shadow);
 }
 .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
-.toast.bad { background: rgba(180,40,36,.95); }
+.toast.bad { background: var(--bad); color: #fff; }
 .savebanner { position: fixed; left: 0; right: 0; top: 0; z-index: 40; background: #b42824; color: #fff; padding: 10px 16px; font-size: 16px; text-align: center; }
 .savebanner[hidden] { display: none; }
 .savebanner button { margin-left: 10px; font-size: 15px; }
@@ -396,7 +396,8 @@ dialog#collect { width: 100%; height: 100%; max-width: none; max-height: none; m
 :is(#svg) .mno { font: italic 1.1px Georgia, "Times New Roman", serif; fill: var(--staff); opacity: .7; }
 #scrollNav { display: none; position: fixed; left: 12px; bottom: 12px; gap: 6px; z-index: 5; }
 body.scrollmode #scrollNav { display: flex; }
-#scrollNav button { min-height: 40px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border, #8884); background: var(--panel); color: var(--panel-text); opacity: .85; }
+#scrollNav button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--chrome-line); background: var(--chrome); color: var(--chrome-text); box-shadow: 0 2px 8px rgba(40,30,10,.12); font-size: 14px; }
+#scrollNav button:hover { background: var(--chrome-2); }
 #portraitHint { display: none; position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6; padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--panel-text); box-shadow: 0 2px 10px #0004; }
 #portraitHint button { margin-left: 8px; }
 @media (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
@@ -471,3 +472,14 @@ dialog.intro { width: min(480px, calc(100% - 32px)); background: var(--chrome); 
 .introbox .buttons button.link { border: 0; padding: 0 6px; color: var(--chrome-muted); text-decoration: underline; text-underline-offset: 3px; }
 dialog.intro[open] { animation: introin .2s ease-out; }
 @keyframes introin { from { opacity: 0; transform: translateY(10px) scale(.98); } to { opacity: 1; transform: none; } }
+
+/* onay ve ad sorma penceresi */
+dialog.askdlg { width: min(420px, calc(100% - 32px)); background: var(--chrome); color: var(--chrome-text); box-shadow: var(--shadow); }
+dialog.askdlg[open] { animation: introin .16s ease-out; }
+.askbox h2 { font-size: 19px; }
+.askbox p { margin: 0; line-height: 1.5; color: var(--chrome-muted); }
+.askbox input { height: 44px; font-size: 17px; padding: 0 12px; border-radius: var(--radius); border: 1px solid var(--chrome-line); background: var(--chrome-2); color: var(--chrome-text); }
+.askbox input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.menu .buttons button.danger-primary { background: var(--bad); border-color: var(--bad); color: #fff; }
+/* boş eserde yazma ipucu (porte resminin içinde) */
+#svg .emptyhint { fill: var(--muted, #8a8273); font-family: system-ui, sans-serif; font-size: 0.85px; pointer-events: none; }

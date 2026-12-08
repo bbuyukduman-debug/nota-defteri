@@ -20,5 +20,10 @@ for (const id of ['edDur', 'edToRest', 'edTupRow', 'edTuplet']) check(`${id} Sü
 for (const id of ['edAcc', 'edUp', 'edDown']) check(`${id} Arıza bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="acc"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="orn"'), true);
 for (const id of ['edOrn', 'edArt']) check(`${id} Süsleme bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="orn"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="more"'), true);
 check('sil ve kapat başlıkta', ['edDelete', 'edClose'].every(id => ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="dur"')), true);
+// onaylar uygulamanın kendi penceresiyle (tarayıcının confirm/prompt kutuları kullanılmıyor)
+check('confirm/prompt yok', (app.match(/(^|[^.\w])(confirm|prompt)\(/g) || []).length, 0);
+check('ask penceresi var', /function ask\(\{/.test(app), true);
+check('silme onayında odak Vazgeç düğmesinde', /\(danger \? bc : bo\)\.focus\(\)/.test(app), true);
+check('boş eser ipucu', app.includes('class="emptyhint"'), true);
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

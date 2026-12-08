@@ -227,12 +227,12 @@ function renderLibrary() {
       <div class="libbtns"><button type="button" data-a="rename" data-icon="text" title="Adlandır" aria-label="Adlandır"></button><button type="button" data-a="copy" data-icon="file" title="Kopyasını oluştur" aria-label="Kopyasını oluştur"></button><button type="button" data-a="pdf" data-icon="pdf" title="PDF" aria-label="PDF"></button><button type="button" data-a="del" data-icon="trash" class="danger" title="Sil" aria-label="Sil"></button></div>`;
     card.querySelector('b').textContent = k.title;
     card.querySelector('.libsub').textContent = [k.subtitle, k.composer].filter(Boolean).join(' · ');
-    card.onclick = ev => {
+    card.onclick = async ev => {
       const a = ev.target.closest('[data-a]')?.dataset.a;
       if (!a) return;
       if (a === 'open') { openPiece(e.id); $('library').close(); }
       if (a === 'rename') {
-        const t = prompt('Eserin adı', d.title || 'Adsız');
+        const t = await ask({ title: 'Eserin adı', input: d.title || 'Adsız', ok: 'Kaydet' });
         if (t && t.trim()) {
           if (e.id === docId) { pushUndo(); doc.title = t.trim(); changed(); }
           else { d.title = t.trim(); const u = Lib.loadUndo(e.id); Lib.saveDoc(library, e.id, d, u.undo, u.redo); }
@@ -242,7 +242,7 @@ function renderLibrary() {
       if (a === 'copy') { const c = JSON.parse(JSON.stringify(d)); c.title = (d.title || 'Adsız') + ' (kopya)'; addPiece(c); renderLibrary(); toast('Kopyası oluşturuldu ve açıldı'); }
       if (a === 'pdf') { $('library').close(); printPiece(e.id === docId ? doc : d); }
       if (a === 'del') {
-        if (!confirm(`"${d.title || 'Adsız'}" kalıcı olarak silinsin mi? Bu geri alınamaz.`)) return;
+        if (!(await ask({ title: 'Eser silinsin mi?', text: `"${d.title || 'Adsız'}" kalıcı olarak silinecek. Bu geri alınamaz.`, ok: 'Sil', danger: true }))) return;
         Lib.deleteDoc(library, e.id);
         libPreviews.delete(e.id);
         if (e.id === docId) {
@@ -432,6 +432,26 @@ function lastX() { return Math.max(0, ...doc.symbols.map(s => s.endX != null ? s
 sheet.addEventListener('scroll', updateHeads, { passive: true });
 
 let toastTimer = null;
+// uygulamanın kendi onay ve ad sorma penceresi (tarayıcının gri confirm/prompt kutuları yerine).
+// input verilirse yazılan metni (vazgeçilirse null), verilmezse true/false döndürür.
+function ask({ title, text = '', ok = 'Tamam', cancel = 'Vazgeç', danger = false, input = null }) {
+  return new Promise(resolve => {
+    let d = byId('askDlg');
+    if (!d) { d = document.createElement('dialog'); d.id = 'askDlg'; d.className = 'askdlg'; document.body.appendChild(d); }
+    d.innerHTML = `<form method="dialog" class="menu askbox"><h2></h2>${text ? '<p></p>' : ''}${input !== null ? '<input id="askIn" type="text" lang="tr" autocomplete="off">' : ''}
+      <div class="buttons"><button value="cancel" type="submit"></button><button value="ok" type="submit" class="${danger ? 'danger-primary' : 'primary'}"></button></div></form>`;
+    d.querySelector('h2').textContent = title;
+    if (text) d.querySelector('p').textContent = text;
+    const [bc, bo] = d.querySelectorAll('.buttons button');
+    bc.textContent = cancel; bo.textContent = ok;
+    const inp = d.querySelector('#askIn');
+    if (inp) { inp.value = input; inp.onkeydown = e => { if (e.key === 'Enter') { e.preventDefault(); d.close('ok'); } }; }
+    d.returnValue = '';
+    d.onclose = () => { const yes = d.returnValue === 'ok'; resolve(inp ? (yes ? inp.value : null) : yes); };
+    d.showModal();
+    if (inp) { inp.focus(); inp.select(); } else (danger ? bc : bo).focus(); // silmede Enter yanlışlıkla silmesin
+  });
+}
 function toast(msg, bad = false) {
   const t = $('toast');
   t.textContent = msg;
@@ -489,6 +509,11 @@ function render() {
       return `<ellipse cx="${x}" cy="${y}" rx="0.42" ry="0.3" transform="rotate(-20 ${x} ${y})" stroke="none"/><line x1="${x + 0.38}" x2="${x + 0.38}" y1="${y - 0.1}" y2="${y - 2.4}" stroke-width="0.1"/>` +
         `<line x1="${x - 0.1}" x2="${x + 0.9}" y1="${y - 0.9}" y2="${y - 1.6}" stroke-width="0.1"/>`;
     }).join('') + '</g>';
+  }
+  // boş eser: ilk portenin altında soluk bir yazma ipucu (ilk nota ya da sus tanınınca kaybolur)
+  if (!special && !doc.symbols.some(x => x.type === 'note' || x.type === 'rest')) {
+    const hx = (scroll ? headerX() : zonesFor(doc, 0).musicStart) + 1;
+    extra += `<text class="emptyhint" x="${hx}" y="${STAFF_TOP + 6.6}">Kalemle porteye yazın: nota, sus, arıza, ölçü çizgisi…</text>`;
   }
   musicG.innerHTML = res.svg + extra + loopBandSvg();
   headsG.innerHTML = res.heads;
@@ -2223,8 +2248,8 @@ function syncMenu() {
   $('finger').checked = settings.finger;
 }
 function saveSettings() { store.set('nd.settings', veri ? veri.stash.settings : settings); } // oturumda kullanıcının kendi ayarları korunur
-$('menuBtn').onclick = () => {
-  if (veri) { if (!confirm('Veri toplamaya ara verilsin mi? Menüden "Veri toplama" ile kaldığınız yerden devam edebilirsiniz.')) return; pauseVeri(); }
+$('menuBtn').onclick = async () => {
+  if (veri) { if (!(await ask({ title: 'Veri toplamaya ara verilsin mi?', text: 'Menüden "Veri toplama" ile kaldığınız yerden devam edebilirsiniz.', ok: 'Ara ver' }))) return; pauseVeri(); }
   finalizeGroup(); syncMenu(); $('menu').showModal();
 };
 $('system').onchange = () => {
@@ -2415,8 +2440,8 @@ function openCalibIntro(first = false) {
     </div></form>`;
   d.querySelector('#calibStart').onclick = () => { store.set('nd.calibAsked', true); d.close(); startCalib(); };
   const never = d.querySelector('#calibNever'); if (never) never.onclick = () => { store.set('nd.calibAsked', true); d.close(); };
-  const reset = d.querySelector('#calibReset'); if (reset) reset.onclick = () => {
-    if (!confirm('Kişisel ayarlar ve "Kendini tanıt" ile öğrenilen şablonlar silinsin mi?')) return;
+  const reset = d.querySelector('#calibReset'); if (reset) reset.onclick = async () => {
+    if (!(await ask({ title: 'Kişisel ayarlar sıfırlansın mı?', text: 'Kişisel ayarlar ve "Kendini tanıt" ile öğrenilen şablonlar silinecek.', ok: 'Sıfırla', danger: true }))) return;
     store.set('nd.profile', null); setProfile(null);
     templates = templates.filter(t => !t.calib); store.set('nd.templates', templates); pd = createPDollar(templates);
     settings.delay = 600; saveSettings();
@@ -2438,7 +2463,7 @@ function startCalib() {
     <div class="rbtns"><button id="kRetry">Tekrar yaz</button><button id="kNext" class="primary">Sonraki →</button><button id="kStop">Vazgeç</button></div>`;
   $('kRetry').onclick = () => calibRetry();
   $('kNext').onclick = () => calibNext();
-  $('kStop').onclick = () => { if (confirm('Kendini tanıt yarıda bırakılsın mı? Şimdiye kadar öğrenilen şablonlar kalır, ölçüler kaydedilmez.')) stopCalib(true); };
+  $('kStop').onclick = async () => { if (await ask({ title: 'Kendini tanıt yarıda bırakılsın mı?', text: 'Şimdiye kadar öğrenilen şablonlar kalır, ölçüler kaydedilmez.', ok: 'Bırak', cancel: 'Devam et' })) stopCalib(true); };
   document.body.classList.add('rhythm');
   updateUndoButtons();
   calibShow();
@@ -2894,9 +2919,9 @@ function veriCopyBar() {
   $('vPrev').onclick = () => go(-1);
   $('vNextLine').onclick = () => go(1);
   $('vPause').onclick = () => pauseVeri();
-  $('vFinish').onclick = () => {
+  $('vFinish').onclick = async () => {
     finalizeGroup();
-    if (!confirm('Notanın tamamını yazdınız mı? Bitirince bu adıma geri dönülmez.')) return;
+    if (!(await ask({ title: 'Notanın tamamını yazdınız mı?', text: 'Bitirince bu adıma geri dönülmez.', ok: 'Bitir', cancel: 'Yazmaya devam' }))) return;
     const sess = veri.sess;
     sess.copy.doc = JSON.parse(snapshot()); sess.copy.erases = veri.erases; sess.copy.undos = veri.undos;
     sess.copy.finished = sess.finished = Date.now();
@@ -2951,8 +2976,8 @@ function veriDone(sess) {
     toast('Paylaşma açılamadı; dosya İndirilenler klasörüne kaydedildi');
   };
   d.querySelector('#vDown').onclick = () => download(name, text(), 'application/json');
-  d.querySelector('#vDel').onclick = () => {
-    if (!confirm(`${sess.code} kodlu kayıt bu tabletten silinsin mi? Göndermediyseniz kayıt kaybolur.`)) return;
+  d.querySelector('#vDel').onclick = async () => {
+    if (!(await ask({ title: 'Kayıt silinsin mi?', text: `${sess.code} kodlu kayıt bu tabletten silinecek. Göndermediyseniz kayıt kaybolur.`, ok: 'Sil', danger: true }))) return;
     store.set(Veri.VERI_KEY, null);
     d.close();
     toast('Kayıt silindi. Yeni katılımcı için menüden "Veri toplama"ya basın.');
@@ -3033,8 +3058,8 @@ function openTeach(strokes, g) {
   }
   $('teach').showModal();
 }
-$('teachClear').onclick = () => {
-  if (!confirm('Öğretilen tüm örnekler silinsin mi?')) return;
+$('teachClear').onclick = async () => {
+  if (!(await ask({ title: 'Öğretilenler silinsin mi?', text: 'Öğretilen tüm örnekler silinecek.', ok: 'Sil', danger: true }))) return;
   templates = []; store.set('nd.templates', templates); pd = createPDollar(templates); $('teach').close(); toast('Öğretilenler sıfırlandı');
 };
 
