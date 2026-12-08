@@ -1455,6 +1455,16 @@ function mergeHeads(heads) {
   return out;
 }
 
+/** Kalın kiriş: kalem ileri geri götürülerek (dolgu gibi) çekilmiş ince uzun bant. Düz sayılmaz (yol uzun) ama kiriştir. */
+const thinBand = p => p.box.w >= 1.2 && p.box.h <= Math.max(0.45, 0.12 * p.box.w);
+/** Çizginin sol ve sağ ucu: ileri geri çekilmiş çizgide başlangıç/bitiş değil en soldaki ve en sağdaki nokta */
+function lineEnds(p) {
+  const a = p.pts[0], b = p.pts[p.pts.length - 1];
+  if (p.f.straight >= 0.75) return a.x < b.x ? [a, b] : [b, a];
+  let l = a, r = a;
+  for (const q of p.pts) { if (q.x < l.x) l = q; if (q.x > r.x) r = q; }
+  return [l, r];
+}
 function stemFits(stem, head, tol = 0.6) {
   const sx = (stem.box.minX + stem.box.maxX) / 2;
   const hb = head.box;
@@ -1474,7 +1484,7 @@ function stemFits(stem, head, tol = 0.6) {
  */
 function recognizeBeamLines(prims, notes) {
   if (!prims.length || prims.length > 3) return null;
-  const lineLike = p => (['hline', 'diag', 'restbar'].includes(p.kind) || (p.kind === 'curve' && p.f.straight > 0.75)) && p.box.w >= 0.6 && p.box.h < Math.max(1.0, 0.6 * p.box.w);
+  const lineLike = p => (['hline', 'diag', 'restbar'].includes(p.kind) || (p.kind === 'curve' && (p.f.straight > 0.75 || thinBand(p)))) && p.box.w >= 0.6 && p.box.h < Math.max(1.0, 0.6 * p.box.w);
   if (!prims.every(lineLike)) return null;
   const stems = notes.filter(n => n.tip && n.dur !== 'w');
   if (stems.length < 1) return null;
@@ -1487,8 +1497,7 @@ function recognizeBeamLines(prims, notes) {
     return [n.tip, flipped];
   };
   const lines = prims.map(p => {
-    const a = p.pts[0], b = p.pts[p.pts.length - 1];
-    const [l, r] = a.x < b.x ? [a, b] : [b, a];
+    const [l, r] = lineEnds(p);
     const lineY = x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x);
     // ana kiriş sap ucuna yakın; alt kirişler ucun ~0,5–1 aralık içeri yanında
     const near = t => t.x >= l.x - 0.6 && t.x <= r.x + 0.6 && Math.abs(lineY(t.x) - t.y) < 1.6;
@@ -1762,12 +1771,11 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     return s.dir === 'up' ? y > s.tip.y - 0.8 && y < Math.min(s.tip.y + 2.6, ht - 0.25) : y < s.tip.y + 0.8 && y > Math.max(s.tip.y - 2.6, hb + 0.25);
   };
   const lineOf = p => {
-    const a = p.pts[0], b = p.pts[p.pts.length - 1];
-    const [l, r] = a.x < b.x ? [a, b] : [b, a];
+    const [l, r] = lineEnds(p);
     return { l, r, y: x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x) };
   };
   const beamCand = p => !used.has(p) && ['hline', 'diag', 'curve', 'restbar'].includes(p.kind) && p.box.w >= 0.45 &&
-    !(p.kind === 'curve' && p.f.straight < 0.75) && p.box.h < Math.max(0.9, 0.7 * p.box.w);
+    !(p.kind === 'curve' && p.f.straight < 0.75 && !thinBand(p)) && p.box.h < Math.max(0.9, 0.7 * p.box.w);
   const full = [];
   for (const p of prims) {
     if (!beamCand(p)) continue;

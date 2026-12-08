@@ -4,6 +4,6 @@
   "private": true,
   "type": "module",
   "scripts": {
-    "test": "node tests/recognizer.test.js && node tests/aeu.test.js && node tests/marks.test.js && node tests/print.test.js && node tests/realistic.test.js && node tests/lyrics.test.js && node tests/ornaments.test.js && node tests/import.test.js && node tests/mscx.test.js && node tests/calibrate.test.js && node tests/nav.test.js && node tests/measures.test.js && node tests/edit.test.js && node tests/clefkey.test.js && node tests/layout.test.js && node tests/kunye.test.js && node tests/pdf.test.js && node tests/text.test.js && node tests/artic.test.js && node tests/spacing.test.js && node tests/storage.test.js"
+    "test": "node tests/recognizer.test.js && node tests/aeu.test.js && node tests/marks.test.js && node tests/print.test.js && node tests/realistic.test.js && node tests/lyrics.test.js && node tests/ornaments.test.js && node tests/import.test.js && node tests/mscx.test.js && node tests/calibrate.test.js && node tests/nav.test.js && node tests/measures.test.js && node tests/edit.test.js && node tests/clefkey.test.js && node tests/layout.test.js && node tests/kunye.test.js && node tests/pdf.test.js && node tests/text.test.js && node tests/artic.test.js && node tests/spacing.test.js && node tests/storage.test.js && node tests/ipad.test.js"
   }
 }

@@ -1,0 +1,26 @@
+// iPad'de yazılan notalardaki biçimler (yapay şekillerle): iki kez dolanılmış boş baş, ileri geri çekilmiş kısa çizgi
+// biçiminde dolu baş, sapı başa inmeyen kirişli nota, ileri geri çekilmiş (dolgu gibi) kiriş.
+import { recognizeGroup, createPDollar } from '../js/recognizer.js';
+
+let pass = 0, fail = 0;
+const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
+const line = (a, b, step = 0.06) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n + 1 }, (_, k) => ({ x: a[0] + (b[0] - a[0]) * k / n, y: a[1] + (b[1] - a[1]) * k / n })); };
+const path = pts => pts.slice(1).flatMap((p, i) => line(pts[i], p).slice(i ? 1 : 0));
+/** turns kez dolanılan elips (boş baş) */
+const ring = (cx, cy, rx, ry, turns) => Array.from({ length: Math.round(60 * turns) + 1 }, (_, k) => { const a = k / 60 * 2 * Math.PI; return { x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) }; });
+/** ileri geri çekilmiş kısa eğik çizgi (sol alttan sağ üste ve geri, kapanmadan) */
+const dash = (cx, cy) => path([[cx - 0.3, cy + 0.25], [cx + 0.3, cy - 0.25], [cx - 0.28, cy + 0.2], [cx + 0.28, cy - 0.2], [cx - 0.22, cy + 0.27]]);
+const pd = createPDollar();
+const ctx = () => ({ notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10 });
+const notes = strokes => { const r = recognizeGroup(strokes, ctx()); const o = r.ops.find(x => x.op === 'addNotes'); return o ? o.notes.map(n => n.dur + ':' + n.heads.map(h => h.p).join('+')) : r.ops.map(x => x.op + (x.symbol ? ':' + x.symbol.type : '')); };
+
+// kiriş kalem ileri geri götürülerek çekilmiş (düz değil ama ince bant)
+{
+  const heads = [10, 11.5, 13, 14.5].map(x => ring(x, 2.5, 0.3, 0.24, 2.6));
+  const stems = [10, 11.5, 13, 14.5].map(x => line([x + 0.3, 2.4], [x + 0.3, 0]));
+  const band = y => path([[10.3, y], [14.8, y - 0.05], [10.35, y + 0.08], [14.75, y + 0.02], [10.3, y + 0.1]]);
+  check('ileri geri çekilmiş iki kiriş: onaltılıklar', notes([...heads, ...stems, band(0), band(0.6)]).map(s => s.split(':')[0]), ['16', '16', '16', '16']);
+}
+
+console.log(`\niPad biçimleri: ${pass} geçti, ${fail} kaldı`);
+if (fail) process.exit(1);
