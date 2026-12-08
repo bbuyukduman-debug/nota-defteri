@@ -358,3 +358,5 @@ body.kunye-on.wlib .sheet { top: 214px; }
 
 /* seçili çatalın uç tutamaçları */
 #svg .hhandle { fill: var(--select); fill-opacity: 0.25; stroke: var(--select); stroke-width: 0.08; }
+#rhythmBar .vref { flex-basis: 100%; background: #fff; color: #000; border-radius: 10px; padding: 2px 6px; box-sizing: border-box; }
+#rhythmBar .vref svg { display: block; width: 100%; height: auto; max-height: 24vh; }

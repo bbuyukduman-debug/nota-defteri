@@ -640,7 +640,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
   };
   const isSel = id => id != null && (opts.selected === id || !!(opts.multi && opts.multi.has(id)));
   const courtesy = courtesyAccs(doc);
-  const finalBar = autoFinalBar(doc); // eserin son çizgisi kalın bitiş çizgisi olarak çizilir
+  // eserin son çizgisi kalın bitiş çizgisi olarak çizilir (openEnd: parça gösterimi, ör. veri toplamadaki örnek nota satırı)
+  const finalBar = opts.openEnd ? null : autoFinalBar(doc);
   // ölçü denetimi: fazla/eksik vuruşlu ölçüler (yalnız ekranda)
   const measures = opts.checkMeasures || opts.guide ? checkMeasures(doc) : [];
   const badSegs = opts.checkMeasures ? measures.filter(m => m.status === 'over' || m.status === 'under')

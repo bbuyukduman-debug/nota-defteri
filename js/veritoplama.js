@@ -4,6 +4,7 @@
 // Oturum boyunca kişisel şablonlar kapalıdır: "yeni bir kullanıcı ilk gün ne yaşar" ölçülür.
 // Bu dosyadaki işlevlerin çoğu saftır (testlerde de çalışır); kalem/porte kısmı app.js'tedir.
 import { LIB_ITEMS } from './writelib.js';
+import { newDoc } from './model.js';
 
 export const VERI_FORMAT = 1;
 export const VERI_KEY = 'nd.veri';
@@ -91,8 +92,128 @@ export function buildExport(sess, env = {}) {
     consent: sess.consent, answers: sess.answers, device: { ua: env.ua || null, screen: env.screen || null },
     settings: env.settings || null, zoom: sess.zoom, started: sess.started, finished: sess.finished,
     guided: sess.guided.samples,
-    copy: { doc: sess.copy.doc, strokes: sess.copy.strokes, erases: sess.copy.erases, undos: sess.copy.undos,
+    copy: { piece: PIECE_ID, doc: sess.copy.doc, strokes: sess.copy.strokes, erases: sess.copy.erases, undos: sess.copy.undos,
       started: sess.copy.started, finished: sess.copy.finished },
     log: sess.log, input: env.input || [],
   };
+}
+
+// ---------- örnek nota: Hicaz, 4/4, 16 ölçü (bu uygulama için yazılmış özgün ezgi) ----------
+// Yazım: [ ] kiriş, < > üçleme; nota SÜRE[.]:PERDE[arıza][~ bağ][( legato başı | ) legato sonu]; sus rSÜRE.
+// Perde: porte konumu (0 = alt çizgi mi … 4 = 3. çizgi si … 8 = üst çizgi fa); arıza: # bakiye diyezi, n natürel, b1 koma bemolü.
+// Donanım: si bakiye bemolü, do bakiye diyezi. 8. ölçünün sonunda tekrar (:|), sonda bitiş çizgisi.
+export const PIECE_ID = 'hicaz-1';
+export const PIECE_TITLE = 'Hicaz alıştırma (4/4)';
+export const PIECE_KEY = [{ p: 4, acc: 'b4' }, { p: 5, acc: 'sharp' }];
+export const PIECE_TIME = [4, 4];
+export const PIECE = [
+  '[8:3 8:4] [8:5 8:6] q:7 [16:6 16:7 16:6 16:5]',
+  '[8.:4 16:3] [8:4 8:5] h:6~',
+  '[8:6 8:7] [16:8 16:7 16:6 16:5] q:4 r8 8:3',
+  'h:3 rq [8:4 8:5]',
+  '[<8:6 8:7 8:8#>] [8:7 8:6] q:5 [16:4 16:5 16:4 16:3]',
+  'q:9 [16:10 16:9 16:8# 16:9] [8.:8n 16:7] q:6',
+  '[16:5 16:6 16:5 16:4] q:3 [8:4 8:5] [8:6 8:4]',
+  'h.:3 rq',
+  'q.:6 8:7 [8:8# 8:9] q:10',
+  '[16:9 16:10 16:9 16:8] [8:7 16:6 16:7] q:8 q:7',
+  '[8.:6( 16:5] [8:4 8:3)] h:4',
+  '[16:5 16:4 16:3 16:2] q:3 rq [8:6 8:7]',
+  'q:8 [8:7 8:6] [16:5n 16:6 16:5 16:4b1] [8:5 8:6]',
+  '[8.:7 16:6] [8:5 8:4] h:3',
+  '[8:4 8:3] [16:2 16:1 16:0 16:-1] q:0 [16:1 16:2 16:3 16:4]',
+  'w:3',
+];
+const ACC_CODE = { '#': 'sharp', n: 'natural', b1: 'b1' };
+const BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
+
+/** Ölçü dizisini sembollere çevirir (x: sıra; asıl aralık respace ile verilir) */
+export function parsePiece(measures = PIECE) {
+  const syms = [];
+  let id = 1, x = 12, beam = null, tup = null, slurFrom = null, beamN = 0, tupN = 0;
+  const nid = () => 'v' + (id++);
+  syms.push({ id: nid(), type: 'keysig', staff: 0, x: 3.8, accs: PIECE_KEY.map(a => ({ ...a })) });
+  syms.push({ id: nid(), type: 'timesig', staff: 0, x: 9, num: PIECE_TIME[0], den: PIECE_TIME[1] });
+  measures.forEach((m, mi) => {
+    let beats = 0;
+    for (let tok of m.trim().split(/\s+/)) {
+      if (tok.startsWith('[')) { beam = 'vb' + (++beamN); tok = tok.slice(1); }
+      if (tok.startsWith('<')) { tup = 'vt' + (++tupN); tok = tok.slice(1); }
+      let endBeam = false, endTup = false;
+      if (tok.endsWith(']')) { endBeam = true; tok = tok.slice(0, -1); }
+      if (tok.endsWith('>')) { endTup = true; tok = tok.slice(0, -1); }
+      let s;
+      if (tok.startsWith('r')) {
+        const dots = tok.endsWith('.') ? 1 : 0, dur = tok.slice(1).replace('.', '');
+        s = { id: nid(), type: 'rest', staff: 0, x, dur, dots };
+        beats += BEATS[dur] * (dots ? 1.5 : 1);
+      } else {
+        const mm = tok.match(/^(w|h|q|8|16|32)(\.?):(-?\d+)(#|n|b1)?(~)?([()])?$/);
+        if (!mm) throw new Error('örnek nota: anlaşılmayan ' + tok);
+        const [, dur, dot, p, acc, tie, sl] = mm;
+        s = { id: nid(), type: 'note', staff: 0, x, dur, dots: dot ? 1 : 0, heads: [{ p: +p, acc: acc ? ACC_CODE[acc] : null }] };
+        if (beam) s.beam = beam;
+        if (tup) s.tuplet = tup;
+        if (tie) s.tie = true;
+        if (sl === '(') slurFrom = s.id;
+        if (sl === ')' && slurFrom) { syms.push({ id: nid(), type: 'slur', staff: 0, x: syms.find(q => q.id === slurFrom).x, from: slurFrom, to: s.id }); slurFrom = null; }
+        beats += BEATS[dur] * (dot ? 1.5 : 1) * (tup ? 2 / 3 : 1);
+      }
+      syms.push(s); x += 2.5;
+      if (endBeam) beam = null;
+      if (endTup) tup = null;
+    }
+    if (Math.abs(beats - 4) > 1e-6) throw new Error(`örnek nota: ${mi + 1}. ölçü ${beats} vuruş`);
+    const kind = mi === 7 ? 'repEnd' : mi === measures.length - 1 ? 'final' : 'single';
+    syms.push({ id: nid(), type: 'bar', staff: 0, x: x - 0.6, kind }); x += 1;
+  });
+  return syms;
+}
+
+/** Örnek notanın tamamı (tek porte): doğru cevap */
+export function pieceDoc() {
+  const d = newDoc('scroll');
+  d.title = PIECE_TITLE; d.system = 'aeu';
+  d.symbols = parsePiece();
+  d.nextId = d.symbols.length + 1;
+  return d;
+}
+/** Ekranda gösterilecek satırlar: her biri `per` ölçü; donanım her satırda, ölçü yalnız ilkinde */
+export function pieceLines(per = 4) {
+  const out = [];
+  for (let i = 0; i < PIECE.length; i += per) {
+    const syms = parsePiece(PIECE.slice(i, i + per));
+    const d = newDoc('scroll'); d.system = 'aeu'; d.print = true;
+    // ara satırlar: tekrar/bitiş çizgisi asıl yerinde kalsın
+    const bars = syms.filter(s => s.type === 'bar');
+    bars.forEach((b, k) => { const mi = i + k; b.kind = mi === 7 ? 'repEnd' : mi === PIECE.length - 1 ? 'final' : 'single'; });
+    d.symbols = i === 0 ? syms : syms.filter(s => s.type !== 'timesig');
+    d.nextId = 999;
+    out.push(d);
+  }
+  return out;
+}
+
+// ---------- değerlendirme: yazılanı doğru cevapla karşılaştır ----------
+/** Nota/sus dizisi: x sırasıyla kısa belirteçler (ör. "8.:6", "16:8:sharp", "r:q") */
+export function tokensOf(symbols) {
+  return symbols.filter(s => s.type === 'note' || s.type === 'rest').slice().sort((a, b) => a.x - b.x)
+    .map(s => s.type === 'rest' ? `r:${s.dur}${s.dots ? '.' : ''}` : `${s.dur}${s.dots ? '.' : ''}:${s.heads.map(h => h.p + (h.acc ? ':' + h.acc : '')).join('+')}${s.tuplet ? ':3' : ''}`);
+}
+/** Düzenleme uzaklığı ile hizalama: doğru, yanlış (yerine başka), eksik, fazla */
+export function compareTokens(ref, got) {
+  const n = ref.length, m = got.length;
+  const D = Array.from({ length: n + 1 }, (_, i) => Array.from({ length: m + 1 }, (_, j) => (i === 0 ? j : j === 0 ? i : 0)));
+  for (let i = 1; i <= n; i++) for (let j = 1; j <= m; j++)
+    D[i][j] = Math.min(D[i - 1][j] + 1, D[i][j - 1] + 1, D[i - 1][j - 1] + (ref[i - 1] === got[j - 1] ? 0 : 1));
+  let i = n, j = m, ok = 0, sub = 0, del = 0, ins = 0;
+  const diffs = [];
+  while (i > 0 || j > 0) {
+    if (i > 0 && j > 0 && D[i][j] === D[i - 1][j - 1] + (ref[i - 1] === got[j - 1] ? 0 : 1)) {
+      if (ref[i - 1] === got[j - 1]) ok++; else { sub++; diffs.push({ at: i - 1, want: ref[i - 1], got: got[j - 1] }); }
+      i--; j--;
+    } else if (i > 0 && D[i][j] === D[i - 1][j] + 1) { del++; diffs.push({ at: i - 1, want: ref[i - 1], got: null }); i--; }
+    else { ins++; diffs.push({ at: i, want: null, got: got[j - 1] }); j--; }
+  }
+  return { total: n, ok, sub, del, ins, diffs: diffs.reverse() };
 }

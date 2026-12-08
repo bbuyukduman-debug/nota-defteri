@@ -2601,7 +2601,13 @@ function veriLog(e) {
   if (st !== 'guided' && st !== 'copy') return;
   veri.sess.log.push({ ...e, vs: st, vi: st === 'guided' ? veri.sess.guided.i : veri.sess.copy.line });
 }
-function veriChanged() { veriBarTop(); }
+function veriChanged() {
+  veriBarTop();
+  if (veri.temp || veri.sess.stage !== 'copy') return;
+  const c = veri.sess.copy;
+  c.doc = JSON.parse(snapshot()); c.erases = veri.erases; c.undos = veri.undos;
+  veriSave();
+}
 /** Çubuğun yüksekliği kadar porte aşağıda başlar */
 function veriBarTop() {
   const bar = byId('rhythmBar');
@@ -2665,6 +2671,7 @@ function veriGo() {
   const st = veri.sess.stage;
   if (st === 'size') veriSize();
   else if (st === 'guided') veriGuided();
+  else if (st === 'copy') veriCopy();
   else { const sess = veri.sess; veriLeave(); veriDone(sess); }
 }
 
@@ -2752,6 +2759,66 @@ function veriGuidedNext() {
   g.i++;
   veriSave(true);
   veriGuided();
+}
+
+// 4) örnek notayı kopyalama: uygulamanın gerçek kullanımı (geri alma, silgi serbest); eser deftere kaydedilmez
+let veriLines = null;
+function veriLineSvg(i) {
+  veriLines ||= Veri.pieceLines();
+  const L = JSON.parse(JSON.stringify(veriLines[i]));
+  respaceRow(L, 0, zonesFor(L, 0).musicStart);
+  const w = Math.max(...L.symbols.map(s => s.x)) + 1;
+  const r = renderSheet(L, w + 2, { openEnd: true });
+  return `<svg class="printsvg" viewBox="0 0.3 ${w + 0.5} 12.4" preserveAspectRatio="xMinYMid meet">${r.staffSvgs[0]}${r.staffHeads[0]}</svg>`;
+}
+function veriCopy() {
+  const c = veri.sess.copy;
+  if (!c.started) { veriCopyIntro(); return; }
+  veri.temp = false;
+  finalizeGroup();
+  doc = c.doc ? restore(JSON.stringify(c.doc)) : Object.assign(newDoc('scroll'), { system: 'aeu', title: Veri.PIECE_TITLE });
+  undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
+  veri.strokes = c.strokes; veri.erases = c.erases; veri.undos = c.undos;
+  veriCopyBar();
+  updateUndoButtons(); changed();
+}
+function veriCopyBar() {
+  const c = veri.sess.copy, n = Veri.pieceLines().length, k = c.line, per = Veri.PIECE.length / n;
+  veriBar(`<div class="vref">${veriLineSvg(k)}</div>
+    <div class="rtext"><div class="vstep">${veriStep('copy')} · satır ${k + 1} / ${n} · ölçü ${k * per + 1}–${(k + 1) * per}</div>
+      <div class="rhint">${k === 0 ? 'Yukarıdaki notayı porteye her zamanki gibi yazın: önce satır başındaki <b>donanım</b> ve <b>ölçü</b> alanlarına donanımı ve 4/4’ü, sonra notaları. ' : ''}Yanlış tanınanı geri alıp yeniden yazabilir, silgiyi kullanabilirsiniz: uygulamayı nasıl kullanacaksanız öyle. Bütün satırlar aynı porteye, arka arkaya yazılır.</div></div>
+    <div class="rbtns"><button id="vPrev"${k ? '' : ' disabled'}>‹ Önceki satır</button><button id="vNextLine"${k < n - 1 ? '' : ' disabled'}>Sonraki satır ›</button>
+      <button id="vPause">Ara ver</button><button id="vFinish" class="primary">Bitirdim →</button></div>`);
+  const go = d => { finalizeGroup(); c.line = Math.max(0, Math.min(n - 1, c.line + d)); veriSave(); veriCopyBar(); };
+  $('vPrev').onclick = () => go(-1);
+  $('vNextLine').onclick = () => go(1);
+  $('vPause').onclick = () => pauseVeri();
+  $('vFinish').onclick = () => {
+    finalizeGroup();
+    if (!confirm('Notanın tamamını yazdınız mı? Bitirince bu adıma geri dönülmez.')) return;
+    const sess = veri.sess;
+    sess.copy.doc = JSON.parse(snapshot()); sess.copy.erases = veri.erases; sess.copy.undos = veri.undos;
+    sess.copy.finished = sess.finished = Date.now();
+    sess.stage = 'done';
+    veriLeave();
+    store.set(Veri.VERI_KEY, sess);
+    veriDone(sess);
+  };
+  veriBarTop();
+}
+function veriCopyIntro() {
+  let d = byId('veriDlg');
+  if (!d) { d = document.createElement('dialog'); d.id = 'veriDlg'; document.body.appendChild(d); }
+  d.innerHTML = `<form method="dialog" class="menu veridlg">
+    <h2>Örnekler bitti, teşekkürler!</h2>
+    <p class="vstep">${veriStep('copy')}</p>
+    <p>Son adımda 16 ölçülük kısa bir notayı yazacaksınız. Nota ekranın üstünde dörder ölçülük satırlar hâlinde görünür; "Sonraki satır" ile ilerlersiniz.</p>
+    <p>Bu kez uygulamayı <b>kendi notanızı yazar gibi</b> kullanın: yanlış tanınanı geri alıp yeniden yazabilir, silgiyi kullanabilirsiniz. Önce satır başına donanımı ve ölçüyü yazın. Yaklaşık 15–20 dakika sürer.</p>
+    <div class="buttons"><button type="button" id="vLater">Ara ver</button><button type="button" id="vGo" class="primary">Başla →</button></div>
+  </form>`;
+  d.querySelector('#vLater').onclick = () => { d.close(); pauseVeri(); };
+  d.querySelector('#vGo').onclick = () => { d.close(); veri.sess.copy.started = Date.now(); veriSave(true); veriCopy(); };
+  d.showModal();
 }
 
 // 5) bitiş: dosyayı gönder / indir / sil
