@@ -48,5 +48,6 @@ check('seçimi sürükleyerek taşıma', app.includes('if (multi.size && !barOn(
 check('sap çevirme', html.includes('id="mStemRow"') && html.includes('id="edStemRow"') && html.includes('data-mstem="flip"') && app.includes('setStems(doc, ids, b.dataset.mstem, stemDirOf)') && html.includes('<b>Sap yönü:</b>'), true);
 check('eseri göçür', html.includes('id="mGocur"') && html.includes('<dialog id="gocurDlg">') && app.includes('transposeWithKey(doc, iv.k, iv.n'), true);
 check('işaret paleti', html.includes('id="palBtn"') && html.includes('<aside id="palette"') && app.includes("if (palArmed && !isEraserEvent(e)) { placeMark(") && /function palDragEnd\(e, cancel\)[\s\S]*placeMark\(item, eventPoint/.test(app) && html.includes('<b>İşaret paleti:</b>'), true);
+check('diğer işaretler yardımda', html.includes('<b>Diğer işaretler:</b>') && html.includes('<i>Ölçü tekrarı</i>'), true);
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
