@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, setStems, excerptDoc, transposeWithKey, shiftKeyMap, shiftPitch, intervalOf } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, excerptDoc, transposeWithKey, shiftKeyMap, shiftPitch, intervalOf } from '../js/edit.js';
 import { respaceRow, EMPTY_MEASURE } from '../js/spacing.js';
 import { layoutStaff, dropRedundantStems } from '../js/render.js';
 
@@ -333,6 +333,59 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   check('donanım genişleyince notalar kayar', d.symbols.find(s => s.id === 'n0').x, 10);
   const ev = buildEvents(d).filter(e => e.kind === 'note').map(e => e.pitches[0].midi);
   check('duyulan sesler iki yarım ses yukarı', ev, [62, 67, 73, 65]);
+}
+
+// ---- sap yönü: kendiliğinden, istenirse elle ----
+{
+  const d = sample();
+  const dirs = () => { const g = layoutStaff(d, 0).geoms; return ['a', 'b', 'c', 'd'].map(id => g.get(id).dir); };
+  check('saplar kendiliğinden (alçak notalar yukarı, orta çizgi aşağı)', dirs(), ['up', 'up', 'up', 'down']);
+  const dirOf = id => layoutStaff(d, 0).geoms.get(id).dir;
+  check('çevir: kirişli grup birlikte', setStems(d, ['a', 'c'], 'flip', dirOf), 3);
+  check('çevrilen saplar aşağı', dirs(), ['down', 'down', 'down', 'down']);
+  check('sap alanı yazıldı', d.symbols.filter(s => s.stem).map(s => s.id + s.stem), ['adown', 'bdown', 'cdown']);
+  const g = layoutStaff(d, 0).geoms.get('c');
+  check('aşağı sap baştan aşağı uzanır', [g.stemX < 14.5, g.tip > g.bot], [true, true]);
+  setStems(d, ['c'], 'flip', dirOf);
+  check('ikinci çevirme geri döndürür', dirs(), ['down', 'down', 'up', 'down']);
+  setStems(d, ['a', 'b', 'c'], 'auto');
+  check('otomatik: alan kalkar', [d.symbols.some(s => s.stem), dirs()], [false, ['up', 'up', 'up', 'down']]);
+  d.symbols.push({ id: 'w', type: 'note', staff: 0, x: 24, dur: 'w', dots: 0, heads: [{ p: 4, acc: null }] });
+  check('birlik (sapsız) notaya dokunulmaz', setStems(d, ['w'], 'down'), 0);
+  setStems(d, ['c'], 'down');
+  const ids = pasteSymbols(d, copySymbols(d, ['c']), 0, 30);
+  check('kopyalanan nota sap yönünü korur', d.symbols.find(s => s.id === ids[0]).stem, 'down');
+  // içe aktarmada kendiliğinden yönle aynı olanlar silinir
+  const e = sample();
+  e.symbols.find(s => s.id === 'a').stem = 'up'; e.symbols.find(s => s.id === 'b').stem = 'up';
+  e.symbols.find(s => s.id === 'c').stem = 'down'; e.symbols.find(s => s.id === 'd').stem = 'down';
+  dropRedundantStems(e);
+  check('gereksiz sap yönleri silinir', e.symbols.filter(s => s.stem).map(s => s.id + s.stem), ['cdown']);
+}
+
+// ---- seçimi sürükleyerek taşıma ----
+{
+  const order = d => d.symbols.filter(s => s.staff === 0 && ['note', 'bar'].includes(s.type)).sort((a, b) => a.x - b.x).map(s => s.type === 'bar' ? '|' : s.heads[0].p);
+  const d = sample();
+  check('başlangıç sırası', order(d), [2, 3, 3, '|', 4, 5, 6]);
+  const ids = moveSymbols(d, ['c'], 0, 23, 8); // dörtlüğü üçlemenin arkasına
+  check('taşınan tek nota', ids && ids.length, 1);
+  check('nota üçlemenin arkasında', order(d), [2, 3, '|', 4, 5, 6, 3]);
+  check('eskisi silindi, yenisi seçilecek kimlik', [d.symbols.some(s => s.id === 'c'), d.symbols.some(s => s.id === ids[0])], [false, true]);
+  check('ucu taşınan legato yayı silindi', d.symbols.some(s => s.type === 'slur'), false);
+  const e = sample(), before = JSON.stringify(e.symbols);
+  check('kendi yerine bırakılınca bir şey olmaz', moveSymbols(e, ['a', 'b'], 0, 10.5, 8), null);
+  check('belge değişmedi', JSON.stringify(e.symbols), before);
+  // kirişli çift yayıyla birlikte üçlemenin ortasına bırakılırsa üçleme bölünmez
+  const f = sample();
+  moveSymbols(f, ['a', 'b', 'c'], 0, 20.5, 8);
+  check('üçleme bölünmez', order(f), ['|', 4, 5, 6, 2, 3, 3]);
+  check('kiriş ve yay birlikte taşındı', [new Set(f.symbols.filter(s => s.beam).map(s => s.beam)).size, f.symbols.filter(s => s.beam).length, f.symbols.filter(s => s.type === 'slur').length], [1, 2, 1]);
+  // başka satıra taşıma
+  const h = sample();
+  h.staves.push({ clef: 'treble' });
+  moveSymbols(h, ['d', 'e', 'f'], 1, 9, 8);
+  check('başka satıra taşındı', [h.symbols.filter(s => s.tuplet && s.staff === 1).length, h.symbols.filter(s => s.tuplet && s.staff === 0).length], [3, 0]);
 }
 
 console.log(`\nToplu düzenleme: ${pass} geçti, ${fail} kaldı`);

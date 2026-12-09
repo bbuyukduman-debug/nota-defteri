@@ -27,7 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -797,6 +797,14 @@ svg.addEventListener('pointerdown', e => {
       current = { id: e.pointerId, meas: true, x0: pt.x, y0: pt.y, tap: pt, nh: noteHeadAt(pt), rect, el: null };
       return;
     }
+    // kement seçiminin içinden tutulursa: sürükleyerek taşı (dikey sürükleme perdeyi değiştirir)
+    if (multi.size && !barOn() && inSelBox(pt)) {
+      const nh = noteHeadAt(pt);
+      if (!nh || multi.has(nh.id)) {
+        current = { id: e.pointerId, selMove: true, x0: pt.x, y0: pt.y, tap: pt, nh, rect, el: null };
+        return;
+      }
+    }
     // seçili yazı/çatal: sürükleyerek taşı
     const hs = selected && hitTest(pt).hit;
     const ss = hs && hs.id === selected ? hs.g.sym : null;
@@ -867,6 +875,7 @@ svg.addEventListener('pointermove', e => {
   }
   if (current.pitch) { pitchDragMove(current, eventPoint(e, current.rect)); return; }
   if (current.meas) { measDragMove(current, eventPoint(e, current.rect)); return; }
+  if (current.selMove) { selMoveMove(current, eventPoint(e, current.rect)); return; }
   if (current.rep) { repDragMove(current, eventPoint(e, current.rect)); return; }
   if (current.drag) {
     const c = current, dx = eventPoint(e, c.rect).x - c.x0;
@@ -912,6 +921,7 @@ function finishCurrent() {
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
+  if (st.selMove) { selMoveEnd(st); return; }
   if (st.rep) { repDragEnd(st); return; }
   if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) { st.el.remove(); commitErase(); return; }
@@ -947,6 +957,7 @@ function endPointer(e) {
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
+  if (st.selMove) { selMoveEnd(st); return; }
   if (st.rep) { repDragEnd(st); return; }
   if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) {
@@ -1441,6 +1452,69 @@ function measDragEnd(c) {
   selectMeasures();
   toast(`${r.b - r.a + 1} ölçü taşındı`);
 }
+// ---------- kement seçimini sürükleyerek taşıma ----------
+/** Kement seçiminin kapladığı alan (svg koordinatı) */
+function selBox() {
+  let b = null;
+  layouts.forEach((lay, si) => {
+    if (!lay) return;
+    const oy = si * SYS_H + STAFF_TOP;
+    for (const [id, g] of lay.geoms) {
+      if (!multi.has(id) || !g.box || g.sym.type === 'slur') continue;
+      const r = { x0: g.box.minX, x1: g.box.maxX, y0: g.box.minY + oy, y1: g.box.maxY + oy };
+      b = b ? { x0: Math.min(b.x0, r.x0), x1: Math.max(b.x1, r.x1), y0: Math.min(b.y0, r.y0), y1: Math.max(b.y1, r.y1) } : r;
+    }
+  });
+  return b;
+}
+function inSelBox(pt) {
+  const b = selBox();
+  return !!b && pt.x >= b.x0 - 0.3 && pt.x <= b.x1 + 0.3 && pt.y >= b.y0 - 0.3 && pt.y <= b.y1 + 0.3;
+}
+/** Bırakılacak yer: gölgenin sol üst köşesine göre satır ve x */
+function selDrop(c, dx, dy) {
+  const b = c.box, staff = staffOfY((b.y0 + b.y1) / 2 + dy);
+  const lp = headerPoint(toLocal({ x: b.x0 + dx, y: (b.y0 + b.y1) / 2 + dy }, staff), staff);
+  const start = musicStartOf(staff) + 0.2;
+  return { staff, x: Math.max(lp.x, start), start };
+}
+function selMoveMove(c, pt) {
+  const dx = pt.x - c.x0, dy = pt.y - c.y0;
+  if (!c.dir) {
+    if (Math.hypot(dx, dy) < 0.6) return;
+    const first = doc.symbols.find(s => multi.has(s.id) && s.type === 'note');
+    if (Math.abs(dy) > Math.abs(dx) && (c.nh || first)) { // dikey: seçili notaların perdesi
+      current = { id: c.id, pitch: true, nh: c.nh || { id: first.id, p: first.heads[0].p }, y0: c.y0, tap: c.tap, steps: 0, snap: null, rect: c.rect, t0: Date.now() };
+      pitchDragMove(current, pt);
+      return;
+    }
+    c.dir = 'move';
+    c.box = selBox();
+    c.clip = copySymbols(doc, [...multi]);
+    c.rest = { ...doc, symbols: doc.symbols.filter(s => !multi.has(s.id)) }; // yer, seçim kalkmış hâliyle
+    c.el = document.createElementNS(NS, 'g');
+    inkG.appendChild(c.el);
+  }
+  const b = c.box, d = selDrop(c, dx, dy);
+  c.drop = d;
+  let line = '';
+  if (c.clip) {
+    const gx = pasteSpot(c.rest, c.clip, d.staff, d.x, d.start), gy = d.staff * SYS_H + STAFF_TOP;
+    line = `<line class="bardrop" x1="${gx}" y1="${gy - 1.5}" x2="${gx}" y2="${gy + 5.5}"/>`;
+  }
+  c.el.innerHTML = `<rect class="barghost" x="${b.x0 + dx}" y="${b.y0 + dy}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="0.3"/>` + line;
+}
+function selMoveEnd(c) {
+  if (c.el) c.el.remove();
+  if (!c.dir) { handleSelectTap(c.tap); return; }
+  if (!c.drop) return;
+  pushUndo();
+  const ids = moveSymbols(doc, [...multi], c.drop.staff, c.drop.x, c.drop.start);
+  if (!ids) { undoStack.pop(); updateUndoButtons(); return; }
+  multi = new Set(ids); selected = null;
+  changed(); updateMultiBar();
+  toast(`${ids.length} sembol taşındı`);
+}
 function barEditAllowed() {
   if (isScroll(doc)) return true;
   toast('Ölçü ekleme ve kaldırma tek porte düzeninde çalışır: ⋮ Menü → Tek porteye çevir', true);
@@ -1616,7 +1690,7 @@ function updateMultiBar() {
   $('mTupRow').style.display = music.length >= 2 ? '' : 'none';
   $('mTupDel').disabled = !music.some(s => s.tuplet);
   const lo = bars ? Math.min(barSel.a, barSel.b) + 1 : 0, hi = bars ? Math.max(barSel.a, barSel.b) + 1 : 0;
-  const cloneHint = !bars && !pasteArmed && multi.size ? ' · kopyasını koymak için başka yere dokunun' : '';
+  const cloneHint = !bars && !pasteArmed && multi.size ? ' · sürükleyerek taşıyın, kopyası için başka yere dokunun' : '';
   $('mInfo').textContent = pasteArmed ? `Yapıştırılacak yere dokunun (${clip ? clip.syms.length : 0} sembol)`
     : bars ? `${hi - lo + 1} ölçü seçili (${lo === hi ? lo : lo + '–' + hi}. ölçü) · başka ölçüye dokunarak aralığı değiştirin` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}${cloneHint}`;
 }
@@ -2556,14 +2630,22 @@ $('undo').onclick = () => {
   const now = new Set(doc.symbols.map(x => x.id)), seen = new Set();
   for (const x of prev) if (x.rid && !now.has(x.id) && !seen.has(x.rid)) { seen.add(x.rid); logRec({ kind: 'undo', rid: x.rid, id: x.id, from: symDesc(x) }); }
   pendingAcc = [];
+  pruneMulti();
   updateUndoButtons(); changed();
 };
 $('redo').onclick = () => {
   if (!redoStack.length) return;
   undoStack.push(snapshot());
   doc = restore(redoStack.pop());
+  pruneMulti();
   updateUndoButtons(); changed();
 };
+/** Geri al / yinele sonrası kement seçiminden artık olmayan sembolleri çıkar (ölçü seçimi kendini yeniler) */
+function pruneMulti() {
+  if (!multi.size || barOn()) return;
+  const have = new Set(doc.symbols.map(s => s.id)), kept = [...multi].filter(id => have.has(id));
+  if (kept.length < multi.size) { multi = new Set(kept); updateMultiBar(); }
+}
 $('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
 $('toStart').onclick = () => sheet.scrollTo({ left: 0, behavior: 'smooth' });
 $('toEnd').onclick = () => sheet.scrollTo({ left: Math.max(0, lastX() * S() - sheet.clientWidth * 0.6), behavior: 'smooth' });

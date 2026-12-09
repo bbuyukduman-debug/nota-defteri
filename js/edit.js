@@ -150,6 +150,30 @@ export function pasteSymbols(doc, clip, staff, x) {
 }
 
 /**
+ * Seçimi sürükleyerek taşıma: seçim (eşlik eden yaylarla) yerinden kalkar, satır `staff`'ta x'e en yakın
+ * uygun yere (pasteSpot) konur; sağdakiler kayar. Seçimin kendi içine ya da hemen yanına bırakılırsa bir şey
+ * yapılmaz. start: hedef satırın nota alanının başı. Döndürür: yeni kimlikler ya da null.
+ */
+export function moveSymbols(doc, ids, staff, x, start = 0) {
+  const set = expandSelection(doc, ids);
+  const c = copySymbols(doc, [...set]);
+  if (!c) return null;
+  const placed = doc.symbols.filter(s => set.has(s.id) && isPlaced(s) && !isHeaderKeysig(s));
+  const srcStaff = Math.min(...placed.map(s => s.staff));
+  const lo = Math.min(...placed.map(leftOf)), hi = Math.max(...placed.map(s => s.endX != null ? s.endX : s.x));
+  // yer, seçim kalkmış hâliyle hesaplanır (kalkınca x'ler değişmez)
+  const rest = { ...doc, symbols: doc.symbols.filter(s => !set.has(s.id) && !(s.type === 'slur' && (set.has(s.from) || set.has(s.to)))) };
+  const px = pasteSpot(rest, c, staff, Math.max(x, start), start);
+  if (staff === srcStaff) {
+    const row = rest.symbols.filter(s => s.staff === staff && isSlot(s)).map(s => s.x);
+    const before = Math.max(-Infinity, ...row.filter(v => v < lo)), after = Math.min(Infinity, ...row.filter(v => v > hi));
+    if (px > before && px < after) return null; // aynı yere bırakıldı
+  }
+  deleteSymbols(doc, [...set]);
+  return pasteSymbols(doc, c, staff, px);
+}
+
+/**
  * Seçimden tek porteli alıntı belgesi (resim olarak paylaşmak için): seçimin başında geçerli anahtar,
  * donanım ve eserin ölçüsüyle; künyesiz (excerpt). musicStartOf(d): belgenin nota alanı başı.
  */
