@@ -4,7 +4,7 @@ import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W, SEGNO_GLYPH } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
-import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS } from './model.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -368,7 +368,7 @@ export function textLook(s) {
  * yüksekliğini döndürür (alttaki yazıların altında kalır).
  */
 function placeTexts(syms, geoms, tuplets) {
-  const others = [...geoms.values()].filter(g => g.box && g.type !== 'text' && g.type !== 'hairpin').map(g => g.box)
+  const others = [...geoms.values()].filter(g => g.box && g.type !== 'text' && !SPANS.has(g.type)).map(g => g.box)
     .concat(tuplets.map(t => t.box));
   const overl = (b, x1, x2) => b.maxX > x1 && b.minX < x2;
   const items = [];
@@ -381,6 +381,9 @@ function placeTexts(syms, geoms, tuplets) {
     } else if (s.type === 'hairpin') {
       const x2 = s.endX != null ? s.endX : s.x + 6;
       items.push({ s, below: s.place !== 'above', x1: s.x, x2: Math.max(s.x + 1, x2), hair: true });
+    } else if (s.type === 'ottava' || s.type === 'pedal') {
+      // 8va/15ma üstte, 8vb ve pedal altta; nüans zincirine girmez
+      items.push({ s, below: s.type === 'pedal' || (s.shift || 1) < 0, x1: s.x, x2: Math.max(s.x + 2.5, spanEnd(s)), hair: true, span: true });
     }
   }
   // üst
@@ -398,10 +401,10 @@ function placeTexts(syms, geoms, tuplets) {
   const chains = [];
   for (const it of lows) {
     const c = chains[chains.length - 1];
-    if (c && it.x1 <= c.x2 + 1.5) { c.items.push(it); c.x2 = Math.max(c.x2, it.x2); } else chains.push({ items: [it], x2: it.x2 });
+    if (c && !it.span && !c.span && it.x1 <= c.x2 + 1.5) { c.items.push(it); c.x2 = Math.max(c.x2, it.x2); } else chains.push({ items: [it], x2: it.x2, span: !!it.span });
   }
   // çatal, aynı zincirdeki nüans yazılarına değmez
-  for (const c of chains) for (const it of c.items) if (it.hair) {
+  for (const c of chains) for (const it of c.items) if (it.hair && !it.span) {
     for (const o of c.items) if (!o.hair) {
       if (o.x2 > it.x1 && o.x1 <= it.x1 + 0.5) it.x1 = o.x2 + 0.4;
       else if (o.x1 < it.x2 && o.x2 >= it.x2 - 0.5) it.x2 = o.x1 - 0.4;
@@ -423,7 +426,7 @@ function placeTexts(syms, geoms, tuplets) {
     }
   }
   function setGeom(it, box, base) {
-    if (it.hair) geoms.set(it.s.id, { type: 'hairpin', sym: it.s, x1: it.x1, x2: it.x2, y: (box.minY + box.maxY) / 2, box });
+    if (it.hair) geoms.set(it.s.id, { type: it.s.type, sym: it.s, x1: it.x1, x2: it.x2, y: (box.minY + box.maxY) / 2, box });
     else geoms.set(it.s.id, { type: 'text', sym: it.s, look: it.L, y: base - (it.below ? 0.15 * it.L.fs : 0.12), box });
   }
   // güfte: notaların altında; alttaki yazılar varsa onların da altında
@@ -480,6 +483,19 @@ function articNear(g) {
     cur = y + sg * 0.4;
   }
   return out;
+}
+
+/** 8va/8vb/15ma (yazı + kesik çizgi + uçta kanca) ya da pedal (Ped. + çizgi + uçta dik çentik) */
+export function spanSvg(s, geo) {
+  const { x1, x2, y } = geo;
+  if (s.type === 'pedal') {
+    return `<text class="stext b i" x="${f(x1)}" y="${f(y + 0.5)}">Ped.</text>` +
+      `<path d="M${f(x1 + 3.2)} ${f(y + 0.3)} L${f(x2)} ${f(y + 0.3)} L${f(x2)} ${f(y - 0.6)}" fill="none" stroke="currentColor" stroke-width="0.1"/>`;
+  }
+  const label = OTTAVA_LABELS[s.shift || 1] || '8va', up = (s.shift || 1) > 0;
+  const tw = label.length * 0.72 + 0.3, hook = up ? 0.8 : -0.8;
+  return `<text class="stext b i" x="${f(x1)}" y="${f(y + 0.5)}">${label}</text>` +
+    (x2 > x1 + tw + 0.3 ? `<path d="M${f(x1 + tw)} ${f(y)} L${f(x2)} ${f(y)} L${f(x2)} ${f(y + hook)}" fill="none" stroke="currentColor" stroke-width="0.1" stroke-dasharray="0.5 0.35"/>` : '');
 }
 
 /** Glissando (dalgalı) ya da portamento (düz) çizgisi */
@@ -880,6 +896,9 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           : `<path d="M${f(x2)} ${f(y - o)} L${f(x1)} ${f(y)} L${f(x2)} ${f(y + o)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`;
         // seçiliyken iki uçta tutamaç (uçtan sürükleyince uzar/kısalır)
         if (opts.selected === id && !(opts.multi && opts.multi.size) && !doc.print) body += [x1, x2].map(hx => `<circle class="hhandle" cx="${f(hx)}" cy="${f(y)}" r="0.32"/>`).join('');
+      } else if (geo.type === 'ottava' || geo.type === 'pedal') {
+        body += spanSvg(s, geo);
+        if (opts.selected === id && !(opts.multi && opts.multi.size) && !doc.print) body += [geo.x1, geo.x2].map(hx => `<circle class="hhandle" cx="${f(hx)}" cy="${f(geo.y)}" r="0.32"/>`).join('');
       } else if (geo.type === 'volta') {
         const vy = geo.y;
         body += `<path d="M${f(s.x)} ${f(vy + 1.3)} L${f(s.x)} ${f(vy)} L${f(geo.end)} ${f(vy)} L${f(geo.end)} ${f(vy + 1.3)}" stroke="currentColor" stroke-width="0.11" fill="none"/>` +

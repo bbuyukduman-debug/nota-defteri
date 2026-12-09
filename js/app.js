@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS } from './model.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
@@ -810,12 +810,12 @@ svg.addEventListener('pointerdown', e => {
     // seçili yazı/çatal: sürükleyerek taşı
     const hs = selected && hitTest(pt).hit;
     const ss = hs && hs.id === selected ? hs.g.sym : null;
-    if (ss && (ss.type === 'text' || ss.type === 'hairpin')) {
+    if (ss && (ss.type === 'text' || SPANS.has(ss.type))) {
       // çatalın ucundan tutulursa o uç uzar/kısalır, ortasından tutulursa çatal taşınır
       const g = hs.g, lx = hs.lp.x;
-      const part = ss.type !== 'hairpin' ? 'move' : Math.abs(lx - g.x2) <= HAIR_GRAB && Math.abs(lx - g.x2) <= Math.abs(lx - g.x1) ? 'end'
+      const part = !SPANS.has(ss.type) ? 'move' : Math.abs(lx - g.x2) <= HAIR_GRAB && Math.abs(lx - g.x2) <= Math.abs(lx - g.x1) ? 'end'
         : Math.abs(lx - g.x1) <= HAIR_GRAB ? 'start' : 'move';
-      current = { id: e.pointerId, drag: true, part, sym: ss, x0: pt.x, sx: ss.x, ex: ss.type === 'hairpin' ? hairEnd(ss) : ss.endX, moved: false, rect };
+      current = { id: e.pointerId, drag: true, part, sym: ss, x0: pt.x, sx: ss.x, ex: SPANS.has(ss.type) ? hairEnd(ss) : ss.endX, moved: false, rect };
       return;
     }
     // nota başından tutulursa: yukarı/aşağı sürükleyerek perde (seçiliyse bütün seçili notalar)
@@ -952,7 +952,7 @@ function endPointer(e) {
         if (measureTap(pt)) return;
       }
       const h = hitTest(pt).hit;
-      if (h && (h.g.sym.type === 'text' || h.g.sym.type === 'hairpin')) { selected = h.id; render(); openEditor(); }
+      if (h && (h.g.sym.type === 'text' || SPANS.has(h.g.sym.type))) { selected = h.id; render(); openEditor(); }
     }
     return;
   }
@@ -1823,7 +1823,7 @@ function openEditor() {
   const ed = $('editor');
   ed.hidden = false;
   const isNote = s.type === 'note', isRest = s.type === 'rest';
-  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta', 'nav', 'clef', 'text', 'hairpin'].includes(s.type);
+  const isSign = ['bar', 'keysig', 'timesig', 'slur', 'volta', 'nav', 'clef', 'text', 'hairpin', 'ottava', 'pedal', 'mrepeat'].includes(s.type);
   $('edTie').style.display = isNote ? '' : 'none';
   $('edLyric').style.display = isNote ? '' : 'none';
   $('edOrn').style.display = isNote ? '' : 'none';
@@ -1844,8 +1844,9 @@ function openEditor() {
     [...document.querySelectorAll('[data-edtup]')].forEach(b => b.classList.toggle('on', +b.dataset.edtup === n));
   }
   $('edText').style.display = s.type === 'text' ? '' : 'none';
-  $('edNudgeL').style.display = $('edNudgeR').style.display = s.type === 'text' || s.type === 'hairpin' ? '' : 'none';
-  $('edHairShort').style.display = $('edHairLong').style.display = $('edHairFlip').style.display = s.type === 'hairpin' ? '' : 'none';
+  $('edNudgeL').style.display = $('edNudgeR').style.display = s.type === 'text' || SPANS.has(s.type) ? '' : 'none';
+  $('edHairShort').style.display = $('edHairLong').style.display = SPANS.has(s.type) ? '' : 'none';
+  $('edHairFlip').style.display = s.type === 'hairpin' ? '' : 'none';
   $('edBarKinds').style.display = s.type === 'bar' ? '' : 'none';
   if (s.type === 'bar') document.querySelectorAll('[data-barkind]').forEach(b => b.classList.toggle('on', b.dataset.barkind === s.kind));
   $('edClefChg').style.display = s.type === 'bar' ? '' : 'none';
@@ -1885,6 +1886,8 @@ function openEditor() {
     const r = textRole(s.text);
     info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
   } else if (s.type === 'hairpin') info = (s.kind === 'dim' ? 'Decrescendo çatalı (>)' : 'Crescendo çatalı (<)') + ' · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın';
+  else if (s.type === 'ottava') info = `${OTTAVA_LABELS[s.shift || 1]} · ${(s.shift || 1) > 0 ? (s.shift === 2 ? 'iki oktav tiz' : 'bir oktav tiz') : 'bir oktav pes'} çalınır · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın`;
+  else if (s.type === 'pedal') info = 'Pedal · altındaki sesler pedalın sonuna kadar uzar · uçlarından sürükleyerek uzatın ya da kısaltın';
   else if (s.type === 'volta') info = `${s.n}. son`;
   else if (s.type === 'nav') info = s.kind === 'segno' ? 'Senyö' : s.kind === 'coda' ? 'Coda' : s.kind === 'dc' ? 'D.C. (başa dön)' : `${s.text || 'Son'} (dönüşten sonra burada biter)`;
   else if (s.type === 'bar') {
@@ -2469,7 +2472,7 @@ function renderPalette() {
   const it = palArmed && paletteItem(palArmed);
   $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
     : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Kement seçimi varken dokunmak hepsine ekler.'
-    : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır.'
+    : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır. 8va gibi çizgiler Seç modunda uçlarından uzatılır.'
     : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
 }
 function setPalette(open) {
@@ -2502,7 +2505,7 @@ function placeMark(item, pt) {
   if (!r.ok) { undoStack.pop(); updateUndoButtons(); if (r.msg) toast(r.msg); return false; }
   changed();
   const name = item.name;
-  toast(r.msg || (item.kind === 'hairpin' || item.span ? `${name} eklendi — uzunluğunu Seç modunda uçlarından sürükleyerek ayarlayın`
+  toast(r.msg || (item.kind === 'hairpin' || item.kind === 'span' ? `${name} eklendi — uzunluğunu Seç modunda uçlarından sürükleyerek ayarlayın`
     : r.removed ? `${name} kaldırıldı` : `${name} eklendi`));
   return true;
 }
@@ -2564,7 +2567,7 @@ $('textBox').onclick = () => { textEd.box = !textEd.box; textDlgSync(); };
 $('textLyric').onclick = () => { $('textDlg').close(); textEd = null; $('sozDlg').showModal(); };
 $('textDlg').addEventListener('close', () => { textEd = null; });
 $('edText').onclick = () => { const s = selSym(); if (s && s.type === 'text') openTextDlg(s); };
-const nudge = dx => editSel(s => { s.x = Math.round((s.x + dx) * 10) / 10; if (s.type === 'hairpin' && s.endX != null) s.endX = Math.round((s.endX + dx) * 10) / 10; });
+const nudge = dx => editSel(s => { s.x = Math.round((s.x + dx) * 10) / 10; if (SPANS.has(s.type) && s.endX != null) s.endX = Math.round((s.endX + dx) * 10) / 10; });
 $('edNudgeL').onclick = () => nudge(-0.5);
 $('edNudgeR').onclick = () => nudge(0.5);
 $('edHairLong').onclick = () => editSel(s => { s.endX = hairEnd(s) + 1; });

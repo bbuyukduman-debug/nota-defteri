@@ -151,7 +151,11 @@ export function beatsOf(sym) {
 }
 
 // Zamanı olmayan işaretler (bağ yayı, 1./2. son parantezi): çalma sırasına girmez
-const MARK_TYPES = new Set(['slur', 'volta', 'nav', 'text', 'hairpin']);
+const MARK_TYPES = new Set(['slur', 'volta', 'nav', 'text', 'hairpin', 'ottava', 'pedal']);
+/** Yayılan işaretler (x'ten endX'e): çatal, 8va/8vb/15ma, pedal. endX yoksa x + 6 sayılır. */
+export const SPANS = new Set(['hairpin', 'ottava', 'pedal']);
+export const spanEnd = s => (s.endX != null ? s.endX : s.x + 6);
+export const OTTAVA_LABELS = { 1: '8va', 2: '15ma', '-1': '8vb' };
 
 // ---------- dönüş işaretleri (senyö, coda, D.C., Fin/Son) ----------
 // Görevleri sıradan çıkar (eserlerdeki MuseScore yazımı gibi):
@@ -291,8 +295,25 @@ export function buildEvents(doc) {
   applyTies(events, doc);
   applyExpression(doc, events);
   applyArticulation(events);
+  applyOttava(doc, events); // önce oktav: glissando kaydırılmış perdeye kayar
   applyGliss(events);
   applyArp(events);
+  return events;
+}
+
+/** 8va / 8vb / 15ma ({type:'ottava', shift: 1 | -1 | 2}): kapsadığı notalar shift oktav kayık çalar (yazılı perde değişmez) */
+export function applyOttava(doc, events) {
+  const ots = doc.symbols.filter(s => s.type === 'ottava');
+  if (!ots.length) return events;
+  for (const ev of events) {
+    if (ev.kind !== 'note') continue;
+    const s = ev.syms[0];
+    const o = ots.find(o => o.staff === s.staff && s.x >= o.x - 0.3 && s.x <= spanEnd(o) + 0.3);
+    if (!o) continue;
+    const d = 12 * (o.shift || 1);
+    for (const p of ev.pitches) { p.midi += d; if (p.up != null) p.up += d; if (p.down != null) p.down += d; }
+    for (const g of ev.graces || []) g.midi += d;
+  }
   return events;
 }
 

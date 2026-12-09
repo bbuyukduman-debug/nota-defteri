@@ -59,5 +59,32 @@ const notesOf = d => d.symbols.filter(s => s.type === 'note').sort((a, b) => a.x
   check('geri okuma', notesOf(reimport(d)).map(n => !!n.arp), [true, false]);
 }
 
+// --- 8va / 8vb / 15ma ---
+{
+  const ot = (x, endX, shift) => ({ id: 'o' + shift, type: 'ottava', staff: 0, x, endX, shift });
+  const base = doc([{ ps: [4] }, { ps: [4] }, { ps: [4] }, { ps: [4] }]);
+  const m0 = pitchesOf(base).map(p => p[0].midi);
+  const d = doc([{ ps: [4] }, { ps: [4] }, { ps: [4] }, { ps: [4] }], [ot(16.5, 21, 1)]);
+  check('8va yalnız kapsadığı notalar', pitchesOf(d).map((p, i) => p[0].midi - m0[i]), [0, 12, 12, 0]);
+  check('8vb ve 15ma', [pitchesOf(doc([{ ps: [4] }], [ot(13.5, 18, -1)]))[0][0].midi - m0[0], pitchesOf(doc([{ ps: [4] }], [ot(13.5, 18, 2)]))[0][0].midi - m0[0]], [-12, 24]);
+  check('yazılı perde değişmez', d.symbols[1].heads[0].p, 4);
+  const lay = layoutStaff(d, 0), g = lay.geoms.get('o1');
+  check('8va portenin üstünde', !!g && g.type === 'ottava' && g.box.maxY < 0 && g.x2 === 21, true);
+  check('8vb portenin altında', layoutStaff(doc([{ ps: [4] }], [ot(13.5, 18, -1)]), 0).geoms.get('o-1').box.minY > 4, true);
+  const svg = renderSheet(d, 60).svg;
+  check('8va yazısı ve kesik çizgi', svg.includes('>8va</text>') && svg.includes('stroke-dasharray'), true);
+  const xml = toMusicXML(d);
+  check('MusicXML octave-shift', [xml.includes('<octave-shift type="down" size="8" number="1"/>'), xml.includes('<octave-shift type="stop" size="8" number="1"/>')], [true, true]);
+  check('bitiş son notanın ardında', xml.slice(0, xml.indexOf('type="stop" size="8"')).split('<note>').length - 1, 3);
+  const back = reimport(d), o = back.symbols.find(s => s.type === 'ottava');
+  const bn = notesOf(back);
+  check('geri okuma: kapsam aynı notalar', bn.map(n => n.x >= o.x - 0.3 && n.x <= o.endX + 0.3), [false, true, true, false]);
+  check('geri okuma: tür', o.shift, 1);
+  check('geri okumada çalma aynı', pitchesOf(back).map(p => p[0].midi), pitchesOf(d).map(p => p[0].midi));
+  const x15 = toMusicXML(doc([{ ps: [4] }], [ot(13.5, 18, 2)])), x8b = toMusicXML(doc([{ ps: [4] }], [ot(13.5, 18, -1)]));
+  check('15ma ve 8vb MusicXML', [x15.includes('type="down" size="15"'), x8b.includes('type="up" size="8"')], [true, true]);
+  check('15ma geri okuma', reimport(doc([{ ps: [4] }], [ot(13.5, 18, 2)])).symbols.find(s => s.type === 'ottava').shift, 2);
+}
+
 console.log(`Yeni işaretler: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

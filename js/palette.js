@@ -29,6 +29,9 @@ export const PALETTE_TABS = [
     { kind: 'flag', field: 'gliss', value: 'gliss', label: '〰 Glissando' },
     { kind: 'flag', field: 'gliss', value: 'port', label: '╱ Portamento' },
     { kind: 'flag', field: 'arp', value: true, label: '⌇ Arpej' },
+    { kind: 'span', type: 'ottava', shift: 1, label: '8va', name: '8va (bir oktav tiz)' },
+    { kind: 'span', type: 'ottava', shift: -1, label: '8vb', name: '8vb (bir oktav pes)' },
+    { kind: 'span', type: 'ottava', shift: 2, label: '15ma', name: '15ma (iki oktav tiz)' },
   ] },
 ];
 // key: öğe kimliği; name: bildirimlerde görünen ad (etiketin baştaki simgesi olmadan)
@@ -71,6 +74,12 @@ export function applyMark(doc, item, at, newId) {
     return { ok: true, id: n.id, removed: had };
   }
   const x = snapX(doc, at.staff, at.x);
+  if (item.kind === 'span') { // 8va/8vb/15ma, pedal: notanın hemen solundan başlar
+    const s = { id: newId(), type: item.type, staff: at.staff, x: Math.round((x - 0.5) * 10) / 10, endX: Math.round((x + 6) * 10) / 10 };
+    if (item.type === 'ottava') s.shift = item.shift;
+    doc.symbols.push(s);
+    return { ok: true, id: s.id };
+  }
   if (item.kind === 'hairpin') {
     const s = { id: newId(), type: 'hairpin', staff: at.staff, x, endX: x + 6, kind: item.hair, place: item.place };
     doc.symbols.push(s);

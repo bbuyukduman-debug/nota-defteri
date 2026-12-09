@@ -1,5 +1,5 @@
 // Ölçü süresi denetimi ve hatırlatma (courtesy) arızaları. Yalnız okur; belgeyi değiştirmez.
-import { buildEvents, isHeaderKeysig } from './model.js';
+import { buildEvents, isHeaderKeysig, SPANS } from './model.js';
 
 const EPS = 1e-6;
 
@@ -210,7 +210,7 @@ export function autoBarlines(doc, newId) {
       const d = want + 0.9 - leftOf(next);
       for (const s of doc.symbols) {
         // içinden geçilen çatal uzar (ucu yazıldığı notada kalır)
-        if (s.type === 'hairpin' && s.staff === a.staff && s.x < next.x - 0.01 && (s.endX != null ? s.endX : s.x + 6) >= next.x - 0.01) { s.endX = (s.endX != null ? s.endX : s.x + 6) + d; continue; }
+        if (SPANS.has(s.type) && s.staff === a.staff && s.x < next.x - 0.01 && (s.endX != null ? s.endX : s.x + 6) >= next.x - 0.01) { s.endX = (s.endX != null ? s.endX : s.x + 6) + d; continue; }
         if (s.staff !== a.staff || isHeaderKeysig(s) || s.type === 'slur' || s.x < next.x - 0.01 || s === bar) continue;
         s.x += d;
         if (s.endX != null) s.endX += d;

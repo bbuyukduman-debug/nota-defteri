@@ -2,7 +2,7 @@
 // Duyulan yükseklik <alter> ile (yarım ton cinsinden ondalık), görünen işaret <accidental smufl="…"> ile taşınır.
 
 import { kunyeOf, creditsXml } from './kunye.js';
-import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole } from './model.js';
+import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole, spanEnd } from './model.js';
 const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
 import { ACCS, accCents } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
@@ -133,14 +133,29 @@ export function toMusicXML(doc) {
   }
 
   // yazılar ve çatallar: en yakın nota/sus olayının önüne <direction> (çatal sonu: bittiği yerdeki olayın önüne)
-  const dirsBefore = new Map();
+  const dirsBefore = new Map(), dirsAfter = new Map();
   {
     const key = s => (s.staff || 0) * 1e6 + s.x;
     const mus = events.filter(e => e.kind === 'note' || e.kind === 'rest');
     const nearest = k => mus.reduce((b, e) => (!b || Math.abs(key(e.syms[0]) - k) < Math.abs(key(b.syms[0]) - k) ? e : b), null);
     const lastUpTo = k => mus.filter(e => key(e.syms[0]) <= k + 0.01).pop() || mus[0];
     const add = (ev, x) => { if (ev) dirsBefore.set(ev, (dirsBefore.get(ev) || []).concat(x)); };
-    let wn = 0;
+    let wn = 0, on = 0;
+    // 8va/8vb/15ma ve pedal: başladığı notanın önüne, bittiği yerdeki son notanın ardına
+    const addAfter = (ev, x) => { if (ev) dirsAfter.set(ev, (dirsAfter.get(ev) || []).concat(x)); };
+    const firstFrom = k => mus.find(e => key(e.syms[0]) >= k - 0.3) || null;
+    for (const t of doc.symbols.filter(q => q.type === 'ottava' || q.type === 'pedal').sort((a, b) => key(a) - key(b))) {
+      const a = firstFrom(key(t)), b = lastUpTo((t.staff || 0) * 1e6 + spanEnd(t));
+      if (!a || !b || key(b.syms[0]) < key(a.syms[0])) continue;
+      if (t.type === 'pedal') {
+        add(a, '<direction placement="below"><direction-type><pedal type="start" line="yes" sign="yes"/></direction-type></direction>');
+        addAfter(b, '<direction placement="below"><direction-type><pedal type="stop" line="yes" sign="no"/></direction-type></direction>');
+        continue;
+      }
+      const n = (on++ % 6) + 1, sh = t.shift || 1, size = Math.abs(sh) === 2 ? 15 : 8;
+      add(a, `<direction placement="${sh > 0 ? 'above' : 'below'}"><direction-type><octave-shift type="${sh > 0 ? 'down' : 'up'}" size="${size}" number="${n}"/></direction-type></direction>`);
+      addAfter(b, `<direction><direction-type><octave-shift type="stop" size="${size}" number="${n}"/></direction-type></direction>`);
+    }
     for (const t of doc.symbols.filter(q => q.type === 'text' || q.type === 'hairpin').sort((a, b) => key(a) - key(b))) {
       const place = t.place === 'above' ? 'above' : t.type === 'hairpin' || t.place === 'below' ? 'below' : 'above';
       if (t.type === 'hairpin') {
@@ -268,6 +283,7 @@ export function toMusicXML(doc) {
       if (ev.kind === 'rest') {
         const s = ev.syms[0];
         xml += `      <note><rest/><duration>${dur}</duration><voice>1</voice><type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}${s.tuplet ? timeMod(s) : ''}</note>\n`;
+        for (const d of dirsAfter.get(ev) || []) xml += `      ${d}\n`;
         continue;
       }
       const first = ev.syms[0];
@@ -306,6 +322,7 @@ export function toMusicXML(doc) {
         xml += `      <note>${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letterOf(p.d)]}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octaveOf(p.d)}</octave></pitch>` +
           `<duration>${dur}</duration>${tieEl}<voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${first.stem && first.dur !== 'w' ? `<stem>${first.stem}</stem>` : ''}${beams}${notations}${lyric}</note>\n`;
       });
+      for (const d of dirsAfter.get(ev) || []) xml += `      ${d}\n`;
     }
     for (const d of m.navEnd) xml += `      ${d}
 `;

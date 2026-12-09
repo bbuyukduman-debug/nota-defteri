@@ -60,6 +60,13 @@ function directionItems(el, atStart) {
       const t = c.name === 'other-dynamics' ? (c.text || '').trim() : c.name;
       if (t) out.push({ text: t, place: place || 'below' });
     }
+    const os = kid(dt, 'octave-shift');
+    if (os) { // yazılı notalar tizde (down) ya da peste (up) gösterilir
+      const ty = os.attrs.type, size = parseInt(os.attrs.size, 10) || 8;
+      out.push({ oct: ty === 'stop' ? 'stop' : (ty === 'down' ? 1 : -1) * (size >= 15 ? 2 : 1), n: os.attrs.number || '1' });
+    }
+    const pd = kid(dt, 'pedal');
+    if (pd) out.push({ pedal: pd.attrs.type });
     const wg = kid(dt, 'wedge');
     if (wg) {
       const ty = wg.attrs.type;
@@ -282,6 +289,8 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   let lastNote = null, pendingGraces = [];
   const slurOpen = {};      // numara → nota kimliği
   const wedgeOpen = {};     // numara → açık çatal
+  const octOpen = {};       // numara → açık 8va/8vb/15ma
+  let pedalOpen = null;
   let tupletId = null, tupletCount = 0;
   const beamOpen = {};      // kiriş numarası 1 için grup kimliği
   let curBeam = null;
@@ -369,6 +378,15 @@ export function importMusicXML(xmlText, lineWidth = 60) {
       for (const d of pendingDirs) {
         if (d.wedge === 'stop') { const h = wedgeOpen[d.n]; if (h) { h.endX = h.staff === line ? Math.max(h.x + 1, x) : h.x + 6; delete wedgeOpen[d.n]; } continue; }
         if (d.wedge) { wedgeOpen[d.n] = place({ id: nid(), type: 'hairpin', staff: line, x, endX: x + 6, kind: d.wedge, place: d.place }); continue; }
+        // 8va ve pedal bitişi son notanın ardından gelir: bitiş, sonraki notanın biraz solu
+        const close = o => { if (o) o.endX = o.staff === line ? Math.max(o.x + 1, x - 1) : o.x + 6; };
+        if (d.oct === 'stop') { close(octOpen[d.n]); delete octOpen[d.n]; continue; }
+        if (d.oct) { octOpen[d.n] = place({ id: nid(), type: 'ottava', staff: line, x, endX: x + 6, shift: d.oct }); continue; }
+        if (d.pedal) {
+          if (d.pedal === 'stop' || d.pedal === 'change') { close(pedalOpen); pedalOpen = null; }
+          if (d.pedal === 'start' || d.pedal === 'change') pedalOpen = place({ id: nid(), type: 'pedal', staff: line, x, endX: x + 6 });
+          continue;
+        }
         place({ id: nid(), type: 'text', staff: line, x, ...d });
       }
       pendingDirs = [];
