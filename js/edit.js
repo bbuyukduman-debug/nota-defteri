@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement seçimi, kopyala/yapıştır, toplu silme, transpoze.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc } from './model.js';
+import { newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc } from './model.js';
 import { ACCS } from './accidentals.js';
 
 const GAP = 1.0; // yapıştırılan parçanın sağına bırakılan boşluk (aralık)
@@ -147,6 +147,35 @@ export function pasteSymbols(doc, clip, staff, x) {
     for (const part of [left, right]) if (part.length < 2) part.forEach(s => { delete s.beam; });
   }
   return added.map(s => s.id);
+}
+
+/**
+ * Seçimden tek porteli alıntı belgesi (resim olarak paylaşmak için): seçimin başında geçerli anahtar,
+ * donanım ve eserin ölçüsüyle; künyesiz (excerpt). musicStartOf(d): belgenin nota alanı başı.
+ */
+export function excerptDoc(doc, ids, musicStartOf) {
+  const c = copySymbols(doc, ids);
+  if (!c) return null;
+  const set = new Set(ids);
+  const placed = doc.symbols.filter(s => set.has(s.id) && isPlaced(s) && !isHeaderKeysig(s));
+  const staff = Math.min(...placed.map(s => s.staff));
+  const x0 = Math.min(...placed.filter(s => s.staff === staff).map(s => s.x));
+  const ex = newDoc('scroll');
+  Object.assign(ex, { system: doc.system || 'aeu', title: '', excerpt: true });
+  const clef = clefAt(doc, staff, x0);
+  ex.staves = [{ clef }];
+  const ks = keysigAt(doc, staff, x0 - 1e-3);
+  const map = ks ? keyMapOf(ks, clefAt(doc, ks.staff, ks.x)) : {};
+  for (const k of Object.keys(map)) if (map[k] === 'natural') delete map[k];
+  const accs = keyAccsFromMap(map, clef);
+  if (accs.length) ex.symbols.push({ id: 'k1', type: 'keysig', staff: 0, x: 3.8, accs });
+  // ölçü: seçimin içinde yoksa eserin baştaki ölçüsü
+  const ts = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < musicStartOf(doc));
+  if (ts && !c.syms.some(s => s.type === 'timesig')) ex.symbols.push({ ...clean(ts), id: 't1', x: musicStartOf(ex) - 1 });
+  ex.nextId = 10;
+  const at = musicStartOf(ex) + 0.2;
+  pasteSymbols(ex, c, 0, at);
+  return ex;
 }
 
 /** Toplu sil (uçlarından biri silinen legato yayları da gider) */

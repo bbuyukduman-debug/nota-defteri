@@ -340,7 +340,7 @@ export function printDoc(doc, container) {
 
   // sayfalara böl
   const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
-  const titleBlock = kunyeHeightMm(doc);
+  const titleBlock = doc.excerpt ? 0 : kunyeHeightMm(doc); // alıntı (resim) künyesiz
   const minGap = 3; // satırlar arası en az boşluk (mm)
   const pages = [];
   let page = { lines: [], used: titleBlock, first: true };
@@ -366,11 +366,11 @@ export function printDoc(doc, container) {
   pages.forEach((pg, pi) => {
     const gap = gaps[pi];
     html += `<section class="page">`;
-    if (pg.first) html += kunyeHtml(doc, 'printhead kunye');
+    if (pg.first && !doc.excerpt) html += kunyeHtml(doc, 'printhead kunye');
     pg.lines.forEach((l, k) => {
       html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="0 ${l.y0.toFixed(3)} ${W} ${l.h.toFixed(3)}" width="${PAGE_W_MM}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
     });
-    if (pages.length > 1) html += `<footer class="printfoot">${pi + 1} / ${pages.length}</footer>`;
+    if (pages.length > 1 && !doc.excerpt) html += `<footer class="printfoot">${pi + 1} / ${pages.length}</footer>`;
     html += `</section>`;
   });
   container.innerHTML = html;

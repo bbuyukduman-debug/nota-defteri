@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, excerptDoc } from '../js/edit.js';
 import { respaceRow, EMPTY_MEASURE } from '../js/spacing.js';
 
 let pass = 0, fail = 0;
@@ -281,6 +281,16 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   check('son ölçü başa: yazı ve yay onunla gider, bitiş çizgisi sonda kalır', [r2, x('n3'), x('tx'), x('b3'), x('n1'), x('n2'), x('b2'), d.symbols.find(s => s.id === 'b3').kind, d.symbols.find(s => s.id === 'b2').kind, d.symbols.some(s => s.id === 'sl')], [{ a: 0, b: 0 }, 7, 7.2, 9, 10, 14, 16, 'single', 'final', true]);
   d = mk();
   check('iki ölçü birlikte başa', [moveMeasures(d, 0, 1, 2, 0, START), x('n2'), x('n3'), x('n1'), x('b1')], [{ a: 0, b: 1 }, 7, 11, 14, 16]);
+
+  // resim için alıntı belgesi: ortadaki ölçü, anahtar/donanım/ölçü başta, künyesiz
+  d = mk();
+  d.staves[0].clef = 'bass';
+  d.symbols.push({ id: 'ks', type: 'keysig', staff: 0, x: 3.8, accs: [{ p: 4, acc: 'b1' }] });
+  const ex = excerptDoc(d, [...measureRangeIds(d, 0, 1, 1, START)], () => START);
+  check('alıntı: fa anahtarı, donanım, ölçü, nota ve kapanış çizgisi; künyesiz',
+    [ex.excerpt, ex.title, ex.layout, ex.staves[0].clef, ex.symbols.map(s => s.type).sort(), ex.symbols.find(s => s.type === 'keysig').accs[0].acc, ex.symbols.find(s => s.type === 'note').heads[0].p],
+    [true, '', 'scroll', 'bass', ['bar', 'keysig', 'note', 'timesig'], 'b1', 5]);
+  check('boş seçim: alıntı yok', excerptDoc(d, [], () => START), null);
 
   // ölçü tekrarlama
   d = mk();

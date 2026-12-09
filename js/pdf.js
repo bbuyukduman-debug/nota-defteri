@@ -143,3 +143,41 @@ export async function makePdf(doc, container, onProgress = () => {}) {
   await renderPages(doc, container, async (canvas, i, n) => { onProgress(i, n); images.push(await pageImage(canvas)); });
   return buildPdf(images, PX_W, PX_H, doc.title || '');
 }
+
+/** Tuvaldeki mürekkebin (beyaz olmayan) sınırları: { x0, y0, x1, y1 } ya da null */
+export function inkBounds(px, w, h, thr = 245) {
+  let x0 = w, y0 = h, x1 = -1, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    if (px[i] < thr || px[i + 1] < thr || px[i + 2] < thr) { if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+/**
+ * Alıntı belgesinin PNG görüntüsü (Blob): yazdırma görünümünde çizilir, sayfalar kırpılıp alt alta dizilir.
+ * Başka uygulamalara yapıştırmak / paylaşmak için. scale: 300 dpi'ye göre.
+ */
+export async function docImage(doc, container, scale = 1) {
+  const crops = [];
+  await renderPages(doc, container, async canvas => {
+    const ctx = canvas.getContext('2d', { willReadFrequently: true });
+    const b = inkBounds(ctx.getImageData(0, 0, canvas.width, canvas.height).data, canvas.width, canvas.height);
+    if (!b) return;
+    const c = document.createElement('canvas');
+    c.width = b.x1 - b.x0 + 1; c.height = b.y1 - b.y0 + 1;
+    c.getContext('2d').drawImage(canvas, b.x0, b.y0, c.width, c.height, 0, 0, c.width, c.height);
+    crops.push(c);
+  }, scale);
+  if (!crops.length) return null;
+  const pad = Math.round(40 * scale), gap = Math.round(50 * scale);
+  const out = document.createElement('canvas');
+  out.width = Math.max(...crops.map(c => c.width)) + 2 * pad;
+  out.height = crops.reduce((a, c) => a + c.height, 0) + gap * (crops.length - 1) + 2 * pad;
+  const ctx = out.getContext('2d');
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, out.width, out.height);
+  let y = pad;
+  for (const c of crops) { ctx.drawImage(c, pad, y); y += c.height + gap; }
+  return new Promise(res => out.toBlob(res, 'image/png'));
+}

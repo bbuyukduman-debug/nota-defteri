@@ -13,7 +13,7 @@ import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
 import * as Lib from './library.js';
 import { printDoc } from './print.js';
-import { makePdf } from './pdf.js';
+import { makePdf, docImage } from './pdf.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics, lyricSeq, applyPlacements, keyStep } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
@@ -27,7 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, moveMeasures, measureGapAt, repeatMeasures, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -1550,7 +1550,7 @@ function updateMultiBar() {
   bar.hidden = !show;
   if (!show) return;
   const has = multi.size > 0;
-  for (const id of ['mCopy', 'mCut', 'mDelete', 'mDiaUp', 'mDiaDown', 'mChrUp', 'mChrDown', 'mChrN']) $(id).disabled = !has;
+  for (const id of ['mCopy', 'mCut', 'mDelete', 'mImgCopy', 'mImgShare', 'mDiaUp', 'mDiaDown', 'mChrUp', 'mChrDown', 'mChrN']) $(id).disabled = !has;
   $('mPaste').disabled = !clip;
   $('mBarRow').style.display = bars ? '' : 'none';
   $('mPaste').classList.toggle('on', pasteArmed);
@@ -1634,6 +1634,42 @@ $('mTupDel').onclick = () => {
   updateMultiBar();
   toast("n'leme kaldırıldı");
 };
+// ---------- seçimi resim olarak kopyalama / paylaşma ----------
+let imgBusy = false;
+async function selImage() {
+  const ex = excerptDoc(doc, selIds(), d => zonesFor(d, 0).musicStart);
+  if (!ex) { toast('Seçimde nota yok', true); return null; }
+  return docImage(ex, $('print'));
+}
+async function imageOut(share) {
+  if (imgBusy) return;
+  imgBusy = true;
+  try {
+    if (!share && navigator.clipboard && window.ClipboardItem) {
+      // panoya yazma kullanıcı dokunuşu sırasında başlamalı: görüntü söz (promise) olarak verilir
+      const blob = selImage();
+      await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob.then(b => { if (!b) throw new Error('boş'); return b; }) })]);
+      toast('Resim panoya kopyalandı — başka bir uygulamaya yapıştırabilirsiniz');
+      return;
+    }
+    const blob = await selImage();
+    if (!blob) return;
+    const name = safeName() + '.png';
+    const file = new File([blob], name, { type: 'image/png' });
+    if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(blob); a.download = name;
+    document.body.appendChild(a); a.click();
+    setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
+    toast(share ? 'Paylaşım desteklenmiyor — resim indirildi' : 'Pano desteklenmiyor — resim indirildi');
+  } catch (e) {
+    if (e && e.name === 'AbortError') return; // paylaşım penceresi kapatıldı
+    console.error(e);
+    toast('Resim hazırlanamadı: ' + (e && e.message || e), true);
+  } finally { imgBusy = false; }
+}
+$('mImgCopy').onclick = () => imageOut(false);
+$('mImgShare').onclick = () => imageOut(true);
 $('mCopy').onclick = () => copySel();
 $('mCut').onclick = () => cutSel();
 $('mPaste').onclick = () => armPaste();
