@@ -60,6 +60,7 @@ function directionItems(el, atStart) {
       const t = c.name === 'other-dynamics' ? (c.text || '').trim() : c.name;
       if (t) out.push({ text: t, place: place || 'below' });
     }
+    for (const r of kids(dt, 'rehearsal')) { const t = (r.text || '').trim(); if (t) out.push({ text: t, place: 'above', box: true, bold: true, reh: true }); }
     const os = kid(dt, 'octave-shift');
     if (os) { // yazılı notalar tizde (down) ya da peste (up) gösterilir
       const ty = os.attrs.type, size = parseInt(os.attrs.size, 10) || 8;
@@ -474,6 +475,8 @@ export function importMusicXML(xmlText, lineWidth = 60) {
           const art = kid(nota, 'articulations'), got = new Set(sym.artic || []);
           if (art) for (const a of art.children) for (const k of ARTIC_XML[a.name] || []) got.add(k);
           if (kid(nota, 'fermata')) got.add('fermata');
+          const tech = kid(nota, 'technical');
+          if (tech) { if (kid(tech, 'down-bow')) got.add('downbow'); if (kid(tech, 'up-bow')) got.add('upbow'); }
           if (got.size) sym.artic = ARTICS.filter(k => got.has(k));
           for (const t of kids(nota, 'tuplet')) if (t.attrs.type === 'start') { tupletId = 't' + id++; tupletCount = 0; }
         }

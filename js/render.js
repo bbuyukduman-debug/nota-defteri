@@ -455,6 +455,13 @@ export function articMarks(g) {
   const s = g.sym, list = s.artic || [];
   if (!list.length) return [];
   const out = articNear(g);
+  for (const k of ['downbow', 'upbow']) if (list.includes(k)) { // yay işareti: üstte, portenin dışında
+    let top = g.hasStem && g.dir === 'up' ? g.tip - 0.2 : g.top - 0.6;
+    if (s.orn) top = Math.min(top, ornY(g) - 1.5);
+    for (const m of out) if (m.above) top = Math.min(top, m.y1 - 0.35);
+    const y = Math.min(-0.7, top - 0.1);
+    out.push({ kind: k, x: s.x, y, above: true, y1: y - 1.0, y2: y });
+  }
   if (list.includes('fermata')) {
     let top = g.hasStem && g.dir === 'up' ? g.tip - 0.2 : g.top - 0.6;
     if (s.orn) top = Math.min(top, ornY(g) - 1.5);
@@ -526,6 +533,9 @@ export function articSvg(m) {
   const { x, y } = m;
   if (m.kind === 'staccato') return `<circle cx="${f(x)}" cy="${f(y)}" r="0.19" fill="currentColor"/>`;
   if (m.kind === 'tenuto') return `<line x1="${f(x - 0.6)}" x2="${f(x + 0.6)}" y1="${f(y)}" y2="${f(y)}" stroke="currentColor" stroke-width="0.17"/>`;
+  if (m.kind === 'downbow') return `<path d="M${f(x - 0.55)} ${f(y)} L${f(x - 0.55)} ${f(y - 0.9)} L${f(x + 0.55)} ${f(y - 0.9)} L${f(x + 0.55)} ${f(y)}" fill="none" stroke="currentColor" stroke-width="0.12"/>` +
+    `<rect x="${f(x - 0.61)}" y="${f(y - 0.96)}" width="1.22" height="0.3" fill="currentColor"/>`;
+  if (m.kind === 'upbow') return `<path d="M${f(x - 0.42)} ${f(y - 1.0)} L${f(x)} ${f(y)} L${f(x + 0.42)} ${f(y - 1.0)}" fill="none" stroke="currentColor" stroke-width="0.12" stroke-linejoin="miter"/>`;
   if (m.kind === 'accent') return `<path d="M${f(x - 0.62)} ${f(y - 0.36)} L${f(x + 0.62)} ${f(y)} L${f(x - 0.62)} ${f(y + 0.36)}" fill="none" stroke="currentColor" stroke-width="0.15" stroke-linejoin="miter"/>`;
   // fermata: hilal biçimli yay, ortasında nokta
   return `<path d="M${f(x - 1.05)} ${f(y)} C${f(x - 1.0)} ${f(y - 1.55)} ${f(x + 1.0)} ${f(y - 1.55)} ${f(x + 1.05)} ${f(y)} ` +

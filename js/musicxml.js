@@ -166,7 +166,8 @@ export function toMusicXML(doc) {
       }
       const role = textRole(t.text);
       let dt;
-      if (role.kind === 'dyn') dt = `<dynamics><${t.text}/></dynamics>`;
+      if (t.reh) dt = `<rehearsal enclosure="square">${esc(t.text)}</rehearsal>`;
+      else if (role.kind === 'dyn') dt = `<dynamics><${t.text}/></dynamics>`;
       else {
         const m = String(t.text).match(/^\s*(?:♩|q)\s*=\s*(\d{2,3})\s*$/);
         const bold = t.bold != null ? t.bold : role.kind === 'tempo';
@@ -316,8 +317,10 @@ export function toMusicXML(doc) {
           if (first.gliss) nota += glissEl(first.gliss, 'start');
           if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
           if (first.orn && ORN_XML[first.orn]) nota += `<ornaments>${ORN_XML[first.orn]}</ornaments>`;
-          const art = (first.artic || []).filter(a => a !== 'fermata');
+          const art = (first.artic || []).filter(a => a !== 'fermata' && a !== 'downbow' && a !== 'upbow');
           if (art.length) nota += `<articulations>${art.map(a => `<${a}/>`).join('')}</articulations>`;
+          const bow = (first.artic || []).filter(a => a === 'downbow' || a === 'upbow');
+          if (bow.length) nota += `<technical>${bow.map(a => (a === 'downbow' ? '<down-bow/>' : '<up-bow/>')).join('')}</technical>`;
           if ((first.artic || []).includes('fermata')) nota += '<fermata type="upright"/>';
         }
         if (first.arp && ev.pitches.length > 1) nota += '<arpeggiate/>'; // akorun her sesinde

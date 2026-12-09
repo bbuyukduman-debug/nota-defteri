@@ -37,6 +37,7 @@ export function migrate(d) {
   // glissando: notada isteğe bağlı gliss ('gliss' | 'port'), sonraki notaya kayar; yoksa yoktur
   // arpej: notada isteğe bağlı arp: true (akorun yanında dalgalı çizgi)
   // ölçü tekrarı ({type:'mrepeat', staff, x}) yeni sembol türüdür; eski eserlerde yoktur
+  // prova işareti: yazının reh: true olanı (kutulu harf); yay işaretleri: artic içinde downbow / upbow
   if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
   if (!d || d.version >= 2) return d;
   d.version = 2;
@@ -58,8 +59,8 @@ export function migrate(d) {
 }
 
 /** Nota artikülasyonları (note.artic dizisinde, bu sırayla tutulur) */
-export const ARTICS = ['staccato', 'tenuto', 'accent', 'fermata'];
-export const ARTIC_LABELS = { staccato: 'Staccato', tenuto: 'Tenuto', accent: 'Aksan', fermata: 'Fermata' };
+export const ARTICS = ['staccato', 'tenuto', 'accent', 'fermata', 'downbow', 'upbow'];
+export const ARTIC_LABELS = { staccato: 'Staccato', tenuto: 'Tenuto', accent: 'Aksan', fermata: 'Fermata', downbow: 'Aşağı yay', upbow: 'Yukarı yay' };
 /** Notaya artikülasyon ekler/çıkarır (açıp kapatır); dizi boşalırsa alan silinir */
 export function toggleArtic(n, kind, on) {
   const cur = new Set(n.artic || []);

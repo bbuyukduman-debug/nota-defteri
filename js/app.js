@@ -2004,7 +2004,7 @@ function buildOrnButtons(s) {
   }
 }
 // ---------- artikülasyon (düzenleyici ve toplu seçim) ----------
-const ARTIC_ICON = { staccato: [0, 0.6, '-0.9 -0.4 1.8 1.6'], tenuto: [0, 0.6, '-0.9 -0.4 1.8 1.6'], accent: [0, 0.6, '-0.9 -0.4 1.8 1.6'], fermata: [0, 1.6, '-1.3 -0.1 2.6 1.9'] };
+const ARTIC_ICON = { staccato: [0, 0.6, '-0.9 -0.4 1.8 1.6'], tenuto: [0, 0.6, '-0.9 -0.4 1.8 1.6'], accent: [0, 0.6, '-0.9 -0.4 1.8 1.6'], fermata: [0, 1.6, '-1.3 -0.1 2.6 1.9'], downbow: [0, 1.3, '-0.9 0.1 1.8 1.5'], upbow: [0, 1.3, '-0.9 0.1 1.8 1.5'] };
 function articButton(kind, on, onclick) {
   const b = document.createElement('button');
   const [x, y, vb] = ARTIC_ICON[kind];

@@ -5,7 +5,8 @@ import { toMusicXML } from '../js/musicxml.js';
 import { importMusicXML } from '../js/importxml.js';
 import { layoutStaff, renderSheet } from '../js/render.js';
 import { checkMeasures } from '../js/measures.js';
-import { PALETTE_TABS, applyMark } from '../js/palette.js';
+import { PALETTE_TABS, applyMark, relabelRehearsals } from '../js/palette.js';
+import { articMarks } from '../js/render.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -112,6 +113,41 @@ const notesOf = d => d.symbols.filter(s => s.type === 'note').sort((a, b) => a.x
   const r = applyMark(e, item, { staff: 0, x: 23, start: 10 }, nid);
   check('boş ölçünün ortasına', [r.ok, e.symbols.at(-1).type, e.symbols.at(-1).x], [true, 'mrepeat', 25]);
   check('dolu ölçüye konmaz', applyMark(e, item, { staff: 0, x: 26, start: 10 }, nid).msg, 'Ölçü tekrarını boş bir ölçüye koyun');
+}
+
+// --- prova işareti ---
+{
+  const item = PALETTE_TABS.find(t => t.id === 'part').items.find(i => i.kind === 'reh');
+  const d = doc([{ ps: [2] }, { ps: [4] }, { ps: [5] }]);
+  let n = 100; const nid = () => 's' + n++;
+  applyMark(d, item, { staff: 0, x: 20 }, nid);
+  applyMark(d, item, { staff: 0, x: 14 }, nid);
+  const rehs = () => d.symbols.filter(s => s.reh).sort((a, b) => a.x - b.x).map(s => s.text);
+  check('sırayla harflenir (araya giren yeniden adlanır)', rehs(), ['A', 'B']);
+  check('kutulu, kalın, üstte', [d.symbols.at(-1).box, d.symbols.at(-1).bold, d.symbols.at(-1).place], [true, true, 'above']);
+  d.symbols.find(s => s.reh && s.x === 20).text = 'Meyan 1';
+  applyMark(d, item, { staff: 0, x: 17 }, nid);
+  check('elle verilen ad korunur', rehs(), ['A', 'B', 'Meyan 1']);
+  const many = { symbols: Array.from({ length: 28 }, (_, i) => ({ id: 'r' + i, type: 'text', staff: 0, x: i, text: 'A', reh: true })) };
+  relabelRehearsals(many);
+  check('Z’den sonra AA', many.symbols.slice(24).map(s => s.text), ['Y', 'Z', 'AA', 'BB']);
+  const xml = toMusicXML(d);
+  check('MusicXML rehearsal', [xml.includes('<rehearsal enclosure="square">A</rehearsal>'), xml.includes('<rehearsal enclosure="square">Meyan 1</rehearsal>')], [true, true]);
+  check('geri okuma', reimport(d).symbols.filter(s => s.reh).map(s => [s.text, s.box, s.bold]), [['A', true, true], ['B', true, true], ['Meyan 1', true, true]]);
+}
+
+// --- yay işaretleri ---
+{
+  const d = doc([{ ps: [4], f: { artic: ['downbow'] } }, { ps: [4], f: { artic: ['staccato', 'fermata', 'upbow'] } }]);
+  const lay = layoutStaff(d, 0);
+  const m0 = articMarks(lay.geoms.get('n0')), m1 = articMarks(lay.geoms.get('n1'));
+  check('aşağı yay üstte, portenin dışında', [m0[0].kind, m0[0].above, m0[0].y < 0], ['downbow', true, true]);
+  const bow = m1.find(m => m.kind === 'upbow'), fer = m1.find(m => m.kind === 'fermata');
+  check('fermata yay işaretinin üstünde', fer.y <= bow.y1, true);
+  const xml = toMusicXML(d);
+  check('MusicXML technical', [xml.includes('<technical><down-bow/></technical>'), xml.includes('<technical><up-bow/></technical>'), xml.includes('<articulations><staccato/></articulations>')], [true, true, true]);
+  check('geri okuma', notesOf(reimport(d)).map(n => n.artic), [['downbow'], ['staccato', 'fermata', 'upbow']]);
+  check('paletin Artikülasyon sekmesinde', PALETTE_TABS.find(t => t.id === 'artic').items.map(i => i.artic).slice(-2), ['downbow', 'upbow']);
 }
 
 console.log(`Yeni işaretler: ${pass} geçti, ${fail} kaldı`);

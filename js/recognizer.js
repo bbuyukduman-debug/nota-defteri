@@ -1193,7 +1193,7 @@ function recognizeArticulation(strokes, gbox, ctx) {
   if (!best) return null;
   const cur = best.artic || [];
   if (cur.includes(kind)) return { ops: [], label: ARTIC_NAMES[kind] + ' zaten var' };
-  const artic = ['staccato', 'tenuto', 'accent', 'fermata'].filter(k => k === kind || cur.includes(k));
+  const artic = ['staccato', 'tenuto', 'accent', 'fermata', 'downbow', 'upbow'].filter(k => k === kind || cur.includes(k));
   return { ops: [{ op: 'modify', id: best.id, changes: { artic } }], label: ARTIC_NAMES[kind] };
 }
 

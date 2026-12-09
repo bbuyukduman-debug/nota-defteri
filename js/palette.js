@@ -18,6 +18,8 @@ export const PALETTE_TABS = [
     { kind: 'artic', artic: 'tenuto', label: '– Tenuto' },
     { kind: 'artic', artic: 'accent', label: '> Aksan' },
     { kind: 'artic', artic: 'fermata', label: '⌒ Fermata' },
+    { kind: 'artic', artic: 'downbow', label: '⊓ Aşağı yay' },
+    { kind: 'artic', artic: 'upbow', label: '∨ Yukarı yay' },
   ] },
   { id: 'tempo', label: 'Tempo', items: [
     ...['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 'Ağır', 'Ağırca', 'Orta', 'Yürükçe', 'Yürük', 'rit.', 'a tempo'].map(v => T(v, 'above')),
@@ -25,6 +27,7 @@ export const PALETTE_TABS = [
   { id: 'part', label: 'Bölüm', items: [
     ...['Zemin', 'Nakarat', 'Meyan', 'Aranağme'].map(v => T(v, 'above', { box: true })),
     T('( Saz…… )', 'above'),
+    { kind: 'reh', label: '[A] Prova işareti', name: 'Prova işareti' },
   ] },
   { id: 'more', label: 'Diğer', items: [
     { kind: 'flag', field: 'gliss', value: 'gliss', label: '〰 Glissando' },
@@ -98,10 +101,25 @@ export function applyMark(doc, item, at, newId) {
     doc.symbols.push(s);
     return { ok: true, id: s.id };
   }
+  if (item.kind === 'reh') { // kutulu harf; bütün prova işaretleri eserdeki sırayla A, B, C… olur
+    const s = { id: newId(), type: 'text', staff: at.staff, x, text: 'A', place: 'above', box: true, bold: true, reh: true };
+    doc.symbols.push(s);
+    relabelRehearsals(doc);
+    return { ok: true, id: s.id };
+  }
   const s = { id: newId(), type: 'text', staff: at.staff, x, text: item.text, place: item.place };
   if (item.box) s.box = true;
   doc.symbols.push(s);
   return { ok: true, id: s.id };
+}
+
+/** Prova işaretlerini eserdeki sırayla A, B, C… (Z'den sonra AA, BB…) adlandırır; elle değiştirilmiş adlara dokunmaz */
+export function relabelRehearsals(doc) {
+  const marks = doc.symbols.filter(s => s.type === 'text' && s.reh).sort((a, b) => a.staff - b.staff || a.x - b.x);
+  marks.forEach((s, i) => {
+    if (!/^([A-Z])\1*$/.test(s.text)) return;
+    s.text = String.fromCharCode(65 + (i % 26)).repeat(Math.floor(i / 26) + 1);
+  });
 }
 
 /** Artikülasyonu verilen notaların hepsine ekler; hepsinde varsa kaldırır. Değişen nota sayısını döndürür. */
