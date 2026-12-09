@@ -463,6 +463,18 @@ export function measureRangeIds(doc, staff, i0, i1, start) {
   return expandSelection(doc, ids);
 }
 /**
+ * Ölçü aralığının bir unsura kadar olan kısmı. cut = { x, side }:
+ *   side 'end'   → aralık x'teki unsurla (dahil; akorun öbür simgeleri de) biter
+ *   side 'start' → aralık x'teki unsurla başlar
+ * cut yoksa measureRangeIds ile aynı.
+ */
+export function measureRangeCut(doc, staff, i0, i1, start, cut) {
+  const ids = measureRangeIds(doc, staff, i0, i1, start);
+  if (!cut) return ids;
+  const keep = s => typeof s.x !== 'number' || (cut.side === 'end' ? s.x <= cut.x + 0.4 : s.x >= cut.x - 0.4);
+  return expandSelection(doc, doc.symbols.filter(s => ids.has(s.id) && s.type !== 'slur' && keep(s)).map(s => s.id));
+}
+/**
  * i'inci ölçünün önüne n boş ölçü ekle: sonrası n·w sağa kayar, araya elle çizilmiş sayılan tek çizgiler girer.
  * Döndürür: eklenen çizgilerin kimlikleri.
  */

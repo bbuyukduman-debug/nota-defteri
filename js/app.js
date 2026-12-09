@@ -28,7 +28,7 @@ import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
 import { PALETTE_TABS, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -797,6 +797,10 @@ svg.addEventListener('pointerdown', e => {
       inkG.appendChild(current.el);
       return;
     }
+    if (barOn() && barSel.cut && inBarSel(pt)) { // kısmi seçim: kement seçimi gibi taşınır
+      current = { id: e.pointerId, selMove: true, x0: pt.x, y0: pt.y, tap: pt, nh: noteHeadAt(pt), rect, el: null };
+      return;
+    }
     if (barOn() && inBarSel(pt)) {
       current = { id: e.pointerId, meas: true, x0: pt.x, y0: pt.y, tap: pt, nh: noteHeadAt(pt), rect, el: null };
       return;
@@ -1357,7 +1361,8 @@ function cloneAt(pt) {
 }
 
 // ---------- ölçü seçimi ----------
-// Seç modunda bir ölçünün boş yerine çift dokunmak ölçüyü seçer; seçim varken başka ölçüye dokunmak aralığı oraya kadar uzatır.
+// Seç modunda bir ölçünün boş yerine çift dokunmak ölçüyü seçer; seçim varken başka ölçünün boş yerine dokunmak aralığı
+// o ölçünün tamamına, bir unsuruna (nota, sus…) dokunmak o unsura kadar uzatır (kısmi seçim: barSel.cut).
 const barOn = () => !!(barSel && barSel.multi === multi);
 const musicStartOf = staff => zonesFor(doc, staff).musicStart;
 /** Dokunuş ölçü seçimiyle ilgiliyse işler ve true döner */
@@ -1365,7 +1370,14 @@ function measureTap(pt) {
   const { staff, lp, hit } = hitTest(pt);
   const inStaff = lp.y > -2 && lp.y < 6 && lp.x > musicStartOf(staff);
   if (barOn()) {
-    if (inStaff && staff === barSel.staff) { barSel.b = measureIndexAt(doc, staff, lp.x); selectMeasures(); return true; }
+    if (inStaff && staff === barSel.staff) {
+      const el = hit && hit.g.sym && typeof hit.g.sym.x === 'number' && !NOT_CUT.has(hit.g.sym.type) ? hit.g.sym : null;
+      const j = measureIndexAt(doc, staff, el ? el.x : lp.x);
+      barSel.b = j;
+      barSel.cut = el && j !== barSel.a ? { x: el.x, side: j > barSel.a ? 'end' : 'start' } : null;
+      selectMeasures();
+      return true;
+    }
     return false;
   }
   if (multi.size) return false; // kement seçimi varken dokunuşlar çoğaltır
@@ -1381,10 +1393,11 @@ function measureTap(pt) {
   }
   return false;
 }
+const NOT_CUT = new Set(['bar', 'clef', 'keysig', 'timesig', 'slur']);
 function selectMeasures() {
-  const { staff, a, b } = barSel;
+  const { staff, a, b, cut } = barSel;
   $('editor').hidden = true; selected = null; pasteArmed = false;
-  multi = measureRangeIds(doc, staff, a, b, musicStartOf(staff));
+  multi = measureRangeCut(doc, staff, a, b, musicStartOf(staff), cut);
   barSel.multi = multi;
   render(); updateMultiBar();
 }
@@ -1403,8 +1416,12 @@ function barSelBox() {
   const { staff, a, b } = barSel, st = musicStartOf(staff);
   const m0 = measureBounds(doc, staff, Math.min(a, b), st), m1 = measureBounds(doc, staff, Math.max(a, b), st);
   if (!isFinite(m0.x0)) return null;
-  const x1 = isFinite(m1.x1) ? m1.x1 : Math.max(m0.x0 + 4, lastX() + 1.5);
-  return { staff, x0: m0.x0, x1, y: staff * SYS_H + STAFF_TOP - 1, h: 6, closed: isFinite(m1.x1) };
+  let x0 = m0.x0, x1 = isFinite(m1.x1) ? m1.x1 : Math.max(m0.x0 + 4, lastX() + 1.5);
+  // kısmi seçim: bant dokunulan unsurda biter (ya da başlar); tutamak ve ölçü taşıma yok
+  const cut = barSel.cut;
+  if (cut && cut.side === 'end') x1 = cut.x + 1.3;
+  if (cut && cut.side === 'start') x0 = cut.x - 1.7;
+  return { staff, x0, x1, y: staff * SYS_H + STAFF_TOP - 1, h: 6, closed: !cut && isFinite(m1.x1), cut: !!cut };
 }
 function inBarSel(pt) {
   const b = barSelBox();
@@ -1539,7 +1556,7 @@ function barEditAllowed() {
   return false;
 }
 $('mBarIns').onclick = () => {
-  if (!barOn() || !barEditAllowed()) return;
+  if (!barOn() || barSel.cut || !barEditAllowed()) return;
   const { staff, a, b } = barSel, lo = Math.min(a, b), n = Math.abs(b - a) + 1;
   pushUndo();
   insertMeasures(doc, staff, lo, n, 6, musicStartOf(staff), newId);
@@ -1549,7 +1566,7 @@ $('mBarIns').onclick = () => {
   toast(`${n} boş ölçü eklendi`);
 };
 $('mBarDel').onclick = () => {
-  if (!barOn() || !barEditAllowed()) return;
+  if (!barOn() || barSel.cut || !barEditAllowed()) return;
   const { staff, a, b } = barSel, n = Math.abs(b - a) + 1;
   pushUndo();
   removeMeasures(doc, staff, a, b, musicStartOf(staff));
@@ -1697,6 +1714,8 @@ function updateMultiBar() {
   for (const id of ['mCopy', 'mCut', 'mDelete', 'mImgCopy', 'mImgShare', 'mDiaUp', 'mDiaDown', 'mChrUp', 'mChrDown', 'mChrN']) $(id).disabled = !has;
   $('mPaste').disabled = !clip;
   $('mBarRow').style.display = bars ? '' : 'none';
+  // kısmi ölçü seçiminde ölçü ekleme/kaldırma yok (bütün ölçüler gerekir)
+  for (const id of ['mBarIns', 'mBarDel']) $(id).disabled = bars && !!barSel.cut;
   $('mPaste').classList.toggle('on', pasteArmed);
   const unit = doc.system === 'west' ? 'yarım ses' : 'koma';
   if ($('mChrUnit').textContent !== unit) { $('mChrUnit').textContent = unit; $('mChrN').value = doc.system === 'west' ? 1 : 9; $('mChrN').max = doc.system === 'west' ? 12 : 53; }
@@ -1710,7 +1729,8 @@ function updateMultiBar() {
   const lo = bars ? Math.min(barSel.a, barSel.b) + 1 : 0, hi = bars ? Math.max(barSel.a, barSel.b) + 1 : 0;
   const cloneHint = !bars && !pasteArmed && multi.size ? ' · sürükleyerek taşıyın, kopyası için başka yere dokunun' : '';
   $('mInfo').textContent = pasteArmed ? `Yapıştırılacak yere dokunun (${clip ? clip.syms.length : 0} sembol)`
-    : bars ? `${hi - lo + 1} ölçü seçili (${lo === hi ? lo : lo + '–' + hi}. ölçü) · başka ölçüye dokunarak aralığı değiştirin` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}${cloneHint}`;
+    : bars && barSel.cut ? `${lo}–${hi}. ölçü seçili, ${barSel.cut.side === 'end' ? `${hi}. ölçüde dokunulan yere kadar` : `${lo}. ölçüde dokunulan yerden başlayarak`} (${multi.size} sembol) · sürükleyerek taşıyın; bütün ölçü için ölçünün boş yerine dokunun`
+    : bars ? `${hi - lo + 1} ölçü seçili (${lo === hi ? lo : lo + '–' + hi}. ölçü) · ölçünün boş yerine dokunmak aralığı o ölçüye, bir notasına dokunmak o notaya kadar uzatır` : `${multi.size} sembol seçili${notes ? ` · ${notes} nota` : ''}${cloneHint}`;
 }
 function setClip(c) { clip = c; store.set('nd.clip', c); }
 function copySel() {

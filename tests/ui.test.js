@@ -57,6 +57,11 @@ check('diğer işaretler yardımda', html.includes('<b>Diğer işaretler:</b>') 
   check('kıta seçici Güfte penceresinde', gf.includes('data-versebtns'), true);
   check('kıta numarası menüde', html.includes('id="verseNums"'), true);
   check('kıtalar yardımda', html.includes('<b>Güfte kıtaları:</b>'), true);
+  // ölçü seçimi: unsura dokununca kısmi seçim; sürükleme durumları iptal edilince takılmaz
+  check('kısmi ölçü seçimi', app.includes('barSel.cut = el && j !== barSel.a') && app.includes('measureRangeCut(doc, staff, a, b, musicStartOf(staff), cut)') && app.includes('if (barOn() && barSel.cut && inBarSel(pt))'), true);
+  check('kısmi seçimde ölçü ekle/kaldır kapalı', app.includes("for (const id of ['mBarIns', 'mBarDel']) $(id).disabled = bars && !!barSel.cut;"), true);
+  check('sürükleme iptali takılmaz', app.includes('current.pts && current.pts.length >= 3') && app.includes('if (current && e.pointerId === current.id && !current.pts) {'), true);
+  check('kısmi seçim yardımda', html.includes('<b>tam o unsura kadar</b>'), true);
   check('söz araçları seçili kıtaya yazar', ['applyPlacements(doc, items, curVerse)', "keyStep(doc, sozKey.cur, keep, m[0], curVerse)", "keyStep(doc, sozKey.cur, '', 'saz', curVerse)", "tokenize($('lyricText').value), curVerse)"].every(t => app.includes(t)), true);
   check('söz oturumu bütün kıtaları geri alır', app.includes('if (o.v) s.verses = o.v; else delete s.verses;'), true);
 }

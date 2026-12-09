@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, excerptDoc, transposeWithKey, shiftKeyMap, shiftPitch, intervalOf } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, excerptDoc, transposeWithKey, shiftKeyMap, shiftPitch, intervalOf } from '../js/edit.js';
 import { respaceRow, EMPTY_MEASURE } from '../js/spacing.js';
 import { layoutStaff, dropRedundantStems } from '../js/render.js';
 
@@ -254,6 +254,12 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   check('ölçü sayısı (son çizgiden sonra bir şey yok)', measureCount(d, 0), 3);
   check('ölçü aralığı: içerik + kapanış çizgisi, iki ucu seçili yay', [...measureRangeIds(d, 0, 1, 2, START)].sort(), ['b2', 'b3', 'n2', 'n3', 'sl', 'tx']);
   check('ilk ölçü: ölçü işareti alınmaz', [...measureRangeIds(d, 0, 0, 0, START)].sort(), ['b1', 'n1']);
+  // kısmi seçim: dokunulan unsura kadar (ya da ondan başlayarak); yayın bir ucu dışarıda kalırsa yay alınmaz
+  check('kısmi: 1. ölçüden 3. ölçüdeki notaya kadar', [...measureRangeCut(d, 0, 0, 2, START, { x: 14, side: 'end' })].sort(), ['b1', 'b2', 'n1', 'n2', 'n3', 'sl', 'tx']);
+  check('kısmi: 2. ölçüdeki notaya kadar, kapanış çizgisi yok', [...measureRangeCut(d, 0, 0, 1, START, { x: 10, side: 'end' })].sort(), ['b1', 'n1', 'n2']);
+  check('kısmi: geriye, 2. ölçüdeki notadan 3. ölçünün sonuna', [...measureRangeCut(d, 0, 2, 1, START, { x: 10, side: 'start' })].sort(), ['b2', 'b3', 'n2', 'n3', 'sl', 'tx']);
+  check('kısmi değilse aralığın tamamı', [...measureRangeCut(d, 0, 1, 2, START, null)].sort(), [...measureRangeIds(d, 0, 1, 2, START)].sort());
+  check('kısmi: yayın ucu dışarıda', [...measureRangeCut(d, 0, 2, 1, START, { x: 13, side: 'start' })].includes('sl'), false);
 
   const ins = insertMeasures(d, 0, 1, 2, 4, START, newId);
   const x = id => d.symbols.find(s => s.id === id).x;
