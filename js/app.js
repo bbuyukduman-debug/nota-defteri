@@ -980,7 +980,16 @@ svg.addEventListener('pointerup', endPointer);
 svg.addEventListener('pointercancel', e => {
   releaseTouch(e);
   // kalem çizgisini sistem iptal ettiyse (iPad: hızlı ardışık çizgide çift dokunma sanması) çizileni koru
-  if (current && e.pointerId === current.id && e.pointerType === 'pen' && current.pts.length >= 3) { finishCurrent(); return; }
+  if (current && e.pointerId === current.id && e.pointerType === 'pen' && current.pts && current.pts.length >= 3) { finishCurrent(); return; }
+  // sürükleme durumları (tutamak, ölçü/seçim taşıma, perde): sistem iptal ettiyse sürükleme bırakılır
+  if (current && e.pointerId === current.id && !current.pts) {
+    const st = current;
+    current = null;
+    if (st.el) st.el.remove();
+    if (st.pitch && st.snap && st.steps) { pitchDragEnd(st); return; }
+    render();
+    return;
+  }
   if (current && e.pointerId === current.id) { current.el.remove(); current = null; }
   if (touchScroll && e.pointerId === touchScroll.id) touchScroll = null;
 });
@@ -1403,7 +1412,7 @@ function inBarSel(pt) {
 }
 function onBarGrip(pt) {
   const b = barSelBox();
-  return !!b && b.closed && Math.hypot(pt.x - b.x1, pt.y - b.y) < 1.1;
+  return !!b && b.closed && Math.hypot(pt.x - b.x1, pt.y - b.y) < 1.5;
 }
 // ---------- köşe tutamacını sağa çekerek tekrarlama ----------
 function repDragMove(c, pt) {
