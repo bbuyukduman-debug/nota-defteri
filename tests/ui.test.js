@@ -25,6 +25,10 @@ check('confirm/prompt yok', (app.match(/(^|[^.\w])(confirm|prompt)\(/g) || []).l
 check('ask penceresi var', /function ask\(\{/.test(app), true);
 check('silme onayında odak Vazgeç düğmesinde', /\(danger \? bc : bo\)\.focus\(\)/.test(app), true);
 check('boş eser ipucu', app.includes('class="emptyhint"'), true);
+// MIDI dışa aktarımı: menüde MusicXML'in ardından, yardımda anlatılır
+check('MIDI düğmesi MusicXML’in ardında', html.indexOf('id="exportMidi"') > html.indexOf('id="exportXml"'), true);
+check('MIDI .mid indirir', /exportMidi'\)\.onclick[\s\S]{0,200}'\.mid', toMidi\(doc\)/.test(app), true);
+check('yardımda MIDI', html.includes('<li><b>MIDI:</b>'), true);
 // tek porte: yazılan sembol görünen alanın soluna dizildiyse görünüm geri kayar (sağa kaydırılmış kısa eser)
 {
   const fw = app.slice(app.indexOf('function followWriting('), app.indexOf('function lastX('));

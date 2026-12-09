@@ -11,6 +11,7 @@ import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
+import { toMidi } from './midi.js';
 import * as Lib from './library.js';
 import { printDoc } from './print.js';
 import { makePdf, docImage } from './pdf.js';
@@ -3613,6 +3614,10 @@ $('collectBtn').onclick = () => {
 $('saveDoc').onclick = () => download(safeName() + '.json', JSON.stringify(doc, null, 1), 'application/json');
 $('saveBannerExport').onclick = () => $('saveDoc').onclick();
 $('exportXml').onclick = () => download(safeName() + '.musicxml', toMusicXML(doc), 'application/vnd.recordare.musicxml+xml');
+$('exportMidi').onclick = () => {
+  if (!buildEvents(doc).some(e => e.kind === 'note')) { toast('Aktarılacak nota yok'); return; }
+  download(safeName() + '.mid', toMidi(doc), 'audio/midi');
+};
 $('openDoc').onclick = () => $('fileInput').click();
 $('fileInput').onchange = async () => {
   const file = $('fileInput').files[0];
