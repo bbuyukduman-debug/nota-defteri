@@ -493,3 +493,29 @@ dialog.askdlg[open] { animation: introin .16s ease-out; }
 .menu .buttons button.danger-primary { background: var(--bad); border-color: var(--bad); color: #fff; }
 /* boş eserde yazma ipucu (porte resminin içinde) */
 #svg .emptyhint { fill: var(--muted, #8a8273); font-family: system-ui, sans-serif; font-size: 0.85px; pointer-events: none; }
+
+/* işaret paleti: sağ kenarda dikey şerit */
+.palette {
+  position: fixed; right: 8px; top: 64px; z-index: 15; width: 168px; max-height: calc(100vh - 80px);
+  display: flex; flex-direction: column; gap: 6px; padding: 6px 8px 8px;
+  background: var(--chrome); color: var(--chrome-text); border: 1px solid var(--chrome-line);
+  border-radius: 14px; box-shadow: var(--shadow, 0 4px 18px rgba(40,30,10,.16));
+}
+.palette[hidden], .palghost[hidden] { display: none; }
+.palhead { display: flex; align-items: center; justify-content: space-between; font-weight: 600; font-size: 14px; padding-left: 4px; }
+.palette button { font: inherit; color: inherit; border: 0; background: transparent; cursor: pointer; }
+.palette .icobtn { width: 34px; height: 34px; border-radius: var(--radius); display: inline-flex; align-items: center; justify-content: center; }
+.palette .icobtn .ico { width: 18px; height: 18px; }
+.paltabs { display: flex; flex-wrap: wrap; gap: 3px; }
+.paltabs button { flex: 1 1 45%; height: 30px; border-radius: 999px; font-size: 13px; background: var(--chrome-2); color: var(--chrome-muted); }
+.paltabs button.on { background: var(--chrome-3); color: var(--chrome-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent); }
+.palitems { display: flex; flex-direction: column; gap: 4px; overflow-y: auto; touch-action: none; }
+.palitems button { min-height: 40px; padding: 4px 10px; text-align: left; border-radius: var(--radius); background: var(--chrome-2); font-size: 16px; touch-action: none; }
+.palitems button.dyn { font-family: Georgia, serif; font-style: italic; font-weight: 700; }
+.palitems button.armed { background: var(--accent); color: #fff; }
+.palhint { font-size: 12px; color: var(--chrome-muted); line-height: 1.3; padding: 0 2px; }
+.palghost {
+  position: fixed; z-index: 40; pointer-events: none; transform: translate(-50%, -120%);
+  padding: 4px 10px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 16px; opacity: .85; white-space: nowrap;
+}
+#palBtn.active { background: var(--chrome-3); color: var(--chrome-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent), 0 1px 2px rgba(0,0,0,.08); }

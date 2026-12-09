@@ -27,6 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
+import { PALETTE_TABS, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
@@ -781,6 +782,7 @@ svg.addEventListener('pointerdown', e => {
   ensureAudio();
   const rect = svg.getBoundingClientRect();
   const pt = eventPoint(e, rect);
+  if (palArmed && !isEraserEvent(e)) { placeMark(paletteItem(palArmed), pt); return; } // paletten seçili işaret
 
   if (sozMode && !isEraserEvent(e)) { sozTap(pt); return; }
 
@@ -935,6 +937,11 @@ function endPointer(e) {
     const ts = touchScroll;
     touchScroll = null;
     clearTimeout(ts.hold);
+    // paletten işaret seçiliyken kısa parmak dokunuşu: işareti oraya koy
+    if (palArmed && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) {
+      placeMark(paletteItem(palArmed), eventPoint(e, svg.getBoundingClientRect()));
+      return;
+    }
     // seç modunda kısa parmak dokunuşu: yazıya dokunulduysa düzenleyici (kaydırma olmadıysa)
     if (mode === 'select' && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) {
       const pt = eventPoint(e, svg.getBoundingClientRect());
@@ -2385,11 +2392,7 @@ const TILES_UP = ['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 
 const TILES_DN = ['pp', 'p', 'mp', 'mf', 'f', 'ff', '<', '>', 'cresc.', 'dim.', 'rit.', 'a tempo', 'espressivo'];
 const BOXED = new Set(['Zemin', 'Nakarat', 'Meyan', 'Aranağme']);
 let textEd = null; // { id|null, staff, x, place, bold, italic, box }
-function snapX(staff, x) {
-  const n = doc.symbols.filter(q => q.staff === staff && (q.type === 'note' || q.type === 'rest'))
-    .sort((a, b) => Math.abs(a.x - x) - Math.abs(b.x - x))[0];
-  return n && Math.abs(n.x - x) < 1.6 ? n.x : Math.round(x * 10) / 10;
-}
+function snapX(staff, x) { return snapMarkX(doc, staff, x); }
 function openTextAt(pt) {
   const { staff, lp, hit } = hitTest(pt);
   if (hit && hit.g.sym.type === 'text') { selected = hit.id; render(); openTextDlg(hit.g.sym); return; }
@@ -2446,6 +2449,106 @@ function textApply(text) {
   changed();
   if (old) openEditor();
 }
+// ---------- işaret paleti ----------
+// Nüans, artikülasyon, tempo ve bölüm işaretleri. Öğeye dokununca seçili kalır, porteye her dokunuşta bir tane konur;
+// ya da öğe porteye sürüklenip bırakılır. Artikülasyon notaya iliştirilir; kement seçimi varken dokunulursa seçimin
+// notalarına eklenir. Notalar, suslar ve arızalar kalemle yazılır.
+let palOpen = false, palArmed = null, palTab = store.get('nd.palTab') || PALETTE_TABS[0].id;
+if (!PALETTE_TABS.some(t => t.id === palTab)) palTab = PALETTE_TABS[0].id;
+function renderPalette() {
+  $('palBtn').classList.toggle('active', palOpen);
+  $('palette').hidden = !palOpen;
+  if (!palOpen) return;
+  const esc = v => v.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+  $('palTabs').innerHTML = PALETTE_TABS.map(t => `<button type="button" data-paltab="${t.id}" class="${t.id === palTab ? 'on' : ''}">${t.label}</button>`).join('');
+  const tab = PALETTE_TABS.find(t => t.id === palTab);
+  $('palItems').innerHTML = tab.items.map(it => {
+    const cls = [it.dyn ? 'dyn' : '', it.key === palArmed ? 'armed' : ''].filter(Boolean).join(' ');
+    return `<button type="button" data-pal="${it.key}"${cls ? ` class="${cls}"` : ''}>${esc(it.label)}</button>`;
+  }).join('');
+  const it = palArmed && paletteItem(palArmed);
+  $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
+    : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun. Kement seçimi varken dokunmak hepsine ekler.'
+    : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
+}
+function setPalette(open) {
+  palOpen = open;
+  if (!open) palArmed = null;
+  renderPalette();
+}
+$('palBtn').onclick = () => setPalette(!palOpen);
+$('palClose').onclick = () => setPalette(false);
+$('palTabs').addEventListener('click', e => {
+  const b = e.target.closest('[data-paltab]');
+  if (!b) return;
+  palTab = b.dataset.paltab; store.set('nd.palTab', palTab);
+  renderPalette();
+});
+/** Palet öğesini porte noktasına koy (sayfa koordinatı); başarılıysa true */
+function placeMark(item, pt) {
+  if (!item) return false;
+  finalizeGroup();
+  const { staff, lp, hit } = hitTest(pt);
+  if (lp.x < CLEF_END) { toast('İşareti ölçülerin içine koyun'); return false; }
+  const at = { staff, x: lp.x, note: hit && hit.g.sym.type === 'note' ? hit.g.sym : null };
+  if (item.kind === 'artic') {
+    const n = at.note || markNoteNear(doc, staff, lp.x);
+    if (!n) { toast('Artikülasyonu bir notanın üstüne bırakın'); return false; }
+    if ((n.artic || []).includes(item.artic)) { toast('Bu notada zaten var'); return false; }
+    at.note = n;
+  }
+  pushUndo();
+  const r = applyMark(doc, item, at, newId);
+  changed();
+  toast(item.kind === 'hairpin' ? 'Çatal eklendi — uzunluğunu Seç modunda dokunup ayarlayın' : `${item.label.replace(/^[·–>⌒] /, '')} eklendi`);
+  return r.ok;
+}
+// öğeye dokunma = seç/bırak; sürükleme = porteye bırak
+let palDrag = null;
+$('palItems').addEventListener('pointerdown', e => {
+  const b = e.target.closest('[data-pal]');
+  if (!b) return;
+  e.preventDefault();
+  try { b.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+  palDrag = { id: e.pointerId, key: b.dataset.pal, x: e.clientX, y: e.clientY, moved: false };
+});
+$('palItems').addEventListener('pointermove', e => {
+  const d = palDrag;
+  if (!d || e.pointerId !== d.id) return;
+  if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10) return;
+  d.moved = true;
+  const g = $('palGhost');
+  if (g.hidden) { g.textContent = paletteItem(d.key).label; g.hidden = false; }
+  g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
+});
+function palDragEnd(e, cancel) {
+  const d = palDrag;
+  if (!d || e.pointerId !== d.id) return;
+  palDrag = null;
+  $('palGhost').hidden = true;
+  if (cancel) return;
+  const item = paletteItem(d.key);
+  if (!d.moved) {
+    // kement seçimi varken artikülasyona dokunmak: seçimin notalarına ekle/kaldır
+    if (item.kind === 'artic' && mode === 'select' && multi.size) {
+      const ids = [...multi];
+      if (!doc.symbols.some(s => ids.includes(s.id) && s.type === 'note')) { toast('Seçimde nota yok'); return; }
+      pushUndo();
+      const n = articToNotes(doc, ids, item.artic);
+      changed();
+      toast(`${n} notada ${ARTIC_LABELS[item.artic]} değişti`);
+      return;
+    }
+    palArmed = palArmed === d.key ? null : d.key;
+    renderPalette();
+    return;
+  }
+  const el = document.elementFromPoint(e.clientX, e.clientY);
+  if (!el || !el.closest('#sheet')) return; // porte dışına bırakıldı
+  placeMark(item, eventPoint(e, svg.getBoundingClientRect()));
+}
+$('palItems').addEventListener('pointerup', e => palDragEnd(e, false));
+$('palItems').addEventListener('pointercancel', e => palDragEnd(e, true));
 $('textIn').addEventListener('input', () => textEd && textDlgSync());
 $('textIn').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); textApply(); } });
 $('textTiles').addEventListener('click', e => { const b = e.target.closest('[data-tile]'); if (b && textEd) textApply(b.dataset.tile); });
@@ -2614,6 +2717,7 @@ function setMode(m) {
   mode = m;
   document.querySelectorAll('[data-mode]').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
   if (m !== 'select') { closeEditor(); multi = new Set(); pasteArmed = false; render(); updateMultiBar(); }
+  if (palArmed) { palArmed = null; renderPalette(); }
   const hints = { pen: 'Kalem: porteye yazın', erase: 'Silgi: silmek istediğinizin üstünden geçin', select: 'Seç: düzenlemek için sembole dokunun', teach: 'Öğret: bir sembol çizin, ne olduğunu söyleyin' };
   toast(hints[m]);
 }
