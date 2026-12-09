@@ -252,6 +252,11 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       let minX = Math.min(...xs) - HEAD_RX - (g.heads.some(h => h.acc) ? 1.6 : 0) - (s.graces ? s.graces.length * GRACE_STEP + 0.4 : 0), maxX = Math.max(...xs) + HEAD_RX + (s.dots ? 1 : 0);
       let minY = g.top - 0.5, maxY = g.bot + 0.5;
       if (s.orn) minY = Math.min(minY, ornY(g) - 1.6);
+      if (s.arp && g.heads.length > 1) { // arpej: akorun (ve arızalarının) solunda dalgalı dikey çizgi
+        const ax = minX - 0.45;
+        g.arp = { x: ax, y1: g.top - 0.4, y2: g.bot + 0.4 };
+        minX = ax - 0.4;
+      }
       for (const m of articMarks(g)) { minY = Math.min(minY, m.y1); maxY = Math.max(maxY, m.y2); if (m.kind === 'fermata') { minX = Math.min(minX, s.x - 1.1); maxX = Math.max(maxX, s.x + 1.1); } }
       // arıza glifleri baştan yukarı taşar (bemol ailesi ~1,9 aralık, diğerleri ~1,4)
       for (const a of g.accPos || []) {
@@ -825,6 +830,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         }
         for (const m of articMarks(geo)) body += articSvg(m);
         if (geo.gliss) body += glissSvg(geo.gliss, s.gliss);
+        if (geo.arp) body += glissSvg({ x1: geo.arp.x, y1: geo.arp.y2, x2: geo.arp.x, y2: geo.arp.y1 }, 'gliss');
         if (s.dots) {
           const dx = Math.max(...geo.heads.map(h => h.x)) + HEAD_RX + 0.45;
           for (const h of geo.heads) {

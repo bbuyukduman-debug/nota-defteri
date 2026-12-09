@@ -35,6 +35,7 @@ export function migrate(d) {
   // endX}) yeni sembol türleridir; eski eserlerde yoktur, dönüştürme gerekmez
   // artikülasyon: notada isteğe bağlı artic dizisi (ARTICS); yoksa artikülasyonsuzdur, dönüştürme gerekmez
   // glissando: notada isteğe bağlı gliss ('gliss' | 'port'), sonraki notaya kayar; yoksa yoktur
+  // arpej: notada isteğe bağlı arp: true (akorun yanında dalgalı çizgi)
   if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
   if (!d || d.version >= 2) return d;
   d.version = 2;
@@ -272,6 +273,7 @@ export function buildEvents(doc) {
           const pe = { d, acc, midi: midiFor(d, acc), symId: n.id, beats: beatsOf(n) };
           if (n.artic && n.artic.length) pe.artic = n.artic;
           if (n.gliss) pe.gliss = n.gliss;
+          if (n.arp) pe.arp = true;
           if (n.orn) {
             // süsleme komşu sesleri: dizideki (donanım/ölçü arızalı) üst ve alt perde
             pe.orn = n.orn;
@@ -290,6 +292,16 @@ export function buildEvents(doc) {
   applyExpression(doc, events);
   applyArticulation(events);
   applyGliss(events);
+  applyArp(events);
+  return events;
+}
+
+/** Arpej (note.arp): akorun sesleri alttan üste sırayla basılır (pitch.arpIdx: kaçıncı ses, 0'dan) */
+export function applyArp(events) {
+  for (const ev of events) {
+    if (ev.kind !== 'note' || ev.pitches.length < 2 || !ev.pitches.some(p => p.arp)) continue;
+    ev.pitches.slice().sort((a, b) => a.midi - b.midi).forEach((p, k) => { p.arpIdx = k; });
+  }
   return events;
 }
 

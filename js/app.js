@@ -2469,7 +2469,7 @@ function renderPalette() {
   const it = palArmed && paletteItem(palArmed);
   $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
     : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Kement seçimi varken dokunmak hepsine ekler.'
-    : palTab === 'more' ? 'Glissando ve portamento notadan bir sonraki notaya çizilir: başladığı notaya bırakın.'
+    : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır.'
     : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
 }
 function setPalette(open) {

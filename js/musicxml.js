@@ -295,6 +295,7 @@ export function toMusicXML(doc) {
           if (art.length) nota += `<articulations>${art.map(a => `<${a}/>`).join('')}</articulations>`;
           if ((first.artic || []).includes('fermata')) nota += '<fermata type="upright"/>';
         }
+        if (first.arp && ev.pitches.length > 1) nota += '<arpeggiate/>'; // akorun her sesinde
         const notations = nota ? `<notations>${nota}</notations>` : '';
         const lyric = k === 0 ? lyricXml(first) : '';
         const head = sym.heads.find(h => diatonic(clef, h.p) === p.d);

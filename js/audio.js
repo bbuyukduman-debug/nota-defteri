@@ -110,8 +110,10 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
         ev.pitches.forEach((p, pi) => {
           if (p.tieCont) return; // bağlı devam: yeniden basılmaz
           // fermata (ev.hold) sesi uzatır; staccato yarı boy, tenuto tam boy (p.len), aksan daha güçlü (p.velAdd)
-          const dur = Math.max(0.08, ((p.soundBeats ?? p.beats) + (ev.hold || 0)) * spb * (p.len ?? 0.95) - lead);
-          const st = start + lead;
+          // arpej: akorun sesleri alttan üste kısa aralıkla
+          const arp = p.arpIdx ? p.arpIdx * Math.min(0.06, ev.beats * spb / (ev.pitches.length + 1)) : 0;
+          const dur = Math.max(0.08, ((p.soundBeats ?? p.beats) + (ev.hold || 0)) * spb * (p.len ?? 0.95) - lead - arp);
+          const st = start + lead + arp;
           const vel = Math.min(1.2, vel0 + (p.velAdd || 0));
           // süsleme yalnız akorun en üst sesinde
           const top = pi === ev.pitches.length - 1;

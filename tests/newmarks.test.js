@@ -45,5 +45,19 @@ const notesOf = d => d.symbols.filter(s => s.type === 'note').sort((a, b) => a.x
   check('eski belge glissandosuz', 'gliss' in old.symbols[0], false);
 }
 
+// --- arpej ---
+{
+  const d = doc([{ ps: [6, 2, 4], f: { arp: true } }, { ps: [2, 4] }]);
+  const ps = pitchesOf(d);
+  check('arpej alttan üste', ps[0].slice().sort((a, b) => a.midi - b.midi).map(p => p.arpIdx), [0, 1, 2]);
+  check('arpejsiz akor birlikte', ps[1].map(p => p.arpIdx), [undefined, undefined]);
+  const lay = layoutStaff(d, 0), g = lay.geoms.get('n0');
+  check('çizgi akorun solunda, boyunca', !!g.arp && g.arp.x < 14 - 0.6 && g.arp.y1 < g.top && g.arp.y2 > g.bot && g.box.minX < g.arp.x, true);
+  check('tek seste çizgi yok', layoutStaff(doc([{ ps: [4], f: { arp: true } }]), 0).geoms.get('n0').arp, undefined);
+  const xml = toMusicXML(d);
+  check('MusicXML her seste arpeggiate', (xml.match(/<arpeggiate\/>/g) || []).length, 3);
+  check('geri okuma', notesOf(reimport(d)).map(n => !!n.arp), [true, false]);
+}
+
 console.log(`Yeni işaretler: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

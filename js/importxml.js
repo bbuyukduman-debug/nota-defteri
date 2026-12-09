@@ -406,6 +406,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
         dur = q >= 3 ? 'w' : q >= 1.5 ? 'h' : q >= 0.75 ? 'q' : q >= 0.375 ? '8' : q >= 0.19 ? '16' : '32';
       }
       if (isChord && lastNote && p !== null) {
+        if (kid(el, 'notations') && kid(kid(el, 'notations'), 'arpeggiate')) lastNote.arp = true;
         if (!lastNote.heads.some(h => h.p === p)) lastNote.heads.push({ p, acc });
         continue;
       }
@@ -443,6 +444,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
               delete slurOpen[k];
             }
           }
+          if (kid(nota, 'arpeggiate')) sym.arp = true;
           if (kids(nota, 'glissando').some(g => g.attrs.type === 'start')) sym.gliss = 'gliss';
           else if (kids(nota, 'slide').some(g => g.attrs.type === 'start')) sym.gliss = 'port';
           const orn = kid(nota, 'ornaments');

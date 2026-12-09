@@ -28,6 +28,7 @@ export const PALETTE_TABS = [
   { id: 'more', label: 'Diğer', items: [
     { kind: 'flag', field: 'gliss', value: 'gliss', label: '〰 Glissando' },
     { kind: 'flag', field: 'gliss', value: 'port', label: '╱ Portamento' },
+    { kind: 'flag', field: 'arp', value: true, label: '⌇ Arpej' },
   ] },
 ];
 // key: öğe kimliği; name: bildirimlerde görünen ad (etiketin baştaki simgesi olmadan)
