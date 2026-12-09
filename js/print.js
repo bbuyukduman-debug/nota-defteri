@@ -16,7 +16,8 @@ const PAGE_W_MM = 180;                     // 210 − 2 × 15 mm yazı alanı
 export const SPACE_MM = 1.75;              // porte aralığı (porte yüksekliği 7 mm)
 const W = Math.floor(PAGE_W_MM / SPACE_MM); // satır genişliği (aralık)
 const MARKS = new Set(['slur', 'volta']);
-const FLOAT = new Set(['slur', 'volta', 'nav', 'text', 'hairpin']); // ölçüde yer kaplamayan işaretler
+const FLOAT = new Set(['slur', 'volta', 'nav', 'text', 'hairpin', 'ottava', 'pedal']); // ölçüde yer kaplamayan işaretler
+const SPAN = new Set(['hairpin', 'ottava', 'pedal']); // ucu bittiği notaya göre yeniden hesaplanan işaretler
 
 const MAX_STRETCH = 1.45;
 const SLOT = new Set(['note', 'rest', 'bar', 'clef', 'keysig', 'timesig']);
@@ -66,6 +67,8 @@ function spaceMeasure(m, courtesy = new Map()) {
     } else if (s.type === 'bar') {
       cursor += 0.2; items.push({ sym: s, x: cursor });
       cursor += s.kind === 'repStart' || s.kind === 'repBoth' ? 1.6 : 0.8; prevNote = null;
+    } else if (s.type === 'mrepeat') {
+      cursor += 2.4; items.push({ sym: s, x: cursor }); cursor += 2.4; prevNote = null;
     } else items.push({ sym: s, x: cursor });
   }
   for (const s of m.syms.filter(s => MARKS.has(s.type))) items.push({ sym: s, x: 0.3, mark: true });
@@ -77,7 +80,7 @@ function spaceMeasure(m, courtesy = new Map()) {
     } else { const barIt = items.find(it => it.sym.type === 'bar'); items.push({ sym: s, x: barIt ? barIt.x - 0.3 : cursor - 0.4, mark: true }); }
   }
   // yazı ve çatal: en yakın notayla birlikte (notaya göre kayması korunur, en çok 1,5 aralık)
-  for (const s of m.syms.filter(s => s.type === 'text' || s.type === 'hairpin')) {
+  for (const s of m.syms.filter(s => s.type === 'text' || SPAN.has(s.type))) {
     const near = items.filter(it => it.sym.type === 'note' || it.sym.type === 'rest').sort((a, b) => Math.abs(a.sym.x - s.x) - Math.abs(b.sym.x - s.x))[0];
     const x = near && Math.abs(near.sym.x - s.x) < 3 ? near.x + Math.max(-1.5, Math.min(1.5, s.x - near.sym.x)) : (s.x < (items[0] ? items[0].sym.x : 0) ? 0.3 : cursor - 0.4);
     items.push({ sym: s, x: Math.max(0.2, x), mark: true });
@@ -235,7 +238,7 @@ export function buildPrintDoc(doc) {
           if (s.type === 'clef') runClef = s.clef;
           const c = JSON.parse(JSON.stringify(s));
           delete c.ink;
-          if (c.type === 'hairpin') c._src = { staff: s.staff, endX: s.endX != null ? s.endX : s.x + 6 };
+          if (SPAN.has(c.type)) c._src = { staff: s.staff, endX: s.endX != null ? s.endX : s.x + 6 };
           c.id = id();
           idMap.set(s.id, c.id);
           c.staff = li;
@@ -261,7 +264,7 @@ export function buildPrintDoc(doc) {
   });
   for (const s of out.symbols) if (s.type === 'slur') { s.from = idMap.get(s.from); s.to = idMap.get(s.to); }
   // çatalın ucu: bittiği yerden önceki son notanın yeni yerine göre (başka satıra taşarsa satır sonunda biter)
-  for (const c of out.symbols) if (c.type === 'hairpin' && c._src) {
+  for (const c of out.symbols) if (SPAN.has(c.type) && c._src) {
     const { staff, endX } = c._src;
     delete c._src;
     const n = doc.symbols.filter(q => q.staff === staff && (q.type === 'note' || q.type === 'rest') && q.x <= endX + 0.01).sort((a, b) => b.x - a.x)[0];

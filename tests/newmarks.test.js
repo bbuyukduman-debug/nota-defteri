@@ -5,6 +5,7 @@ import { toMusicXML } from '../js/musicxml.js';
 import { importMusicXML } from '../js/importxml.js';
 import { layoutStaff, renderSheet } from '../js/render.js';
 import { checkMeasures } from '../js/measures.js';
+import { buildPrintDoc } from '../js/print.js';
 import { PALETTE_TABS, applyMark, relabelRehearsals } from '../js/palette.js';
 import { articMarks } from '../js/render.js';
 
@@ -166,6 +167,20 @@ const notesOf = d => d.symbols.filter(s => s.type === 'note').sort((a, b) => a.x
   const back = reimport(d);
   check('geri okumada çalma aynı', pitchesOf(back).map(p => p[0].soundBeats), [2.5, 1.5, 1, undefined]);
   check('paletin Diğer sekmesinde', PALETTE_TABS.find(t => t.id === 'more').items.some(i => i.type === 'pedal'), true);
+}
+
+// --- yazdırma ---
+{
+  const bar = (id, x) => ({ id, type: 'bar', staff: 0, x, kind: 'single' });
+  const d = doc([{ ps: [2] }, { ps: [4] }, { ps: [5] }], [bar('b1', 22), { id: 'r1', type: 'mrepeat', staff: 0, x: 25 }, bar('b2', 28),
+    { id: 'o1', type: 'ottava', staff: 0, x: 13.5, endX: 17.5, shift: 1 }, { id: 'p1', type: 'pedal', staff: 0, x: 13.5, endX: 20.5 }]);
+  const pd = buildPrintDoc(d);
+  const by = t => pd.symbols.find(s => s.type === t);
+  const ns = pd.symbols.filter(s => s.type === 'note').sort((a, b) => a.x - b.x);
+  const bs = pd.symbols.filter(s => s.type === 'bar').sort((a, b) => a.x - b.x);
+  check('yazdırmada ölçü tekrarı iki çizginin arasında, yer kaplar', by('mrepeat').x > bs[0].x + 1.5 && by('mrepeat').x < bs[1].x - 1.5, true);
+  check('yazdırmada 8va ikinci notada biter', by('ottava').x < ns[0].x && by('ottava').endX >= ns[1].x && by('ottava').endX < ns[2].x, true);
+  check('yazdırmada pedal üçüncü notaya uzanır', by('pedal').endX >= ns[2].x, true);
 }
 
 console.log(`Yeni işaretler: ${pass} geçti, ${fail} kaldı`);
