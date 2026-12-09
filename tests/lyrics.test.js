@@ -1,5 +1,6 @@
 // Güfte testleri: Türkçe heceleme, yazım kuralları, notalara dağıtma.
-import { syllabify, tokenize, detokenize, lyricTargets, applyLyrics, existingUnits, applyPlacements, keyStep } from '../js/lyrics.js';
+import { syllabify, tokenize, detokenize, lyricTargets, applyLyrics, existingUnits, applyPlacements, keyStep, getLyric, setLyric, versesOf, verseCount, verseStarts, lyricChars } from '../js/lyrics.js';
+import { renderSheet } from '../js/render.js';
 import { newDoc } from '../js/model.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -52,6 +53,49 @@ check('mevcut söz', existingUnits(lyricTargets(d, 'a')).length, 1);
   check('klavye saz: sonraki nota', keyStep(m, 'd', '', 'saz'), 'e');
   check('klavye saz: art arda', keyStep(m, 'e', 'xx', 'saz'), 'f');
   check('klavye saz: notalar sözsüz', L(), 'sa na gon . . ca . yor . son');
+}
+// --- birden çok kıta ---
+{
+  const m = newDoc('scroll');
+  const ids = 'abcdef'.split('');
+  ids.forEach((id, k) => m.symbols.push({ id, type: 'note', staff: 0, x: 10 + k * 3, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }] }));
+  const V = v => ids.map(id => { const l = getLyric(m.symbols.find(s => s.id === id), v); return !l ? '.' : l.cont ? '_' : l.text; }).join(' ');
+  applyLyrics(lyricTargets(m, 'a'), tokenize('gön-lüm şen ol-sun'));
+  check('tek kıta: sayı 1', verseCount(m), 1);
+  applyLyrics(lyricTargets(m, 'a'), tokenize('ey yâr_ gel'), 2);
+  check('2. kıta yazıldı', V(2), 'ey yâr _ gel . .');
+  check('1. kıta değişmedi', V(1), 'gön lüm şen ol sun .');
+  check('2. kıta notada verses içinde', m.symbols[0].verses, { 2: { text: 'ey', hyphen: false } });
+  check('kıta sayısı 2', verseCount(m), 2);
+  check('notanın kıtaları', versesOf(m.symbols[1]), [1, 2]);
+  check('2. kıta mevcut birimler', detokenize(existingUnits(lyricTargets(m, 'a'), 2)), 'ey yâr_ gel');
+  applyPlacements(m, [{ id: 'b', syl: { text: 'SA', hyphen: false } }, { id: 'e', syl: { text: 'NA', hyphen: false } }], 3);
+  check('3. kıta dokunarak', V(3), '. SA _ _ NA .');
+  check('3. kıta: diğerleri değişmedi', [V(1), V(2)], ['gön lüm şen ol sun .', 'ey yâr _ gel . .']);
+  let cur = 'a';
+  for (const [t, sep] of [['bir', ' '], ['iki', '-']]) cur = keyStep(m, cur, t, sep, 3);
+  check('3. kıta klavyeyle', V(3), 'bir iki _ _ NA .');
+  check('kıta başları', [...verseStarts(m)], [[1, 'a'], [2, 'a'], [3, 'a']]);
+  check('en uzun hece (aralık)', lyricChars(m.symbols[1]), 3);
+  applyLyrics(lyricTargets(m, 'a'), [], 2);
+  check('2. kıta silindi', V(2), '. . . . . .');
+  check('verses yalnız kalan kıtayı tutar', m.symbols[3].verses, { 3: { cont: true } });
+  setLyric(m.symbols[3], 3, null);
+  check('boşalan verses alanı silinir', 'verses' in m.symbols[3], false);
+  // çizim: her kıta ayrı satırda; numaralar yalnız seçenek açıkken
+  applyLyrics(lyricTargets(m, 'a'), tokenize('ey yâr'), 2);
+  const svgOf = () => renderSheet(m, 80, {}).staffSvgs[0];
+  let svg = svgOf();
+  check('çizim: üç kıta grubu', (svg.match(/data-verse="/g) || []).length, 3);
+  check('çizim: numara yok (varsayılan kapalı)', svg.includes('versenum'), false);
+  const yOf = v => +svg.split(`data-verse="${v}">`)[1].match(/y="([\d.]+)"/)[1];
+  check('çizim: 2. kıta 1. kıtanın altında', yOf(2) > yOf(1) && yOf(3) > yOf(2), true);
+  m.verseNums = true;
+  svg = svgOf();
+  check('çizim: numaralar açık', (svg.match(/versenum[^>]*>\d\./g) || []).length, 3);
+  const one = newDoc('scroll'); one.verseNums = true;
+  one.symbols.push({ id: 'x', type: 'note', staff: 0, x: 10, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }], lyric: { text: 'ah' } });
+  check('tek kıtada numara yok', renderSheet(one, 40, {}).staffSvgs[0].includes('versenum'), false);
 }
 console.log(`\nGüfte: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

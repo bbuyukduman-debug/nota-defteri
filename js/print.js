@@ -5,9 +5,10 @@
 // Tarayıcının yazdırma penceresinden "PDF olarak kaydet" seçilir.
 
 import { kunyeHtml, kunyeHeightMm } from './kunye.js';
-import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END } from './render.js';
+import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END, VERSE_GAP } from './render.js';
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
+import { lyricChars, versesOf } from './lyrics.js';
 import { isHeaderKeysig, clefAt, moveKeyAccs, beatsOf } from './model.js';
 
 const PAGE_H = 297;                        // A4 (mm)
@@ -49,7 +50,7 @@ function spaceMeasure(m, courtesy = new Map()) {
     if (s.type === 'note' && prevNote && Math.abs(s.x - prevNote.sym.x) < 0.8 && !(s.beam && s.beam === prevNote.sym.beam)) { items.push({ sym: s, x: prevNote.x }); continue; }
     if (s.type === 'note' || s.type === 'rest') {
       const pre = (courtesy.has(s.id) ? 2.1 : s.heads && s.heads.some(h => h.acc) ? 1.3 : 0) + (s.graces ? s.graces.length * 1.35 + 0.3 : 0);
-      const lyric = s.lyric && s.lyric.text ? [...s.lyric.text].length * 0.75 + 0.9 : 0;
+      const lc = s.type === 'note' ? lyricChars(s) : 0, lyric = lc ? lc * 0.75 + 0.9 : 0;
       const adv = Math.max(2.2 + 1.7 * Math.sqrt(beatsOf(s)), lyric);
       cursor += pre;
       const it = { sym: s, x: cursor };
@@ -278,7 +279,7 @@ export function buildPrintDoc(doc) {
 }
 
 /** Satırın dikey sınırları (porte aralığı): üst/alt taşan notalar, son parantezi, güfte */
-function lineExtent(lay, hasLyric) {
+function lineExtent(lay, verses) {
   let top = -1.8, bot = 5.4;
   for (const g of lay.geoms.values()) {
     if (!g.box) continue;
@@ -286,7 +287,7 @@ function lineExtent(lay, hasLyric) {
     bot = Math.max(bot, g.box.maxY + 0.4);
   }
   for (const t of lay.tuplets || []) { top = Math.min(top, t.box.minY - 0.4); bot = Math.max(bot, t.box.maxY + 0.4); }
-  if (hasLyric) bot = Math.max(bot, (lay.lyricY != null ? lay.lyricY : Math.min(8.3, Math.max(6.7, bot - 0.4 + 1.7))) + 0.8);
+  if (verses) bot = Math.max(bot, (lay.lyricY != null ? lay.lyricY : Math.min(8.3, Math.max(6.7, bot - 0.4 + 1.7))) + (verses - 1) * VERSE_GAP + 0.8);
   return { top, bot };
 }
 
@@ -333,8 +334,9 @@ export function printDoc(doc, container) {
 
   // satırlar: görünüm + yükseklik
   const lines = pdoc.staves.map((_, i) => {
-    const hasLyric = pdoc.symbols.some(s => s.staff === i && s.lyric && s.lyric.text);
-    const { top, bot } = lineExtent(res.layouts[i], hasLyric);
+    // satırdaki en alt kıta (sözü olmayan ara kıtalar da yer tutar: kıtalar her satırda aynı hizada)
+    const verses = Math.max(0, ...pdoc.symbols.filter(s => s.staff === i && s.type === 'note').flatMap(versesOf));
+    const { top, bot } = lineExtent(res.layouts[i], verses);
     const no = pdoc.measureNos[i];
     let svgBody = res.staffSvgs[i] + res.staffHeads[i];
     if (i > 0 && no) svgBody += `<g transform="translate(0 ${i * SYS_H + STAFF_TOP})"><text class="measno" x="0.6" y="-1.3">${no}</text></g>`;

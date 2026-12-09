@@ -89,12 +89,51 @@ export function lyricSeq(doc) {
 
 const readKey = s => s.staff * 1e6 + s.x;
 
+// ---------- kıtalar ----------
+// 1. kıta note.lyric'te (eski belgelerle aynı), 2. ve sonrakiler note.verses = { "2": {...}, "3": {...} } içinde.
+// Her kıtanın hece/tire/uzatma bilgisi kendine aittir.
+
+/** Notanın v. kıtadaki sözü (yoksa undefined) */
+export function getLyric(n, v = 1) {
+  return v === 1 ? n.lyric : n.verses ? n.verses[v] : undefined;
+}
+/** Notanın v. kıtadaki sözünü yaz; L boşsa (null/undefined) siler */
+export function setLyric(n, v, L) {
+  if (v === 1) { if (L) n.lyric = L; else delete n.lyric; return; }
+  if (L) { if (!n.verses) n.verses = {}; n.verses[v] = L; return; }
+  if (n.verses) { delete n.verses[v]; if (!Object.keys(n.verses).length) delete n.verses; }
+}
+/** Notanın sözlü kıta numaraları */
+export function versesOf(n) {
+  const out = n.lyric ? [1] : [];
+  if (n.verses) for (const k of Object.keys(n.verses)) if (n.verses[k]) out.push(+k);
+  return out.sort((a, b) => a - b);
+}
+/** Eserdeki en büyük kıta numarası (söz yoksa 0) */
+export function verseCount(doc) {
+  let m = 0;
+  for (const s of doc.symbols) if (s.type === 'note') for (const v of versesOf(s)) m = Math.max(m, v);
+  return m;
+}
+/** Aralıklandırma için notanın en uzun hecesinin harf sayısı */
+export function lyricChars(n) {
+  let m = 0;
+  for (const v of versesOf(n)) { const L = getLyric(n, v); if (L && L.text) m = Math.max(m, [...L.text].length); }
+  return m;
+}
+/** Her kıtanın ilk hecesini taşıyan notanın kimliği: Map(kıta → id) */
+export function verseStarts(doc) {
+  const out = new Map();
+  for (const n of lyricSeq(doc)) for (const v of versesOf(n)) { const L = getLyric(n, v); if (L && L.text && !out.has(v)) out.set(v, n.id); }
+  return out;
+}
+
 /**
  * Dokunarak yerleştirme. items: sırayla { id, syl: {text, hyphen} } (hece o notada başlar) ya da { id, gap: true }
  * (söz o notada kesilir, saz). Hece notasına yazılır; sonraki öğenin notasına kadarki notalar heceyi uzatır
  * (araya sus girerse uzatma orada biter); ara öğesinden sonraki notalar sözsüz kalır. Son öğeden sonrasına dokunulmaz.
  */
-export function applyPlacements(doc, items) {
+export function applyPlacements(doc, items, v = 1) {
   const seq = lyricSeq(doc);
   const idx = new Map(seq.map((n, i) => [n.id, i]));
   const rests = doc.symbols.filter(s => s.type === 'rest').map(readKey);
@@ -106,13 +145,12 @@ export function applyPlacements(doc, items) {
     for (let t = i; t < end; t++) {
       const n = seq[t];
       if (t === i) {
-        if (it.gap) delete n.lyric;
-        else n.lyric = { text: it.syl.text, hyphen: !!it.syl.hyphen };
+        setLyric(n, v, it.gap ? null : { text: it.syl.text, hyphen: !!it.syl.hyphen });
         continue;
       }
       const a = readKey(seq[t - 1]), b = readKey(n);
       if (!silent && rests.some(r => r > a && r < b)) silent = true;
-      if (silent) delete n.lyric; else n.lyric = { cont: true };
+      setLyric(n, v, silent ? null : { cont: true });
     }
   });
 }
@@ -123,35 +161,37 @@ export function applyPlacements(doc, items) {
  *   sep '-' → hece sonraki notaya uzatılır ve ondan sonrakine geçilir (hece boşsa bu nota uzatma olur)
  * Döndürür: yeni imleç notasının kimliği (sona gelindiyse null)
  */
-export function keyStep(doc, curId, text, sep) {
+export function keyStep(doc, curId, text, sep, v = 1) {
   const seq = lyricSeq(doc);
   let i = seq.findIndex(n => n.id === curId);
   if (i < 0) return null;
   const t = (text || '').trim(), n = seq[i];
   if (sep === 'saz') {
     // saz: bu nota sözsüz (önceki hecenin uzatması da biter)
-    delete n.lyric;
+    setLyric(n, v, null);
     i += 1;
   } else if (sep === '-') {
     if (t) {
-      n.lyric = { text: t, hyphen: false };
-      if (seq[i + 1]) seq[i + 1].lyric = { cont: true };
+      setLyric(n, v, { text: t, hyphen: false });
+      if (seq[i + 1]) setLyric(seq[i + 1], v, { cont: true });
       i += 2;
-    } else { n.lyric = { cont: true }; i += 1; }
+    } else { setLyric(n, v, { cont: true }); i += 1; }
   } else {
-    if (t) n.lyric = { text: t, hyphen: false };
-    else if (!(n.lyric && n.lyric.cont)) delete n.lyric;
+    const L = getLyric(n, v);
+    if (t) setLyric(n, v, { text: t, hyphen: false });
+    else if (!(L && L.cont)) setLyric(n, v, null);
     i += 1;
   }
   return seq[i] ? seq[i].id : null;
 }
 
 /** Başlangıç notasından itibaren mevcut söz birimleri (ilk sözsüz notaya kadar) */
-export function existingUnits(targets) {
+export function existingUnits(targets, v = 1) {
   const out = [];
   for (const n of targets) {
-    if (!n.lyric) break;
-    out.push(n.lyric.cont ? { cont: true } : { text: n.lyric.text, hyphen: !!n.lyric.hyphen });
+    const L = getLyric(n, v);
+    if (!L) break;
+    out.push(L.cont ? { cont: true } : { text: L.text, hyphen: !!L.hyphen });
   }
   return out;
 }
@@ -160,13 +200,13 @@ export function existingUnits(targets) {
  * Sözü notalara yaz. Eski sözün bu bölümünü temizler.
  * Döndürür: { placed, overflow } (overflow: sığmayan birim sayısı)
  */
-export function applyLyrics(targets, units) {
-  const oldLen = existingUnits(targets).length;
+export function applyLyrics(targets, units, v = 1) {
+  const oldLen = existingUnits(targets, v).length;
   const n = Math.min(units.length, targets.length);
   for (let i = 0; i < n; i++) {
     const u = units[i];
-    targets[i].lyric = u.cont ? { cont: true } : { text: u.text, hyphen: !!u.hyphen };
+    setLyric(targets[i], v, u.cont ? { cont: true } : { text: u.text, hyphen: !!u.hyphen });
   }
-  for (let i = n; i < Math.max(oldLen, n); i++) if (targets[i]) delete targets[i].lyric;
+  for (let i = n; i < Math.max(oldLen, n); i++) if (targets[i]) setLyric(targets[i], v, null);
   return { placed: n, overflow: units.length - n };
 }

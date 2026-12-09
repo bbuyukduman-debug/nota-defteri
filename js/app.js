@@ -1,7 +1,7 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
 import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS } from './model.js';
-import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END } from './render.js';
+import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
@@ -14,7 +14,7 @@ import { toMusicXML } from './musicxml.js';
 import * as Lib from './library.js';
 import { printDoc } from './print.js';
 import { makePdf, docImage } from './pdf.js';
-import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics, lyricSeq, applyPlacements, keyStep } from './lyrics.js';
+import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics, lyricSeq, applyPlacements, keyStep, getLyric, setLyric, verseCount } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
@@ -490,7 +490,9 @@ function render() {
   if (!spaceSigs.has(doc)) spaceSigs.set(doc, spacingSigs());
   const s = S();
   const w = sheetWidthPx();
-  const h = doc.staves.length * SYS_H * s;
+  // ikinci ve sonraki güfte kıtaları son satırın altına taşar: sayfa o kadar uzar
+  const nv = verseCount(doc);
+  const h = (doc.staves.length * SYS_H + (nv >= 2 ? (nv - 1) * VERSE_GAP + 0.6 : 0)) * s;
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
   scaleG.setAttribute('transform', `scale(${s})`);

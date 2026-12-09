@@ -4,6 +4,7 @@
 
 import { isHeaderKeysig, beatsOf } from './model.js';
 import { ACCS } from './accidentals.js';
+import { lyricChars } from './lyrics.js';
 
 const SLOT = new Set(['note', 'rest', 'bar', 'clef', 'keysig', 'timesig']);
 const LEAD = 1.3; // satırın nota alanı başından ilk notaya pay
@@ -11,7 +12,7 @@ export const EMPTY_MEASURE = 5; // boş ölçünün (iki çizgi arası, içinde 
 
 /** Notanın (ya da susun) kendinden sonraki yer payı */
 export function noteAdvance(s) {
-  const lyric = s.lyric && s.lyric.text ? [...s.lyric.text].length * 0.75 + 0.9 : 0;
+  const lc = s.type === 'note' ? lyricChars(s) : 0, lyric = lc ? lc * 0.75 + 0.9 : 0;
   return Math.max(2.2 + 1.7 * Math.sqrt(beatsOf(s)), lyric);
 }
 /** Notanın solunda arıza / çarpma payı */

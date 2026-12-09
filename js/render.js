@@ -4,6 +4,7 @@ import { HEAD_RX, yFromPos } from './recognizer.js';
 import { ACCS, glyphSvg } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W, SEGNO_GLYPH } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
+import { getLyric, verseCount, verseStarts } from './lyrics.js';
 import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS } from './model.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
@@ -11,6 +12,7 @@ const GRACE_STEP = 1.35; // çarpmalar arası
 
 export const SYS_H = 13;      // bir porte satırının yüksekliği
 export const STAFF_TOP = 4.5; // satır içinde üst çizginin konumu
+export const VERSE_GAP = 1.8; // güfte kıtaları arası dikey aralık
 const STEM_LEN = 3.5;
 const BEAM_COUNT = { '8': 1, '16': 2, '32': 3 };
 
@@ -731,6 +733,10 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
   };
   const isSel = id => id != null && (opts.selected === id || !!(opts.multi && opts.multi.has(id)));
   const courtesy = courtesyAccs(doc);
+  // güfte kıtaları; numaralar (1., 2.) yalnız eserde açılmışsa ve iki ya da daha çok kıta varsa
+  const nVerses = verseCount(doc);
+  const verseList = Array.from({ length: nVerses }, (_, i) => i + 1);
+  const vStarts = doc.verseNums && nVerses >= 2 ? verseStarts(doc) : null;
   // eserin son çizgisi kalın bitiş çizgisi olarak çizilir (openEnd: parça gösterimi, ör. veri toplamadaki örnek nota satırı)
   const finalBar = opts.openEnd ? null : autoFinalBar(doc);
   // ölçü denetimi: fazla/eksik vuruşlu ölçüler (yalnız ekranda)
@@ -997,37 +1003,38 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       g += `<g class="sym${sel}">${body}</g>`;
     }
 
-    // güfte: hece notanın altında ortalanır; kelime içinde tire, uzatılan hecede çizgi
-    const lyr = staffNotes.filter(q => q.sym.lyric);
-    if (lyr.length) {
-      const by = lay.lyricY;
-      const wOf = t => Math.max(0.6, [...t].length * 0.72);
+    // güfte: hece notanın altında ortalanır; kelime içinde tire, uzatılan hecede çizgi. Her kıta ayrı satırda.
+    const wOf = t => Math.max(0.6, [...t].length * 0.72);
+    for (const v of verseList) {
+      const lyr = staffNotes.filter(q => getLyric(q.sym, v));
+      if (!lyr.length) continue;
+      const by = lay.lyricY + (v - 1) * VERSE_GAP;
+      const Lof = q => getLyric(q.sym, v);
       let body = '';
       lyr.forEach((q, i) => {
-        const L = q.sym.lyric;
+        const L = Lof(q);
         if (L.cont) return;
         if (view && (q.sym.x < view.x0 - 12 || q.sym.x > view.x1 + 2)) return; // görünür pencerenin dışı
         const x = q.sym.x, w = wOf(L.text), end = x + w / 2;
+        if (vStarts && vStarts.get(v) === q.sym.id) body += `<text class="lyric versenum" x="${f(x - w / 2 - 0.35)}" y="${f(by)}" text-anchor="end">${v}.</text>`;
         body += `<text class="lyric" x="${f(x)}" y="${f(by)}" text-anchor="middle">${esc(L.text)}</text>`;
         let k = i + 1;
-        while (k < lyr.length && lyr[k].sym.lyric.cont) k++;
+        while (k < lyr.length && Lof(lyr[k]).cont) k++;
         const conts = lyr.slice(i + 1, k);
         const next = lyr[k];
         if (L.hyphen) {
-          const nx = next ? next.sym.x - wOf(next.sym.lyric.text) / 2 : end + 2.2;
-          const lastC = conts.length ? conts[conts.length - 1].sym.x : null;
+          const nx = next ? next.sym.x - wOf(Lof(next).text) / 2 : end + 2.2;
           if (nx - end > 0.7) {
             // uzun boşlukta birden çok tire
             const n = Math.max(1, Math.floor((nx - end) / 5));
             for (let t = 1; t <= n; t++) { const hx = end + (nx - end) * t / (n + 1); body += `<line class="lyricline" x1="${f(hx - 0.3)}" y1="${f(by - 0.42)}" x2="${f(hx + 0.3)}" y2="${f(by - 0.42)}"/>`; }
           }
-          void lastC;
         } else if (conts.length) {
           const x2 = conts[conts.length - 1].sym.x + 0.6;
           if (x2 > end + 0.3) body += `<line class="lyricline" x1="${f(end + 0.2)}" y1="${f(by)}" x2="${f(x2)}" y2="${f(by)}"/>`;
         }
       });
-      g += `<g class="lyrics">${body}</g>`;
+      g += `<g class="lyrics" data-verse="${v}">${body}</g>`;
     }
     // ölçü numaraları (tek porte): her ölçünün üstünde, ölçü çizgisinin hemen sağında
     if (opts.measureNos) for (const mn of opts.measureNos) {
