@@ -2,6 +2,7 @@
 // Notalar, suslar ve arızalar kalemle yazılır; palet yalnızca işaretler içindir. Belge biçimi değişmez:
 // paletten konanlar mevcut 'text', 'hairpin' sembolleri ve notanın artic dizisidir.
 import { toggleArtic } from './model.js';
+import { measureIndexAt, measureBounds } from './edit.js';
 
 const T = (text, place, extra = {}) => ({ kind: 'text', text, place, label: text, ...extra });
 
@@ -32,6 +33,7 @@ export const PALETTE_TABS = [
     { kind: 'span', type: 'ottava', shift: 1, label: '8va', name: '8va (bir oktav tiz)' },
     { kind: 'span', type: 'ottava', shift: -1, label: '8vb', name: '8vb (bir oktav pes)' },
     { kind: 'span', type: 'ottava', shift: 2, label: '15ma', name: '15ma (iki oktav tiz)' },
+    { kind: 'mrepeat', label: '𝄎 Ölçü tekrarı', name: 'Ölçü tekrarı' },
   ] },
 ];
 // key: öğe kimliği; name: bildirimlerde görünen ad (etiketin baştaki simgesi olmadan)
@@ -72,6 +74,17 @@ export function applyMark(doc, item, at, newId) {
     const had = n[item.field] === item.value;
     if (had) delete n[item.field]; else n[item.field] = item.value;
     return { ok: true, id: n.id, removed: had };
+  }
+  if (item.kind === 'mrepeat') { // boş ölçünün ortasına; önceki ölçü yinelenir
+    const start = at.start != null ? at.start : 0;
+    const i = measureIndexAt(doc, at.staff, at.x);
+    if (i === 0 && at.staff === 0) return { ok: false, msg: 'İlk ölçü tekrar edilemez: önce tekrarlanacak ölçüyü yazın' };
+    const { x0, x1 } = measureBounds(doc, at.staff, i, start);
+    const busy = doc.symbols.some(q => q.staff === at.staff && (q.type === 'note' || q.type === 'rest' || q.type === 'mrepeat') && q.x > x0 + 1e-6 && q.x < x1 - 1e-6);
+    if (busy) return { ok: false, msg: 'Ölçü tekrarını boş bir ölçüye koyun' };
+    const s = { id: newId(), type: 'mrepeat', staff: at.staff, x: Math.round((x1 < Infinity ? (x0 + x1) / 2 : x0 + 2.5) * 10) / 10 };
+    doc.symbols.push(s);
+    return { ok: true, id: s.id };
   }
   const x = snapX(doc, at.staff, at.x);
   if (item.kind === 'span') { // 8va/8vb/15ma, pedal: notanın hemen solundan başlar

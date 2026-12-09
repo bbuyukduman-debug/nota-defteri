@@ -36,6 +36,7 @@ export function migrate(d) {
   // artikülasyon: notada isteğe bağlı artic dizisi (ARTICS); yoksa artikülasyonsuzdur, dönüştürme gerekmez
   // glissando: notada isteğe bağlı gliss ('gliss' | 'port'), sonraki notaya kayar; yoksa yoktur
   // arpej: notada isteğe bağlı arp: true (akorun yanında dalgalı çizgi)
+  // ölçü tekrarı ({type:'mrepeat', staff, x}) yeni sembol türüdür; eski eserlerde yoktur
   if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
   if (!d || d.version >= 2) return d;
   d.version = 2;
@@ -233,6 +234,18 @@ export function buildEvents(doc) {
       if (keyRaw) keyMap = keyMapOf(keyRaw.sym, keyRaw.clef);
     }
     if (s.type === 'clef') { curClef = s.clef; i++; continue; } // satır ortasında anahtar değişikliği
+    if (s.type === 'mrepeat') { // ölçü tekrarı: önceki ölçünün nota/sus olayları yinelenir (çalan sembol: tekrar işareti)
+      let b1 = -1, b0 = -1;
+      for (let k = events.length - 1; k >= 0; k--) if (events[k].kind === 'bar') { if (b1 < 0) b1 = k; else { b0 = k; break; } }
+      if (b1 >= 0) for (const e of events.slice(b0 + 1, b1)) {
+        if (e.kind !== 'note' && e.kind !== 'rest') continue;
+        const c = { ...e, time, syms: [s], staff: s.staff, mrep: true, pitches: e.pitches.map(p => { const q = { ...p, symId: s.id }; delete q.tieStart; delete q.tieCont; delete q.soundBeats; return q; }) };
+        if (e.graces) c.graces = e.graces.map(g => ({ ...g }));
+        events.push(c);
+        time += c.beats;
+      }
+      i++; continue;
+    }
     const clef = curClef;
     if (s.type === 'bar') {
       measureAcc = {};

@@ -296,6 +296,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   let curBeam = null;
   let lyricCarry = false;   // önceki hece kelime içinde ya da uzatmalı → sözsüz notalar devam (cont)
   let pendingRepStart = false, pendingVolta = null, voltaOpen = null;
+  let mrepActive = false;    // ölçü tekrarı süren ölçüler: notaları alınmaz, tekrar işareti konur
 
   const startLine = (withKey) => {
     line++;
@@ -322,6 +323,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
         if (nc !== clef) { clef = nc; if (line >= 0) needLine = true; }
       }
       if (num(at, 'staves') > 1) hasStaff2 = true;
+      for (const ms of kids(at, 'measure-style')) for (const r of kids(ms, 'measure-repeat')) mrepActive = r.attrs.type === 'start';
     }
     if (keyChanged && line >= 0) needLine = true;
     // ölçü genişliği (notaları yerleştirirken kullanılan hesapla aynı): sığmıyorsa yeni satır
@@ -399,6 +401,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
         continue;
       }
       if (el.name !== 'note') continue;
+      if (mrepActive) continue;
       seenNoteM = true;
       if (kid(el, 'cue')) continue;
       const v = txt(el, 'voice') || '1';
@@ -506,6 +509,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
     if (pendingDirs.length) flushDirs(cursor - 0.4);
     if (multiVoice && !warnings.some(w => w.includes('ses'))) warnings.push('Birden çok ses (voice) var; yalnız ilk ses alındı.');
 
+    if (mrepActive) { place({ id: nid(), type: 'mrepeat', staff: line, x: cursor + 1.6 }); cursor += 3.6; }
     // sağ ölçü çizgisi
     let kind = 'single';
     for (const bl of kids(meas, 'barline')) {

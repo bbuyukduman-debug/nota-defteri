@@ -1888,6 +1888,7 @@ function openEditor() {
   } else if (s.type === 'hairpin') info = (s.kind === 'dim' ? 'Decrescendo çatalı (>)' : 'Crescendo çatalı (<)') + ' · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın';
   else if (s.type === 'ottava') info = `${OTTAVA_LABELS[s.shift || 1]} · ${(s.shift || 1) > 0 ? (s.shift === 2 ? 'iki oktav tiz' : 'bir oktav tiz') : 'bir oktav pes'} çalınır · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın`;
   else if (s.type === 'pedal') info = 'Pedal · altındaki sesler pedalın sonuna kadar uzar · uçlarından sürükleyerek uzatın ya da kısaltın';
+  else if (s.type === 'mrepeat') info = 'Ölçü tekrarı · bir önceki ölçü yeniden çalınır';
   else if (s.type === 'volta') info = `${s.n}. son`;
   else if (s.type === 'nav') info = s.kind === 'segno' ? 'Senyö' : s.kind === 'coda' ? 'Coda' : s.kind === 'dc' ? 'D.C. (başa dön)' : `${s.text || 'Son'} (dönüşten sonra burada biter)`;
   else if (s.type === 'bar') {
@@ -2472,7 +2473,7 @@ function renderPalette() {
   const it = palArmed && paletteItem(palArmed);
   $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
     : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Kement seçimi varken dokunmak hepsine ekler.'
-    : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır. 8va gibi çizgiler Seç modunda uçlarından uzatılır.'
+    : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır. 8va gibi çizgiler Seç modunda uçlarından uzatılır. Ölçü tekrarı boş ölçüye konur.'
     : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
 }
 function setPalette(open) {
@@ -2494,7 +2495,7 @@ function placeMark(item, pt) {
   finalizeGroup();
   const { staff, lp, hit } = hitTest(pt);
   if (lp.x < CLEF_END) { toast('İşareti ölçülerin içine koyun'); return false; }
-  const at = { staff, x: lp.x, note: hit && hit.g.sym.type === 'note' ? hit.g.sym : null };
+  const at = { staff, x: lp.x, start: musicStartOf(staff), note: hit && hit.g.sym.type === 'note' ? hit.g.sym : null };
   if (item.kind === 'artic' || item.kind === 'flag') {
     const n = at.note || markNoteNear(doc, staff, lp.x);
     if (!n) { toast('Bu işareti bir notanın üstüne bırakın'); return false; }

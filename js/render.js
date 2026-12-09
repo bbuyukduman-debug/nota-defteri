@@ -266,6 +266,9 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       }
       if (g.hasStem) { minY = Math.min(minY, g.tip); maxY = Math.max(maxY, g.tip); if (!g.beamed && BEAM_COUNT[s.dur]) maxX = Math.max(maxX, g.stemX + 1.2); }
       box = { minX, maxX, minY, maxY };
+    } else if (s.type === 'mrepeat') {
+      box = { minX: s.x - 1.4, maxX: s.x + 1.4, minY: 0.2, maxY: 3.8 };
+      geoms.set(s.id, { type: 'mrepeat', sym: s });
     } else if (s.type === 'rest') {
       box = { minX: s.x - 0.8, maxX: s.x + 0.8 + (s.dots ? 0.8 : 0), minY: 0.3, maxY: 3.7 };
       geoms.set(s.id, { type: 'rest', sym: s });
@@ -496,6 +499,12 @@ export function spanSvg(s, geo) {
   const tw = label.length * 0.72 + 0.3, hook = up ? 0.8 : -0.8;
   return `<text class="stext b i" x="${f(x1)}" y="${f(y + 0.5)}">${label}</text>` +
     (x2 > x1 + tw + 0.3 ? `<path d="M${f(x1 + tw)} ${f(y)} L${f(x2)} ${f(y)} L${f(x2)} ${f(y + hook)}" fill="none" stroke="currentColor" stroke-width="0.1" stroke-dasharray="0.5 0.35"/>` : '');
+}
+
+/** Ölçü tekrarı işareti: eğik kalın çizgi, iki yanında nokta */
+export function mrepeatSvg(x) {
+  return `<polygon points="${f(x - 1.0)},3 ${f(x - 0.45)},3 ${f(x + 1.0)},1 ${f(x + 0.45)},1" fill="currentColor"/>` +
+    `<circle cx="${f(x - 0.75)}" cy="1.5" r="0.25" fill="currentColor"/><circle cx="${f(x + 0.75)}" cy="2.5" r="0.25" fill="currentColor"/>`;
 }
 
 /** Glissando (dalgalı) ya da portamento (düz) çizgisi */
@@ -854,6 +863,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
             for (let k = 0; k < s.dots; k++) body += `<circle cx="${f(dx + k * 0.5)}" cy="${f(dy)}" r="0.18" fill="currentColor"/>`;
           }
         }
+      } else if (geo.type === 'mrepeat') {
+        body += mrepeatSvg(s.x);
       } else if (geo.type === 'rest') {
         body += restSvg(s.dur, s.x);
         if (s.dots) body += `<circle cx="${f(s.x + 1.0)}" cy="1.5" r="0.18" fill="currentColor"/>`;

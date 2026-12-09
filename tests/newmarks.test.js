@@ -4,6 +4,8 @@ import { newDoc, migrate, buildEvents } from '../js/model.js';
 import { toMusicXML } from '../js/musicxml.js';
 import { importMusicXML } from '../js/importxml.js';
 import { layoutStaff, renderSheet } from '../js/render.js';
+import { checkMeasures } from '../js/measures.js';
+import { PALETTE_TABS, applyMark } from '../js/palette.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -84,6 +86,32 @@ const notesOf = d => d.symbols.filter(s => s.type === 'note').sort((a, b) => a.x
   const x15 = toMusicXML(doc([{ ps: [4] }], [ot(13.5, 18, 2)])), x8b = toMusicXML(doc([{ ps: [4] }], [ot(13.5, 18, -1)]));
   check('15ma ve 8vb MusicXML', [x15.includes('type="down" size="15"'), x8b.includes('type="up" size="8"')], [true, true]);
   check('15ma geri okuma', reimport(doc([{ ps: [4] }], [ot(13.5, 18, 2)])).symbols.find(s => s.type === 'ottava').shift, 2);
+}
+
+// --- ölçü tekrarı ---
+{
+  const bar = (id, x) => ({ id, type: 'bar', staff: 0, x, kind: 'single' });
+  const ts = { id: 'ts', type: 'timesig', staff: 0, x: 1, num: 2, den: 4 };
+  const d = doc([{ ps: [2] }, { ps: [4], dur: '8' }, { ps: [5], dur: '8' }], [ts, bar('b1', 22), { id: 'r1', type: 'mrepeat', staff: 0, x: 25 }, bar('b2', 28), { id: 'r2', type: 'mrepeat', staff: 0, x: 31 }, bar('b3', 34)]);
+  const ev = buildEvents(d).filter(e => e.kind === 'note');
+  check('iki tekrar: notalar üç kez çalar', ev.map(e => e.pitches[0].midi), [0, 1, 2, 0, 1, 2, 0, 1, 2].map(i => ev[i].pitches[0].midi));
+  check('zamanlar ardışık', ev.map(e => e.time), [0, 1, 1.5, 2, 3, 3.5, 4, 5, 5.5]);
+  check('çalan sembol tekrar işareti', ev.slice(3).map(e => e.syms[0].id), ['r1', 'r1', 'r1', 'r2', 'r2', 'r2']);
+  check('ölçü denetimi tekrar ölçüsünü tam sayar', checkMeasures(d).filter(m => m.closed).map(m => m.beats), [2, 2, 2]);
+  check('çizilir', renderSheet(d, 60).svg.includes('<polygon points="24,3'), true);
+  const xml = toMusicXML(d);
+  check('MusicXML measure-repeat', [xml.includes('<measure-repeat type="start">1</measure-repeat>'), xml.includes('<rest measure="yes"/><duration>'), (xml.match(/<measure-repeat type="start">/g) || []).length], [true, true, 1]);
+  const back = reimport(d);
+  check('geri okuma: iki tekrar, üç nota', [back.symbols.filter(s => s.type === 'mrepeat').length, notesOf(back).length], [2, 3]);
+  check('geri okumada çalma aynı', buildEvents(back).filter(e => e.kind === 'note').map(e => e.pitches[0].midi), ev.map(e => e.pitches[0].midi));
+  // palet: boş ölçüye, ilk ölçüye değil, dolu ölçüye değil
+  const item = PALETTE_TABS.find(t => t.id === 'more').items.find(i => i.kind === 'mrepeat');
+  const e = doc([{ ps: [2] }, { ps: [4] }], [bar('b1', 20), bar('b2', 30)]);
+  let n = 100; const nid = () => 's' + n++;
+  check('ilk ölçüye konmaz', applyMark(e, item, { staff: 0, x: 15, start: 10 }, nid).ok, false);
+  const r = applyMark(e, item, { staff: 0, x: 23, start: 10 }, nid);
+  check('boş ölçünün ortasına', [r.ok, e.symbols.at(-1).type, e.symbols.at(-1).x], [true, 'mrepeat', 25]);
+  check('dolu ölçüye konmaz', applyMark(e, item, { staff: 0, x: 26, start: 10 }, nid).msg, 'Ölçü tekrarını boş bir ölçüye koyun');
 }
 
 console.log(`Yeni işaretler: ${pass} geçti, ${fail} kaldı`);

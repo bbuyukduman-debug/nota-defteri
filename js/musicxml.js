@@ -274,7 +274,16 @@ export function toMusicXML(doc) {
     }
     for (const d of m.navStart) xml += `      ${d}
 `;
-    for (const ev of m.evs) {
+    // ölçü tekrarı: işaret + ölçü boyu sus (çalınan notalar önceki ölçüdedir)
+    const isRep = mm => !!mm && mm.evs.length > 0 && mm.evs.every(e => e.mrep);
+    if (isRep(m) !== isRep(measures[mi - 1])) xml += isRep(m) ? '      <attributes><measure-style><measure-repeat type="start">1</measure-repeat></measure-style></attributes>\n'
+      : '      <attributes><measure-style><measure-repeat type="stop"/></measure-style></attributes>\n';
+    if (isRep(m)) {
+      for (const ev of m.evs) for (const d of dirsBefore.get(ev) || []) xml += `      ${d}\n`;
+      xml += `      <note><rest measure="yes"/><duration>${Math.round(m.evs.reduce((a, e) => a + e.beats, 0) * DIV)}</duration><voice>1</voice></note>\n`;
+      for (const ev of m.evs) for (const d of dirsAfter.get(ev) || []) xml += `      ${d}\n`;
+    }
+    for (const ev of isRep(m) ? [] : m.evs) {
       for (const d of dirsBefore.get(ev) || []) xml += `      ${d}
 `;
       const clef = ev.clef || (doc.staves[ev.staff] || {}).clef || 'treble';
