@@ -312,6 +312,31 @@ export function buildEvents(doc) {
   applyOttava(doc, events); // önce oktav: glissando kaydırılmış perdeye kayar
   applyGliss(events);
   applyArp(events);
+  applyPedal(doc, events);
+  return events;
+}
+
+/** Pedal ({type:'pedal', x, endX}): altında basılan sesler pedalın bittiği yere kadar uzar (pitch.soundBeats) */
+export function applyPedal(doc, events) {
+  const peds = doc.symbols.filter(s => s.type === 'pedal');
+  if (!peds.length) return events;
+  const key = (staff, x) => staff * 1e6 + x;
+  const mus = events.filter(e => e.kind === 'note' || e.kind === 'rest');
+  const last = mus[mus.length - 1], total = last ? last.time + last.beats : 0;
+  for (const pd of peds) {
+    const end = key(pd.staff, spanEnd(pd));
+    const after = mus.find(e => key(e.syms[0].staff, e.syms[0].x) > end + 0.3);
+    const endTime = after ? after.time : total;
+    for (const ev of mus) {
+      const s = ev.syms[0];
+      if (ev.kind !== 'note' || s.staff !== pd.staff || s.x < pd.x - 0.3 || s.x > spanEnd(pd) + 0.3) continue;
+      for (const p of ev.pitches) {
+        if (p.tieCont) continue;
+        p.soundBeats = Math.max(p.soundBeats ?? p.beats, endTime - ev.time);
+        p.len = 1.0;
+      }
+    }
+  }
   return events;
 }
 

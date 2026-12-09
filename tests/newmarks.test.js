@@ -150,5 +150,23 @@ const notesOf = d => d.symbols.filter(s => s.type === 'note').sort((a, b) => a.x
   check('paletin Artikülasyon sekmesinde', PALETTE_TABS.find(t => t.id === 'artic').items.map(i => i.artic).slice(-2), ['downbow', 'upbow']);
 }
 
+// --- pedal ---
+{
+  const ped = { id: 'p1', type: 'pedal', staff: 0, x: 13.5, endX: 21 };
+  const d = doc([{ ps: [2] }, { ps: [4], dur: '8' }, { ps: [6] }, { ps: [5] }], [ped]);
+  const ps = pitchesOf(d);
+  check('pedal altındaki sesler pedalın sonuna kadar uzar', ps.map(p => p[0].soundBeats), [2.5, 1.5, 1, undefined]);
+  check('pedalsız eser değişmez', pitchesOf(doc([{ ps: [2] }])).map(p => p[0].soundBeats), [undefined]);
+  const lay = layoutStaff(d, 0), g = lay.geoms.get('p1');
+  check('portenin altında', !!g && g.type === 'pedal' && g.box.minY > 4, true);
+  check('Ped. yazısı', renderSheet(d, 60).svg.includes('>Ped.</text>'), true);
+  const xml = toMusicXML(d);
+  check('MusicXML pedal', [xml.includes('<pedal type="start" line="yes" sign="yes"/>'), xml.includes('<pedal type="stop" line="yes" sign="no"/>')], [true, true]);
+  check('bitiş üçüncü notanın ardında', xml.slice(0, xml.indexOf('<pedal type="stop"')).split('<note>').length - 1, 3);
+  const back = reimport(d);
+  check('geri okumada çalma aynı', pitchesOf(back).map(p => p[0].soundBeats), [2.5, 1.5, 1, undefined]);
+  check('paletin Diğer sekmesinde', PALETTE_TABS.find(t => t.id === 'more').items.some(i => i.type === 'pedal'), true);
+}
+
 console.log(`Yeni işaretler: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

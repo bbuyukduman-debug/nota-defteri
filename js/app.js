@@ -2473,7 +2473,7 @@ function renderPalette() {
   const it = palArmed && paletteItem(palArmed);
   $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
     : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Kement seçimi varken dokunmak hepsine ekler.'
-    : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır. 8va gibi çizgiler Seç modunda uçlarından uzatılır. Ölçü tekrarı boş ölçüye konur.'
+    : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır. 8va ve pedal çizgileri Seç modunda uçlarından uzatılır. Ölçü tekrarı boş ölçüye konur.'
     : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
 }
 function setPalette(open) {

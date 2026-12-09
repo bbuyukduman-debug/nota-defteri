@@ -37,6 +37,7 @@ export const PALETTE_TABS = [
     { kind: 'span', type: 'ottava', shift: -1, label: '8vb', name: '8vb (bir oktav pes)' },
     { kind: 'span', type: 'ottava', shift: 2, label: '15ma', name: '15ma (iki oktav tiz)' },
     { kind: 'mrepeat', label: '𝄎 Ölçü tekrarı', name: 'Ölçü tekrarı' },
+    { kind: 'span', type: 'pedal', label: 'Ped. Pedal', name: 'Pedal' },
   ] },
 ];
 // key: öğe kimliği; name: bildirimlerde görünen ad (etiketin baştaki simgesi olmadan)
