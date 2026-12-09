@@ -27,7 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -787,6 +787,11 @@ svg.addEventListener('pointerdown', e => {
   if (mode === 'select') {
     if (pasteArmed) { pasteAt(pt); return; }
     try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+    // seçili ölçülerin bandından tutulursa: yana sürükleyerek taşı (nota başından dikey sürükleme perde olur)
+    if (barOn() && inBarSel(pt)) {
+      current = { id: e.pointerId, meas: true, x0: pt.x, y0: pt.y, tap: pt, nh: noteHeadAt(pt), rect, el: null };
+      return;
+    }
     // seçili yazı/çatal: sürükleyerek taşı
     const hs = selected && hitTest(pt).hit;
     const ss = hs && hs.id === selected ? hs.g.sym : null;
@@ -856,6 +861,7 @@ svg.addEventListener('pointermove', e => {
     for (const p of current.pts) eraseAt(p);
   }
   if (current.pitch) { pitchDragMove(current, eventPoint(e, current.rect)); return; }
+  if (current.meas) { measDragMove(current, eventPoint(e, current.rect)); return; }
   if (current.drag) {
     const c = current, dx = eventPoint(e, c.rect).x - c.x0;
     if (!c.moved && Math.abs(dx) < 0.3) return;
@@ -899,6 +905,7 @@ function finishCurrent() {
   if (!st) return;
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
+  if (st.meas) { measDragEnd(st); return; }
   if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) { st.el.remove(); commitErase(); return; }
   if (st.pts.length < 2) { st.el.remove(); return; }
@@ -932,6 +939,7 @@ function endPointer(e) {
   current = null;
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
+  if (st.meas) { measDragEnd(st); return; }
   if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) {
     st.el.remove();
@@ -1346,13 +1354,57 @@ function selectMeasures() {
 function clearBarSel() { barSel = null; multi = new Set(); render(); updateMultiBar(); }
 /** Seçili ölçülerin arkasındaki bant */
 function barSelSvg() {
-  if (!barOn()) return '';
+  const b = barSelBox();
+  return b ? `<rect class="barsel" x="${b.x0}" y="${b.y}" width="${b.x1 - b.x0}" height="${b.h}" rx="0.3"/>` : '';
+}
+/** Seçili ölçülerin bandı (svg koordinatı) */
+function barSelBox() {
+  if (!barOn()) return null;
   const { staff, a, b } = barSel, st = musicStartOf(staff);
   const m0 = measureBounds(doc, staff, Math.min(a, b), st), m1 = measureBounds(doc, staff, Math.max(a, b), st);
-  if (!isFinite(m0.x0)) return '';
+  if (!isFinite(m0.x0)) return null;
   const x1 = isFinite(m1.x1) ? m1.x1 : Math.max(m0.x0 + 4, lastX() + 1.5);
-  const y = staff * SYS_H + STAFF_TOP - 1;
-  return `<rect class="barsel" x="${m0.x0}" y="${y}" width="${x1 - m0.x0}" height="6" rx="0.3"/>`;
+  return { staff, x0: m0.x0, x1, y: staff * SYS_H + STAFF_TOP - 1, h: 6, closed: isFinite(m1.x1) };
+}
+function inBarSel(pt) {
+  const b = barSelBox();
+  return !!b && pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y && pt.y <= b.y + b.h;
+}
+// ---------- seçili ölçüleri sürükleyerek taşıma ----------
+function measDragMove(c, pt) {
+  const dx = pt.x - c.x0, dy = pt.y - c.y0;
+  if (!c.dir) {
+    if (Math.hypot(dx, dy) < 0.6) return;
+    if (Math.abs(dy) > Math.abs(dx) && c.nh) { // dikey: seçili notaların perdesi
+      current = { id: c.id, pitch: true, nh: c.nh, y0: c.y0, tap: c.tap, steps: 0, snap: null, rect: c.rect, t0: Date.now() };
+      pitchDragMove(current, pt);
+      return;
+    }
+    c.dir = 'move';
+    c.box = barSelBox();
+    c.el = document.createElementNS(NS, 'g');
+    inkG.appendChild(c.el);
+  }
+  const b = c.box, lo = Math.min(barSel.a, barSel.b), hi = Math.max(barSel.a, barSel.b);
+  const gap = measureGapAt(doc, b.staff, dx < 0 ? b.x0 + dx : b.x1 + dx, musicStartOf(b.staff));
+  const ok = b.closed && (gap < lo || gap > hi + 1);
+  c.gap = ok ? gap : null;
+  const gx = gap === 0 ? musicStartOf(b.staff) : measureBounds(doc, b.staff, gap - 1, musicStartOf(b.staff)).x1;
+  c.el.innerHTML = `<rect class="barghost" x="${b.x0 + dx}" y="${b.y}" width="${b.x1 - b.x0}" height="${b.h}" rx="0.3"/>`
+    + (ok ? `<line class="bardrop" x1="${gx}" y1="${b.y - 0.8}" x2="${gx}" y2="${b.y + b.h + 0.8}"/>` : '');
+}
+function measDragEnd(c) {
+  if (c.el) c.el.remove();
+  if (!c.dir) { handleSelectTap(c.tap); return; }
+  if (c.gap == null) { if (!c.box.closed) toast('Son ölçünün çizgisi yok — taşımak için önce ölçü çizgisi çizin', true); return; }
+  const { staff, a, b } = barSel;
+  pushUndo();
+  const r = moveMeasures(doc, staff, a, b, c.gap, musicStartOf(staff));
+  if (!r) { undoStack.pop(); updateUndoButtons(); return; }
+  changed();
+  barSel = { staff, a: r.a, b: r.b };
+  selectMeasures();
+  toast(`${r.b - r.a + 1} ölçü taşındı`);
 }
 function barEditAllowed() {
   if (isScroll(doc)) return true;

@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt } from '../js/edit.js';
 import { respaceRow, EMPTY_MEASURE } from '../js/spacing.js';
 
 let pass = 0, fail = 0;
@@ -269,6 +269,18 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   d = mk();
   removeMeasures(d, 0, 0, 0, START);
   check('ilk ölçüyü kaldırma: ölçü işareti kalır', [d.symbols.some(s => s.id === 'ts'), x('n2'), x('b2')], [true, 7, 9]);
+
+  // ölçü taşıma
+  d = mk();
+  check('bırakma sınırı: en yakın çizgi', [measureGapAt(d, 0, 5.4, START), measureGapAt(d, 0, 11, START), measureGapAt(d, 0, 30, START)], [0, 2, 3]);
+  check('yerinde bırakma: değişiklik yok', [moveMeasures(d, 0, 1, 1, 1, START), moveMeasures(d, 0, 1, 1, 2, START), x('n2')], [null, null, 10]);
+  const r1 = moveMeasures(d, 0, 0, 0, 2, START);
+  check('ilk ölçü sağa: yer değiştirir, ölçü işareti kalır', [r1, x('n1'), x('b1'), x('n2'), x('b2'), x('ts'), !!d.symbols.find(s => s.id === 'b1').auto], [{ a: 1, b: 1 }, 10, 12, 7, 9, 4, false]);
+  d = mk();
+  const r2 = moveMeasures(d, 0, 2, 2, 0, START);
+  check('son ölçü başa: yazı ve yay onunla gider, bitiş çizgisi sonda kalır', [r2, x('n3'), x('tx'), x('b3'), x('n1'), x('n2'), x('b2'), d.symbols.find(s => s.id === 'b3').kind, d.symbols.find(s => s.id === 'b2').kind, d.symbols.some(s => s.id === 'sl')], [{ a: 0, b: 0 }, 7, 7.2, 9, 10, 14, 16, 'single', 'final', true]);
+  d = mk();
+  check('iki ölçü birlikte başa', [moveMeasures(d, 0, 1, 2, 0, START), x('n2'), x('n3'), x('n1'), x('b1')], [{ a: 0, b: 1 }, 7, 11, 14, 16]);
 
   // sabit aralık: boş ölçü içine yazılabilecek kadar geniş kalır
   d = newDoc('scroll');

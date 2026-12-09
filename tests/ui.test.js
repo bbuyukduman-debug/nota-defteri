@@ -40,5 +40,7 @@ check('boş eser ipucu', app.includes('class="emptyhint"'), true);
 }
 // kement seçimiyle dokunuş çoğaltır; parmak dokunuşu seçimi bırakır
 check('dokunarak çoğaltma', app.includes('if (multi.size && !barOn()) { cloneAt(pt); return; }') && app.includes('function cloneAt(pt)'), true);
+// seçili ölçüler banttan tutulup sürüklenerek taşınır
+check('ölçü sürükleme', app.includes('if (barOn() && inBarSel(pt))') && /function measDragEnd\(c\)[\s\S]*moveMeasures\(doc/.test(app) && html.includes('sürükleyerek taşıyın'), true);
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

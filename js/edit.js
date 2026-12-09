@@ -340,6 +340,69 @@ export function removeMeasures(doc, staff, i0, i1, start) {
   return ids.size;
 }
 
+/** Sembolü (yazısı, çatal ucu ve mürekkebiyle) d kadar kaydır */
+const r3 = v => Math.round(v * 1000) / 1000;
+function shiftSym(s, d) {
+  s.x = r3(s.x + d);
+  if (s.endX != null) s.endX = r3(s.endX + d);
+  if (s.ink) s.ink = s.ink.map(st => st.map(([px, py]) => [px + d, py]));
+}
+/** x0..x1 aralığındaki ölçü çizgilerini sabitle (otomatik çizgiler taşınan ölçülerle karışmasın) */
+function pinBars(doc, staff, x0, x1) {
+  for (const s of doc.symbols) if (s.type === 'bar' && s.staff === staff && s.x >= x0 - 1e-6 && s.x <= x1 + 1e-6) delete s.auto;
+}
+
+/** Bitiş çizgisi eserin sonunda kalsın: sondaki ölçü yer değiştirdiyse çizgi türleri takas edilir */
+function keepFinal(oldEnd, newEnd) {
+  if (!oldEnd || !newEnd || oldEnd === newEnd || oldEnd.kind !== 'final') return;
+  oldEnd.kind = newEnd.kind === 'final' ? 'single' : newEnd.kind;
+  newEnd.kind = 'final';
+}
+
+/**
+ * Bırakma yeri: x'e en yakın ölçü sınırı (0 = ilk ölçünün önü, k = k'ıncı kapanış çizgisinin ardı).
+ * Açık son ölçünün sonu sınır sayılmaz.
+ */
+export function measureGapAt(doc, staff, x, start) {
+  const xs = [start, ...barXs(doc, staff)];
+  let best = 0;
+  xs.forEach((v, i) => { if (Math.abs(v - x) < Math.abs(xs[best] - x)) best = i; });
+  return best;
+}
+
+/**
+ * i0..i1 ölçülerini (içerik ve kapanış çizgisiyle) gap sınırına taşı; aradaki ölçüler yer değiştirir.
+ * gap: taşımadan önceki sıraya göre sınır (measureGapAt). Döndürür: taşınan ölçülerin yeni { a, b } aralığı
+ * ya da null (yer değişmiyorsa ya da son ölçü kapalı değilse).
+ */
+export function moveMeasures(doc, staff, i0, i1, gap, start) {
+  const lo = Math.min(i0, i1), hi = Math.max(i0, i1), n = hi - lo + 1;
+  const bars = barXs(doc, staff);
+  if (gap >= lo && gap <= hi + 1) return null;
+  if (hi >= bars.length || gap > bars.length) return null; // açık (çizgisiz) son ölçü taşınmaz
+  const x0 = lo === 0 ? start : bars[lo - 1], x1 = bars[hi], W = x1 - x0;
+  const xt = gap === 0 ? start : bars[gap - 1];
+  const moving = measureRangeIds(doc, staff, lo, hi, start);
+  const lastBar = () => doc.symbols.filter(s => s.type === 'bar' && s.staff === staff).reduce((m, s) => !m || s.x > m.x ? s : m, null);
+  const endBar = lastBar();
+  const inRange = (s, a, b) => s.staff === staff && s.type !== 'slur' && typeof s.x === 'number' && !isHeaderKeysig(s)
+    && !(s.type === 'timesig' && s.x < start) && s.x > a + 1e-6 && s.x <= b + 1e-6;
+  pinBars(doc, staff, Math.min(x0, xt), Math.max(x1, xt));
+  if (gap > hi) {
+    // sağa: aradakiler W sola, seçim aradakilerin genişliği kadar sağa
+    const others = doc.symbols.filter(s => !moving.has(s.id) && inRange(s, x1, xt));
+    for (const s of doc.symbols) if (moving.has(s.id) && s.type !== 'slur') shiftSym(s, xt - x1);
+    for (const s of others) shiftSym(s, -W);
+    keepFinal(endBar, lastBar());
+    return { a: gap - n, b: gap - 1 };
+  }
+  const others = doc.symbols.filter(s => !moving.has(s.id) && inRange(s, xt, x0));
+  for (const s of doc.symbols) if (moving.has(s.id) && s.type !== 'slur') shiftSym(s, xt - x0);
+  for (const s of others) shiftSym(s, W);
+  keepFinal(endBar, lastBar());
+  return { a: gap, b: gap + n - 1 };
+}
+
 // ---------- satır ortasında anahtar ve donanım değişikliği ----------
 // Değişiklik bir ölçü çizgisinin hemen ardına konur: önce anahtar, sonra donanım.
 const CLEF_W = 2.2;  // satır ortası anahtarın kapladığı yer

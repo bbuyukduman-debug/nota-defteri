@@ -123,6 +123,8 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 :is(#svg, .printsvg) .headbg { fill: var(--paper); }
 #svg .loopband { fill: var(--accent); opacity: .7; }
 #svg .barsel { fill: var(--accent); opacity: .13; pointer-events: none; }
+#svg .barghost { fill: var(--accent); opacity: .22; stroke: var(--accent); stroke-width: .08; stroke-dasharray: .3 .2; pointer-events: none; }
+#svg .bardrop { stroke: var(--accent); stroke-width: .25; stroke-linecap: round; pointer-events: none; }
 #edBarKinds { display: inline-flex; gap: 4px; flex-wrap: wrap; }
 :is(#svg, .printsvg) .headedge { stroke: transparent; stroke-width: 0.06; }
 #svg.scrolled .headedge { stroke: var(--staff); opacity: .35; }
