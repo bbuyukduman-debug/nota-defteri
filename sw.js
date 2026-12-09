@@ -2,7 +2,7 @@
 const VERSION = 'nd-v108';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
-  './js/app.js', './js/audio.js', './js/perform.js', './js/accidentals.js', './js/glyphs.js', './js/model.js', './js/musicxml.js', './js/pdollar.js',
+  './js/app.js', './js/audio.js', './js/perform.js', './js/midi.js', './js/accidentals.js', './js/glyphs.js', './js/model.js', './js/musicxml.js', './js/pdollar.js',
   './js/recognizer.js', './js/render.js', './js/templates.js', './js/library.js', './js/lyrics.js', './js/importxml.js', './js/importmscx.js', './js/print.js', './js/pdf.js', './js/collect.js', './js/calibrate.js', './js/writelib.js', './js/sampledb.js', './js/measures.js', './js/edit.js', './js/spacing.js', './js/kv.js', './js/input.js',
   './js/layout.js',
   './js/kunye.js', './js/veritoplama.js', './js/icons.js', './js/intro.js', './js/palette.js',

@@ -1,0 +1,156 @@
+// MIDI dışa aktarımı: eser, uygulamanın çaldığı gibi (tekrarlar açılmış, nüans, süsleme, fermata) standart .mid olur.
+// Koma perdeleri: her ses en yakın yarım sese yazılır, kalan sapma perde bükmeyle (pitch bend) eklenir. Bükme bir
+// kanaldaki bütün sesleri etkilediğinden aynı anda farklı sapmayla çalan sesler ayrı kanallara dağıtılır.
+// Zaman vuruş cinsindendir (çeyrek = 480 tick); ara tempolar ve fermata tempo olayı olur, ölçüler yazıldığı yerde kalır.
+import { expandRepeats } from './model.js';
+import { performNotes } from './perform.js';
+
+export const PPQ = 480;
+const CHANNELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]; // 10. kanal (9) vurmalılarındır
+
+/** Saniye → tick dönüşümü ve tempo olayları: her olay aralığı yazılı vuruş uzunluğunda, çalındığı sürede geçer */
+function tempoMap(events, tm) {
+  const segs = [];
+  events.forEach((ev, i) => {
+    const t0 = ev.time, s0 = tm.sec[i];
+    const last = i === events.length - 1;
+    const t1 = last ? ev.time + ev.beats : events[i + 1].time;
+    const s1 = last ? tm.end : tm.sec[i + 1];
+    if (t1 - t0 > 1e-9 && s1 - s0 > 1e-9) segs.push({ s0, s1, t0: t0 * PPQ, t1: t1 * PPQ });
+  });
+  if (!segs.length) segs.push({ s0: 0, s1: tm.spb[0] || 0.5, t0: 0, t1: PPQ });
+  const usPerQ = g => Math.round((g.s1 - g.s0) / ((g.t1 - g.t0) / PPQ) * 1e6);
+  const tempos = [];
+  for (const g of segs) {
+    const us = usPerQ(g), tick = Math.round(g.t0);
+    if (!tempos.length || tempos[tempos.length - 1].us !== us) tempos.push({ tick: tempos.length ? tick : 0, us });
+  }
+  const toTick = s => {
+    let g = segs[0];
+    for (const x of segs) { if (x.s0 <= s + 1e-9) g = x; else break; }
+    return Math.max(0, Math.round(g.t0 + (s - g.s0) / (g.s1 - g.s0) * (g.t1 - g.t0)));
+  };
+  return { tempos, toTick };
+}
+
+const bendOf = (semis, range) => Math.max(0, Math.min(16383, Math.round(8192 + semis / range * 8192)));
+
+/**
+ * Notaları kanallara dağıt. Bir kanal ancak boşsa ya da üstündeki sesler aynı bükmedeyse (ve kimse kaymıyorsa, aynı
+ * tuş basılı değilse) paylaşılır; ezgi böylece tek kanalda kalır. Döndürür: notalar { key, bend, ch, on, off, vel, glide }
+ */
+function assignChannels(notes) {
+  const busy = new Map(CHANNELS.map(c => [c, []])); // kanal → çalan notalar
+  for (const n of notes) {
+    let pick = null;
+    for (const c of CHANNELS) {
+      const act = busy.get(c).filter(m => m.off > n.on);
+      busy.set(c, act);
+      const ok = !act.length || (!n.glide && act.every(m => !m.glide && m.bend === n.bend && m.key !== n.key));
+      if (ok) { pick = c; break; }
+    }
+    if (pick == null) { // 15 kanal da dolu: bükmesi en yakın kanal (çok seyrek)
+      let best = Infinity;
+      for (const c of CHANNELS) {
+        const d = Math.min(...busy.get(c).map(m => Math.abs(m.bend - n.bend)));
+        if (d < best) { best = d; pick = c; }
+      }
+    }
+    n.ch = pick;
+    busy.get(pick).push(n);
+  }
+  return notes;
+}
+
+/** Değişken uzunluklu sayı (MIDI VLQ) */
+function vlq(v) {
+  const out = [v & 0x7f];
+  while ((v >>= 7)) out.unshift((v & 0x7f) | 0x80);
+  return out;
+}
+const utf8 = s => Array.from(new TextEncoder().encode(s));
+const u32 = v => [(v >>> 24) & 255, (v >>> 16) & 255, (v >>> 8) & 255, v & 255];
+
+/** Olay listesi → MTrk parçası. Olaylar: { tick, ord, bytes } — aynı tickte ord sırasıyla */
+function track(evs) {
+  evs.sort((a, b) => a.tick - b.tick || a.ord - b.ord);
+  const data = [];
+  let last = 0;
+  for (const e of evs) { data.push(...vlq(e.tick - last), ...e.bytes); last = e.tick; }
+  data.push(0, 0xff, 0x2f, 0);
+  return [0x4d, 0x54, 0x72, 0x6b, ...u32(data.length), ...data];
+}
+const meta = (type, bytes) => [0xff, type, ...vlq(bytes.length), ...bytes];
+
+/** Eseri MIDI dosyasına çevir (Uint8Array). events verilmezse tekrarlar açılmış sıra kullanılır. */
+export function toMidi(doc, events = expandRepeats(doc)) {
+  const tempo = doc.tempo || 90;
+  const perf = performNotes(events, tempo);
+  const { tempos, toTick } = tempoMap(events, perf.tm);
+
+  // sesler: en yakın yarım ses + sapma; glissando kayması bükme aralığını belirler
+  let range = 2;
+  const notes = perf.notes.map(n => {
+    const key = Math.max(0, Math.min(127, Math.round(n.midi)));
+    const on = toTick(n.start);
+    const off = Math.max(on + 1, toTick(n.start + n.dur));
+    const vel = Math.max(1, Math.min(127, Math.round(n.vel * 100)));
+    let glide = null;
+    if (n.glide) {
+      glide = { at: Math.max(on, toTick(n.start + n.dur * n.glide.from)), to: n.glide.to - key };
+      range = Math.max(range, Math.min(24, Math.ceil(Math.abs(glide.to) + 0.01)));
+    }
+    return { midi: n.midi, key, on, off, vel, glide };
+  }).sort((a, b) => a.on - b.on || a.key - b.key);
+  notes.forEach(n => { n.bend = bendOf(n.midi - n.key, range); });
+  assignChannels(notes);
+
+  // eş zamanlı olayların sırası: susturma, bükme, basma
+  const OFF = 0, BEND = 1, ON = 2;
+  const evs = [];
+  const used = [...new Set(notes.map(n => n.ch))].sort((a, b) => a - b);
+  const name = (doc.title || '').trim();
+  if (name) evs.push({ tick: 0, ord: -3, bytes: meta(0x03, utf8(name)) });
+  for (const c of used) {
+    // piyano; bükme aralığı (RPN 0) ± range yarım ses; RPN kapatılır
+    evs.push({ tick: 0, ord: -2, bytes: [0xc0 | c, 0] });
+    [[101, 0], [100, 0], [6, range], [38, 0], [101, 127], [100, 127]].forEach(([cc, v], k) =>
+      evs.push({ tick: 0, ord: -2 + k / 10, bytes: [0xb0 | c, cc, v] }));
+  }
+  const bendNow = new Map();
+  const bend = (tick, c, v) => {
+    if (bendNow.get(c) === v) return;
+    bendNow.set(c, v);
+    evs.push({ tick, ord: BEND, bytes: [0xe0 | c, v & 0x7f, (v >> 7) & 0x7f] });
+  };
+  // bükmeler zaman sırasıyla verilmeli: notalar başlangıç sırasında; kayan nota kanalı kendine ayırır
+  for (const n of notes) {
+    bend(n.on, n.ch, n.bend);
+    evs.push({ tick: n.on, ord: ON, bytes: [0x90 | n.ch, n.key, n.vel] });
+    evs.push({ tick: n.off, ord: OFF, bytes: [0x80 | n.ch, n.key, 0] });
+    if (n.glide) {
+      const steps = Math.max(1, Math.min(32, Math.round((n.off - n.glide.at) / 15)));
+      for (let k = 1; k <= steps; k++) {
+        const t = Math.round(n.glide.at + (n.off - n.glide.at) * k / steps);
+        const v = bendOf(n.midi - n.key + (n.glide.to - (n.midi - n.key)) * k / steps, range);
+        bendNow.set(n.ch, v);
+        evs.push({ tick: k === steps ? Math.max(n.glide.at, t - 1) : t, ord: BEND, bytes: [0xe0 | n.ch, v & 0x7f, (v >> 7) & 0x7f] });
+      }
+    }
+  }
+
+  // yönetim parçası: tempo ve ölçü
+  const cond = tempos.map(t => ({ tick: t.tick, ord: 0, bytes: meta(0x51, [(t.us >> 16) & 255, (t.us >> 8) & 255, t.us & 255]) }));
+  let lastSig = '';
+  for (const ev of events) {
+    if (ev.kind !== 'timesig' || !ev.num || !ev.den) continue;
+    const key = ev.num + '/' + ev.den;
+    if (key === lastSig) continue;
+    lastSig = key;
+    cond.push({ tick: Math.round(ev.time * PPQ), ord: 0, bytes: meta(0x58, [ev.num, Math.round(Math.log2(ev.den)), 24, 8]) });
+  }
+  if (name) cond.push({ tick: 0, ord: -1, bytes: meta(0x03, utf8(name)) });
+
+  const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, (PPQ >> 8) & 255, PPQ & 255];
+  return new Uint8Array([...head, ...track(cond), ...track(evs)]);
+}
