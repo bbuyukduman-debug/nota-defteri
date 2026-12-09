@@ -733,7 +733,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
   };
   const isSel = id => id != null && (opts.selected === id || !!(opts.multi && opts.multi.has(id)));
   const courtesy = courtesyAccs(doc);
-  // güfte kıtaları; numaralar (1., 2.) yalnız eserde açılmışsa ve iki ya da daha çok kıta varsa
+  // güfte kıtaları; numaralar (1., 2.) yalnız eserde açılmışsa ve iki ya da daha çok kıta varsa:
+  // baskıda her kıtanın ilk hecesinin önünde, ekranda satır başında
   const nVerses = verseCount(doc);
   const verseList = Array.from({ length: nVerses }, (_, i) => i + 1);
   const vStarts = doc.verseNums && nVerses >= 2 ? verseStarts(doc) : null;
@@ -791,7 +792,9 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       }
     }
     let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
-    if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(hEnd + 0.1)}" height="${SYS_H}"/>`;
+    // son satırın altına taşan güfte kıtaları da satır başının arkasında kalsın
+    const headH = SYS_H + (si === doc.staves.length - 1 && nVerses >= 2 ? (nVerses - 1) * VERSE_GAP + 0.6 : 0);
+    if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(hEnd + 0.1)}" height="${f(headH)}"/>`;
     for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(hEnd + 0.1)}" y2="${l}"/>`;
     if (!doc.print) h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
     h += `<g class="clef" data-staff="${si}">${clefSvg(hClef, 0.9)}</g>`;
@@ -814,6 +817,11 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (!doc.print) h += `<text class="zonelabel" x="${f((z.timeStart + z.timeEnd) / 2)}" y="-0.6" text-anchor="middle">ölçü</text>`;
     }
     if (!doc.print) h += `<line class="headedge" x1="${f(hEnd + 0.1)}" y1="-1.5" x2="${f(hEnd + 0.1)}" y2="5.5"/>`;
+    // ekranda kıta numaraları satır başında (kaydırınca solda sabit; her kıta satırının hizasında)
+    if (vStarts && !doc.print) for (const v of verseList) {
+      if (!doc.symbols.some(s => s.type === 'note' && s.staff === si && getLyric(s, v))) continue;
+      h += `<text class="lyric versenum" x="${f(hEnd - 0.3)}" y="${f(lay.lyricY + (v - 1) * VERSE_GAP)}" text-anchor="end">${v}.</text>`;
+    }
     h += '</g>';
     heads += h;
     staffHeads[si] = h;
@@ -1016,7 +1024,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         if (L.cont) return;
         if (view && (q.sym.x < view.x0 - 12 || q.sym.x > view.x1 + 2)) return; // görünür pencerenin dışı
         const x = q.sym.x, w = wOf(L.text), end = x + w / 2;
-        if (vStarts && vStarts.get(v) === q.sym.id) body += `<text class="lyric versenum" x="${f(x - w / 2 - 0.35)}" y="${f(by)}" text-anchor="end">${v}.</text>`;
+        if (vStarts && doc.print && vStarts.get(v) === q.sym.id) body += `<text class="lyric versenum" x="${f(x - w / 2 - 0.35)}" y="${f(by)}" text-anchor="end">${v}.</text>`;
         body += `<text class="lyric" x="${f(x)}" y="${f(by)}" text-anchor="middle">${esc(L.text)}</text>`;
         let k = i + 1;
         while (k < lyr.length && Lof(lyr[k]).cont) k++;

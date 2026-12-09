@@ -193,6 +193,7 @@
           </label>
         </div>
         <label class="check"><input id="courtesy" type="checkbox"> Hatırlatma arızaları (önceki ölçüdeki arıza, parantez içinde)</label>
+        <label class="check"><input id="verseNums" type="checkbox"> Güfte kıta numaraları (1., 2. — iki ya da daha çok kıta varsa)</label>
       </section>
 
       <section>
@@ -310,6 +311,8 @@
   <dialog id="sozDlg">
     <form method="dialog" class="menu">
       <h2>Söz</h2>
+      <div class="versesel"><span>Kıta:</span><span class="versebtns" data-versebtns></span></div>
+      <label class="check"><input id="verseNumsSoz" type="checkbox"> Kıta numaralarını göster (1., 2.)</label>
       <button type="button" id="sozPenBtn" class="bigchoice"><b>✎ Kalemle yaz, notalara dokunarak yerleştir</b><span>Satırın sözünü bir kerede kalemle yazın (S Pen ile metne dönüştürme). Söz hecelere bölünür; sonra her hecenin başladığı notaya dokunun. Aradaki notalar önceki heceyi uzatır.</span></button>
       <button type="button" id="sozKeyBtn" class="bigchoice"><b>⌨ Klavyeyle nota nota yaz</b><span>Notaya dokunun, altındaki kutuya heceyi yazın. Boşluk → sonraki nota. Tire (-) → heceyi bir sonraki notaya uzatır (her tire bir nota). Kutunun yanındaki <b>Saz</b> → bu nota sözsüz, sonraki notaya geçer. Kutu boşken geri silme → önceki hamleyi geri alır.</span></button>
       <div class="buttons"><button value="cancel">Vazgeç</button></div>
@@ -320,6 +323,7 @@
   <dialog id="lyricDlg">
     <form method="dialog" class="menu">
       <h2>Güfte</h2>
+      <div class="versesel"><span>Kıta:</span><span class="versebtns" data-versebtns></span></div>
       <textarea id="lyricText" rows="2" lang="tr" spellcheck="false" autocomplete="off" placeholder="Sözü yazın, ör. gönlüm şen olsun"></textarea>
       <div id="lyricPreview" class="lyricpreview"></div>
       <div id="lyricInfo" class="lyricinfo"></div>

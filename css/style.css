@@ -256,6 +256,10 @@ dialog::backdrop { background: rgba(20,16,10,.42); }
 .lyricchips span { padding: 2px 9px; border-radius: 12px; background: var(--chrome-2); color: var(--chrome-text); font-size: 15px; }
 .lyricchips span.done { opacity: .45; }
 .lyricchips span.next { background: var(--select); color: #fff; font-weight: 700; }
+.versesel { display: flex; align-items: center; gap: 8px; margin: 0 0 10px; font-size: 15px; }
+.versebtns { display: flex; gap: 6px; flex-wrap: wrap; }
+.versebtns button { min-width: 40px; padding: 6px 10px; border-radius: 8px; font-size: 15px; }
+.versebtns button.active { background: var(--select); color: #fff; font-weight: 700; }
 .bigchoice { display: block; width: 100%; text-align: left; padding: 10px 14px; margin: 0 0 8px; border-radius: 10px; }
 .bigchoice b { display: block; font-size: 17px; margin-bottom: 3px; }
 .bigchoice span { display: block; font-size: 14px; opacity: .8; font-weight: 400; }

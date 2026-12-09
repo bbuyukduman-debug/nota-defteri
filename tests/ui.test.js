@@ -49,5 +49,15 @@ check('sap çevirme', html.includes('id="mStemRow"') && html.includes('id="edSte
 check('eseri göçür', html.includes('id="mGocur"') && html.includes('<dialog id="gocurDlg">') && app.includes('transposeWithKey(doc, iv.k, iv.n'), true);
 check('işaret paleti', html.includes('id="palBtn"') && html.includes('<aside id="palette"') && app.includes("if (palArmed && !isEraserEvent(e)) { placeMark(") && /function palDragEnd\(e, cancel\)[\s\S]*placeMark\(item, eventPoint/.test(app) && html.includes('<b>İşaret paleti:</b>'), true);
 check('diğer işaretler yardımda', html.includes('<b>Diğer işaretler:</b>') && html.includes('<i>Ölçü tekrarı</i>'), true);
+{
+  // güfte kıtaları: Söz ve Güfte pencerelerinde kıta seçici, numara seçeneği eserde
+  const soz = html.slice(html.indexOf('<dialog id="sozDlg">'), html.indexOf('</dialog>', html.indexOf('<dialog id="sozDlg">')));
+  const gf = html.slice(html.indexOf('<dialog id="lyricDlg">'), html.indexOf('</dialog>', html.indexOf('<dialog id="lyricDlg">')));
+  check('kıta seçici Söz penceresinde', soz.includes('data-versebtns') && soz.includes('id="verseNumsSoz"'), true);
+  check('kıta seçici Güfte penceresinde', gf.includes('data-versebtns'), true);
+  check('kıta numarası menüde', html.includes('id="verseNums"'), true);
+  check('söz araçları seçili kıtaya yazar', ['applyPlacements(doc, items, curVerse)', "keyStep(doc, sozKey.cur, keep, m[0], curVerse)", "keyStep(doc, sozKey.cur, '', 'saz', curVerse)", "tokenize($('lyricText').value), curVerse)"].every(t => app.includes(t)), true);
+  check('söz oturumu bütün kıtaları geri alır', app.includes('if (o.v) s.verses = o.v; else delete s.verses;'), true);
+}
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

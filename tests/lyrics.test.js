@@ -91,9 +91,15 @@ check('mevcut söz', existingUnits(lyricTargets(d, 'a')).length, 1);
   const yOf = v => +svg.split(`data-verse="${v}">`)[1].match(/y="([\d.]+)"/)[1];
   check('çizim: 2. kıta 1. kıtanın altında', yOf(2) > yOf(1) && yOf(3) > yOf(2), true);
   m.verseNums = true;
-  svg = svgOf();
-  check('çizim: numaralar açık', (svg.match(/versenum[^>]*>\d\./g) || []).length, 3);
-  const one = newDoc('scroll'); one.verseNums = true;
+  const nums = t => (t.match(/versenum[^>]*>\d\./g) || []).length;
+  let r2 = renderSheet(m, 80, {});
+  check('ekran: numaralar satır başında', [nums(r2.staffHeads[0]), nums(r2.staffSvgs[0])], [3, 0]);
+  check('ekran: satır başı arka planı kıtaları örter', +r2.staffHeads[0].match(/headbg[^>]*height="([\d.]+)"/)[1] > 13, true);
+  m.print = true;
+  r2 = renderSheet(m, 80, {});
+  check('baskı: numaralar ilk hecenin önünde', [nums(r2.staffSvgs[0]), nums(r2.staffHeads[0])], [3, 0]);
+  delete m.print;
+  const one = newDoc('scroll'); one.verseNums = true; one.print = true;
   one.symbols.push({ id: 'x', type: 'note', staff: 0, x: 10, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }], lyric: { text: 'ah' } });
   check('tek kıtada numara yok', renderSheet(one, 40, {}).staffSvgs[0].includes('versenum'), false);
 }
