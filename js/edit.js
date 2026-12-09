@@ -285,7 +285,13 @@ export function transposeChromatic(doc, ids, n) {
       want.set(h, set.has(sym.id) ? spell(pitchUnits(pe.d, pe.acc, system) + n, system, n) : { d: pe.d, acc: norm(pe.acc), keep: true, tieCont: pe.tieCont });
     }
   }
-  // yazımı yeniden kur (buildEvents'teki arıza kurallarıyla aynı sırada)
+  respell(doc, want, set);
+  return doc;
+}
+
+
+/** Yazımı yeniden kur (buildEvents'teki arıza kurallarıyla aynı sırada): want: baş → { d, acc }; set: yeniden yazılacak notalar */
+function respell(doc, want, set) {
   let keyMap = {}, keyRaw = null, measureAcc = {}, lastStaff = -1, clef = 'treble';
   for (const s of ordered(doc)) {
     if (s.staff !== lastStaff) { measureAcc = {}; lastStaff = s.staff; clef = (doc.staves[s.staff] || { clef: 'treble' }).clef || 'treble'; if (keyRaw) keyMap = keyMapOf(keyRaw.sym, keyRaw.clef); }
@@ -306,9 +312,80 @@ export function transposeChromatic(doc, ids, n) {
     for (const g of s.graces || []) write(g, want.get(g), sel);
     for (const h of s.heads) write(h, want.get(h), sel);
   }
-  return doc;
 }
 
+// ---------- eseri donanımıyla göçürme ----------
+const tableOf = system => system === 'west' ? WEST_BY_STEP : AEU_BY_KOMA;
+const octOf = system => system === 'west' ? 12 : 53;
+const baseOf = system => system === 'west' ? WEST_BASE : AEU_BASE;
+
+/** İki perde arasındaki aralık: { k: basamak, n: koma / yarım ses } (from, to: { d, acc }) */
+export function intervalOf(from, to, system) {
+  return { k: to.d - from.d, n: pitchUnits(to.d, to.acc, system) - pitchUnits(from.d, from.acc, system) };
+}
+/** Perdeyi k basamak, n birim kaydır; harf k basamak gider, arıza yazılamıyorsa en sade yazım (exact: false) */
+export function shiftPitch(p, k, n, system) {
+  const u = pitchUnits(p.d, p.acc, system) + n, d = p.d + k;
+  const acc = tableOf(system)[String(u - pitchUnits(d, null, system))];
+  if (acc) return { d, acc, exact: true };
+  return { ...spell(u, system, n), exact: false };
+}
+/** Donanım haritasını (harf → arıza) aralıkla göçür; yazılamayan arıza düşer (lost sayılır) */
+export function shiftKeyMap(map, k, n, system) {
+  const out = {}, oct = octOf(system), base = baseOf(system);
+  let lost = 0;
+  for (let l = 0; l < 7; l++) {
+    const a = map[l] && map[l] !== 'natural' ? map[l] : null;
+    const l2 = ((l + k) % 7 + 7) % 7;
+    let diff = (base[l] + unitOf(a, system) + n - base[l2]) % oct;
+    if (diff > oct / 2) diff -= oct;
+    if (diff <= -oct / 2) diff += oct;
+    if (!diff) continue;
+    const acc = tableOf(system)[String(diff)];
+    if (acc) out[l2] = acc; else lost++;
+  }
+  return { map: out, lost };
+}
+
+/**
+ * Bütün eseri k basamak / n birim göçür: satır başı donanımları ve satır ortası donanım değişiklikleri de aynı
+ * aralıkla yeniden yazılır, notalar yeni donanıma göre (gereken arızalarla) yazılır.
+ * musicStartOf(doc, staff): satırın nota alanı başı (donanım genişleyince notalar kaydırılır).
+ * Döndürür: { inexact } (tam yazılamayıp en sade yazıma düşen ses / donanım arızası sayısı)
+ */
+export function transposeWithKey(doc, k, n, musicStartOf) {
+  const system = doc.system || 'aeu';
+  const events = buildEvents(doc);
+  const want = new Map(), set = new Set();
+  let inexact = 0;
+  const go = p => { const r = shiftPitch({ d: p.d, acc: norm(p.acc) }, k, n, system); if (!r.exact) inexact++; return { d: r.d, acc: r.acc }; };
+  for (const ev of events) {
+    if (ev.kind !== 'note') continue;
+    const s0 = ev.syms[0];
+    if (ev.graces) ev.graces.forEach((g, i) => want.set(s0.graces[i], go(g)));
+    let j = 0;
+    for (const sym of ev.syms) { set.add(sym.id); for (const h of sym.heads) { const pe = ev.pitches[j++]; if (pe) want.set(h, go(pe)); } }
+  }
+  const starts = doc.staves.map((_, si) => musicStartOf(doc, si));
+  // donanımlar: sırayla; satır ortası değişiklikte kalkan arızalar için natürel
+  let prevNew = {};
+  const keys = doc.symbols.filter(s => s.type === 'keysig').sort((a, b) => a.staff - b.staff || a.x - b.x);
+  for (const ks of keys) {
+    const clef = clefAt(doc, ks.staff, ks.x);
+    const r = shiftKeyMap(keyMapOf(ks, clef), k, n, system);
+    inexact += r.lost;
+    const header = isHeaderKeysig(ks);
+    const naturals = header ? [] : Object.keys(prevNew).filter(l => !r.map[l]).map(l => ({ p: keyPos(Number(l), 'natural', clef, isFlatAcc(prevNew[l])), acc: 'natural' }));
+    const accs = [...naturals, ...keyAccsFromMap(r.map, clef)];
+    if (!header) shiftRow(doc, ks.staff, ks.x + 0.01, keyWidth(accs) - keyWidth(ks.accs));
+    ks.accs = accs;
+    prevNew = r.map;
+  }
+  // satır başı donanımı genişleyip daraldıysa notalar da kayar
+  doc.staves.forEach((_, si) => { const d = musicStartOf(doc, si) - starts[si]; if (Math.abs(d) > 1e-6) shiftRow(doc, si, starts[si] - 0.01, d); });
+  respell(doc, want, set);
+  return { inexact };
+}
 
 // ---------- ölçü seçimi, ölçü ekleme ve kaldırma (tek porte düzeni) ----------
 /** Satırdaki ölçü çizgilerinin yerleri (soldan sağa) */

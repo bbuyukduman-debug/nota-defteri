@@ -44,5 +44,6 @@ check('dokunarak çoğaltma', app.includes('if (multi.size && !barOn()) { cloneA
 check('ölçü sürükleme', app.includes('if (barOn() && inBarSel(pt))') && /function measDragEnd\(c\)[\s\S]*moveMeasures\(doc/.test(app) && html.includes('sürükleyerek taşıyın'), true);
 check('köşe tutamacıyla tekrarlama', app.includes('if (barOn() && onBarGrip(pt))') && /function repDragEnd\(c\)[\s\S]*repeatMeasures\(doc/.test(app) && html.includes('tutamacı sağa çekerek'), true);
 check('resim kopyala / paylaş', ['mImgCopy', 'mImgShare'].every(id => html.includes(`id="${id}"`)) && app.includes('new ClipboardItem') && app.includes('docImage(ex,'), true);
+check('eseri göçür', html.includes('id="mGocur"') && html.includes('<dialog id="gocurDlg">') && app.includes('transposeWithKey(doc, iv.k, iv.n'), true);
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

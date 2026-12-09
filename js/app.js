@@ -27,7 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, moveMeasures, measureGapAt, repeatMeasures, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -1469,6 +1469,58 @@ $('mSelAll').onclick = () => {
   const staff = barOn() ? barSel.staff : 0;
   barSel = { staff, a: 0, b: Math.max(0, measureCount(doc, staff) - 1) };
   selectMeasures();
+};
+
+// ---------- eseri donanımıyla göçürme ----------
+const NOTE_NAMES = ['Do', 'Re', 'Mi', 'Fa', 'Sol', 'La', 'Si'];
+let gcFrom = null; // kaynak perdenin oktavı için: { d, acc }
+function gcFill(sel, items, val) { sel.innerHTML = items.map(([v, t]) => `<option value="${v}">${t}</option>`).join(''); sel.value = val; }
+/** Seçilenlerden aralık: { k, n } ya da null */
+function gcInterval() {
+  const sys = doc.system || 'aeu';
+  const fl = +$('gcFromL').value, fa = $('gcFromA').value || null, tl = +$('gcToL').value, ta = $('gcToA').value || null;
+  const dir = +document.querySelector('[data-gcdir].on').dataset.gcdir;
+  const from = { d: gcFrom.d - ((gcFrom.d % 7) + 7) % 7 + fl, acc: fa };
+  const fu = pitchUnits(from.d, from.acc, sys);
+  let best = null;
+  for (let d = from.d - 8; d <= from.d + 8; d++) {
+    if (((d % 7) + 7) % 7 !== tl) continue;
+    const u = pitchUnits(d, ta, sys);
+    if (dir > 0 ? u <= fu : u >= fu) continue;
+    if (!best || (dir > 0 ? u < best.u : u > best.u)) best = { d, u };
+  }
+  return best ? { k: best.d - from.d, n: best.u - fu } : null;
+}
+function gcUpdate() {
+  const iv = gcInterval(), unit = doc.system === 'west' ? 'yarım ses' : 'koma';
+  $('gcInfo').textContent = iv ? `${Math.abs(iv.k)} basamak, ${Math.abs(iv.n)} ${unit} ${iv.n > 0 ? 'yukarı' : 'aşağı'}` : 'Aynı perde: göçürülecek aralık yok';
+  $('gcApply').disabled = !iv;
+}
+$('mGocur').onclick = () => {
+  const sys = doc.system || 'aeu';
+  const notes = buildEvents(doc).filter(e => e.kind === 'note' && e.pitches.length);
+  if (!notes.length) { toast('Eserde nota yok', true); return; }
+  const last = notes[notes.length - 1].pitches.reduce((a, p) => p.d < a.d ? p : a); // karar: son notanın en pesi
+  gcFrom = { d: last.d, acc: last.acc && last.acc !== 'natural' ? last.acc : null };
+  const accOpts = [['', 'doğal'], ...accsFor(sys).filter(a => a !== 'natural').map(a => [a, accLabel(a, sys)])];
+  const names = NOTE_NAMES.map((n, i) => [i, n]);
+  const l = ((gcFrom.d % 7) + 7) % 7;
+  gcFill($('gcFromL'), names, l); gcFill($('gcFromA'), accOpts, gcFrom.acc || '');
+  gcFill($('gcToL'), names, (l + 3) % 7); gcFill($('gcToA'), accOpts, gcFrom.acc || '');
+  gcUpdate();
+  $('gocurDlg').showModal();
+};
+['gcFromL', 'gcFromA', 'gcToL', 'gcToA'].forEach(id => { $(id).onchange = gcUpdate; });
+document.querySelectorAll('[data-gcdir]').forEach(b => { b.onclick = () => { document.querySelectorAll('[data-gcdir]').forEach(x => x.classList.toggle('on', x === b)); gcUpdate(); }; });
+$('gcApply').onclick = () => {
+  const iv = gcInterval();
+  if (!iv) return;
+  pushUndo();
+  const r = transposeWithKey(doc, iv.k, iv.n, (d, si) => zonesFor(d, si).musicStart);
+  $('gocurDlg').close();
+  changed();
+  if (barOn()) selectMeasures();
+  toast(`Eser ${$('gcToL').selectedOptions[0].text}${$('gcToA').value ? ' ' + $('gcToA').selectedOptions[0].text : ''} perdesine göçürüldü` + (r.inexact ? ` — ${r.inexact} ses/arıza bu sistemde tam yazılamadı, en yakın yazımla yazıldı` : ''), !!r.inexact);
 };
 
 // ---------- notayı kalemle sürükleyerek perde değiştirme ----------

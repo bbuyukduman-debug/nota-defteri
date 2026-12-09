@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, excerptDoc } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, excerptDoc, transposeWithKey, shiftKeyMap, shiftPitch, intervalOf } from '../js/edit.js';
 import { respaceRow, EMPTY_MEASURE } from '../js/spacing.js';
 
 let pass = 0, fail = 0;
@@ -310,6 +310,28 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   respaceRow(d, 0, 5);
   const bx = id => d.symbols.find(s => s.id === id).x;
   check('boş ölçü en az EMPTY_MEASURE genişliğinde', bx('c') - bx('b') >= EMPTY_MEASURE, true);
+}
+
+// ---- eseri donanımıyla göçürme ----
+{
+  // AEU: La'da Hicaz donanımı (Si b4, Do# bakiye) Re'ye: dörtlü = 3 basamak, 22 koma
+  const iv = intervalOf({ d: 33, acc: null }, { d: 36, acc: null }, 'aeu');
+  check('La→Re aralığı', iv, { k: 3, n: 22 });
+  check('Hicaz donanımı Re’ye: Mi b4, Fa# bakiye, Si b5', shiftKeyMap({ 6: 'b4', 0: 'sharp' }, 3, 22, 'aeu'), { map: { 2: 'b4', 3: 'sharp', 6: 'flat' }, lost: 0 });
+  check('yazılamayan aralık en sade yazıma düşer', shiftPitch({ d: 30, acc: null }, 0, 3, 'aeu').exact, false);
+  // Batı: Do majör → Re majör; Do Fa Si Mi♭ → Re Sol Do# Fa♮ (donanımda Fa# var)
+  const d = newDoc('scroll'); d.system = 'west';
+  d.symbols.push({ id: 'k', type: 'keysig', staff: 0, x: 3.8, accs: [] });
+  [-2, 1, 4].forEach((p, i) => d.symbols.push({ id: 'n' + i, type: 'note', staff: 0, x: 8 + 2 * i, dur: 'q', heads: [{ p }] }));
+  d.symbols.push({ id: 'n3', type: 'note', staff: 0, x: 14, dur: 'q', heads: [{ p: 0, acc: 'flat' }] });
+  const ms = (x, si) => 7 + x.symbols.filter(s => s.type === 'keysig' && s.staff === si).reduce((a, s) => a + s.accs.length, 0);
+  const r = transposeWithKey(d, 1, 2, ms);
+  const heads = d.symbols.filter(s => s.type === 'note').map(s => [s.heads[0].p, s.heads[0].acc || null]);
+  check('Batı Do→Re: notalar ve donanım', [r.inexact, d.symbols.find(s => s.id === 'k').accs.map(a => a.acc), heads],
+    [0, ['sharp', 'sharp'], [[-1, null], [2, null], [5, null], [1, 'natural']]]);
+  check('donanım genişleyince notalar kayar', d.symbols.find(s => s.id === 'n0').x, 10);
+  const ev = buildEvents(d).filter(e => e.kind === 'note').map(e => e.pitches[0].midi);
+  check('duyulan sesler iki yarım ses yukarı', ev, [62, 67, 73, 65]);
 }
 
 console.log(`\nToplu düzenleme: ${pass} geçti, ${fail} kaldı`);
