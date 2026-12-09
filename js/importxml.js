@@ -443,6 +443,8 @@ export function importMusicXML(xmlText, lineWidth = 60) {
               delete slurOpen[k];
             }
           }
+          if (kids(nota, 'glissando').some(g => g.attrs.type === 'start')) sym.gliss = 'gliss';
+          else if (kids(nota, 'slide').some(g => g.attrs.type === 'start')) sym.gliss = 'port';
           const orn = kid(nota, 'ornaments');
           if (orn) for (const o of orn.children) if (ORN[o.name]) sym.orn = ORN[o.name];
           // artikülasyon: staccatissimo staccato, strong-accent aksan, detached-legato (portato) staccato + tenuto sayılır

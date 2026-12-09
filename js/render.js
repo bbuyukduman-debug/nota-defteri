@@ -316,6 +316,18 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     }
     if (geoms.get(s.id)) geoms.get(s.id).box = box;
   }
+  // glissando çizgisi: başın sağından sonraki notanın başının soluna (aynı satırda)
+  const cols = notes.slice().sort((a, b) => a.x - b.x);
+  for (const n of notes) {
+    if (!n.gliss) continue;
+    const g = geoms.get(n.id), nx = cols.find(o => o.x > n.x + 0.8);
+    if (!g || !nx) continue;
+    const h = geoms.get(nx.id);
+    const ha = g.heads.reduce((a, b) => (b.y < a.y ? b : a)), hb = h.heads.reduce((a, b) => (b.y < a.y ? b : a));
+    const x1 = Math.max(...g.heads.map(q => q.x)) + HEAD_RX + 0.3 + (n.dots ? 0.5 * n.dots + 0.3 : 0);
+    const x2 = Math.min(...h.heads.map(q => q.x)) - HEAD_RX - 0.3 - (h.accPos && h.accPos.length ? 1.4 : 0);
+    if (x2 > x1 + 0.4) g.gliss = { x1, y1: ha.y, x2, y2: hb.y };
+  }
   const lyricY = placeTexts(syms, geoms, tuplets);
   return { geoms, beams, tuplets, lyricY };
 }
@@ -463,6 +475,20 @@ function articNear(g) {
     cur = y + sg * 0.4;
   }
   return out;
+}
+
+/** Glissando (dalgalı) ya da portamento (düz) çizgisi */
+export function glissSvg(l, kind) {
+  const { x1, y1, x2, y2 } = l;
+  if (kind === 'port') return `<line x1="${f(x1)}" y1="${f(y1)}" x2="${f(x2)}" y2="${f(y2)}" stroke="currentColor" stroke-width="0.12"/>`;
+  const len = Math.hypot(x2 - x1, y2 - y1), ux = (x2 - x1) / len, uy = (y2 - y1) / len;
+  const n = Math.max(2, Math.round(len / 0.5));
+  let d = '';
+  for (let i = 0; i <= n * 4; i++) {
+    const t = i / (n * 4), w = Math.sin(t * n * 2 * Math.PI) * 0.18;
+    d += `${i ? 'L' : 'M'}${f(x1 + ux * len * t - uy * w)} ${f(y1 + uy * len * t + ux * w)} `;
+  }
+  return `<path d="${d.trim()}" fill="none" stroke="currentColor" stroke-width="0.11"/>`;
 }
 
 /** Artikülasyon işaretinin SVG'si */
@@ -798,6 +824,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           body += `<path transform="translate(${f(s.x - w / 2)} ${f(ornY(geo))}) scale(0.004 -0.004)" d="${ORN_GLYPHS[s.orn]}" fill="currentColor"/>`;
         }
         for (const m of articMarks(geo)) body += articSvg(m);
+        if (geo.gliss) body += glissSvg(geo.gliss, s.gliss);
         if (s.dots) {
           const dx = Math.max(...geo.heads.map(h => h.x)) + HEAD_RX + 0.45;
           for (const h of geo.heads) {

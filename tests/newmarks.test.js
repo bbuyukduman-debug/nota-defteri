@@ -1,0 +1,49 @@
+// Paletten konan yeni işaretler: glissando/portamento, arpej, 8va, ölçü tekrarı, prova ve yay işaretleri, pedal.
+// Her biri için çizim, çalma ve MusicXML gidiş-dönüşü.
+import { newDoc, migrate, buildEvents } from '../js/model.js';
+import { toMusicXML } from '../js/musicxml.js';
+import { importMusicXML } from '../js/importxml.js';
+import { layoutStaff, renderSheet } from '../js/render.js';
+
+let pass = 0, fail = 0;
+const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
+
+function doc(notes, extra = []) {
+  const d = newDoc();
+  d.system = 'west'; d.layout = 'scroll'; d.staves = [{ clef: 'treble' }];
+  notes.forEach((n, i) => d.symbols.push({ id: 'n' + i, type: 'note', staff: 0, x: 14 + i * 3, dur: n.dur || 'q', dots: 0, heads: n.ps.map(p => ({ p, acc: null })), ...(n.f || {}) }));
+  d.symbols.push(...extra);
+  return d;
+}
+const pitchesOf = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.pitches);
+const reimport = d => importMusicXML(toMusicXML(d)).doc;
+const notesOf = d => d.symbols.filter(s => s.type === 'note').sort((a, b) => a.x - b.x);
+
+// --- glissando / portamento ---
+{
+  const d = doc([{ ps: [2], f: { gliss: 'gliss' } }, { ps: [6] }, { ps: [4], f: { gliss: 'port' } }, { ps: [3] }]);
+  const ps = pitchesOf(d);
+  check('glissando hedefi sonraki nota', [ps[0][0].glideTo, ps[1][0].midi], [ps[1][0].midi, ps[1][0].midi]);
+  check('glissando tam boy', ps[0][0].len, 1);
+  check('portamento türü', [ps[2][0].gliss, ps[2][0].glideTo === ps[3][0].midi], ['port', true]);
+  check('işaretsiz nota kaymaz', ps[1][0].glideTo, undefined);
+  const last = doc([{ ps: [2], f: { gliss: 'gliss' } }]);
+  check('sonraki nota yoksa kaymaz', pitchesOf(last)[0][0].glideTo, undefined);
+  const chord = doc([{ ps: [2, 6], f: { gliss: 'gliss' } }, { ps: [4] }]);
+  check('akor tek sese kayar', pitchesOf(chord)[0].map(p => p.glideTo === pitchesOf(chord)[1][0].midi), [true, true]);
+  const lay = layoutStaff(d, 0);
+  const g = lay.geoms.get('n0').gliss;
+  check('çizgi iki başın arasında', !!g && g.x1 > 14 && g.x2 < 17 && g.y1 > g.y2, true);
+  check('son notada çizgi yok', lay.geoms.get('n3').gliss, undefined);
+  const svg = renderSheet(d, 60).svg;
+  check('glissando dalgalı, portamento düz çizilir', [/<path d="M[^"]+" fill="none" stroke="currentColor" stroke-width="0.11"\/>/.test(svg), svg.includes('stroke-width="0.12"/>')], [true, true]);
+  const xml = toMusicXML(d);
+  check('MusicXML glissando', [xml.includes('<glissando type="start" line-type="wavy" number="1"/>'), xml.includes('<glissando type="stop" line-type="wavy" number="1"/>')], [true, true]);
+  check('MusicXML portamento (slide)', [xml.includes('<slide type="start" line-type="solid" number="1"/>'), xml.includes('<slide type="stop" line-type="solid" number="1"/>')], [true, true]);
+  check('geri okuma', notesOf(reimport(d)).map(n => n.gliss || null), ['gliss', null, 'port', null]);
+  const old = migrate(JSON.parse(JSON.stringify(doc([{ ps: [4] }]))));
+  check('eski belge glissandosuz', 'gliss' in old.symbols[0], false);
+}
+
+console.log(`Yeni işaretler: ${pass} geçti, ${fail} kaldı`);
+if (fail) process.exit(1);

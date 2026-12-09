@@ -18,7 +18,7 @@ export function ensureAudio() {
 
 const freq = midi => 440 * Math.pow(2, (midi - 69) / 12);
 
-function voice(midi, start, dur, vel = 0.8) {
+function voice(midi, start, dur, vel = 0.8, glide = null) {
   const f0 = freq(midi);
   const out = ctx.createGain();
   const lp = ctx.createBiquadFilter();
@@ -32,6 +32,10 @@ function voice(midi, start, dur, vel = 0.8) {
     const o = ctx.createOscillator();
     o.type = type;
     o.frequency.value = f0 * m;
+    if (glide) { // glissando: süresinin glide.from kesrinden sonra hedef perdeye kayar
+      o.frequency.setValueAtTime(f0 * m, start + dur * glide.from);
+      o.frequency.linearRampToValueAtTime(freq(glide.to) * m, start + dur);
+    }
     o.detune.value = (Math.random() - 0.5) * 4;
     const gg = ctx.createGain();
     gg.gain.value = g;
@@ -111,7 +115,8 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
           const vel = Math.min(1.2, vel0 + (p.velAdd || 0));
           // süsleme yalnız akorun en üst sesinde
           const top = pi === ev.pitches.length - 1;
-          if (!p.orn || !top) { voice(p.midi, st, dur, vel); return; }
+          const glide = p.glideTo != null ? { to: p.glideTo, from: p.gliss === 'port' ? 0.7 : 0.1 } : null;
+          if (!p.orn || !top) { voice(p.midi, st, dur, vel, glide); return; }
           const q = Math.min(0.075, dur / 4);
           const seq = [];
           if (p.orn === 'trill') { for (let t = 0, k = 0; t < dur - q * 0.5; t += q, k++) seq.push([k % 2 ? p.up : p.midi, q]); }

@@ -25,8 +25,13 @@ export const PALETTE_TABS = [
     ...['Zemin', 'Nakarat', 'Meyan', 'Aranağme'].map(v => T(v, 'above', { box: true })),
     T('( Saz…… )', 'above'),
   ] },
+  { id: 'more', label: 'Diğer', items: [
+    { kind: 'flag', field: 'gliss', value: 'gliss', label: '〰 Glissando' },
+    { kind: 'flag', field: 'gliss', value: 'port', label: '╱ Portamento' },
+  ] },
 ];
-PALETTE_TABS.forEach(t => t.items.forEach((it, i) => { it.key = t.id + i; }));
+// key: öğe kimliği; name: bildirimlerde görünen ad (etiketin baştaki simgesi olmadan)
+PALETTE_TABS.forEach(t => t.items.forEach((it, i) => { it.key = t.id + i; it.name = it.name || it.label.replace(/^[^\p{L}\d♩(<]+ /u, ''); }));
 export const paletteItem = key => PALETTE_TABS.flatMap(t => t.items).find(it => it.key === key) || null;
 
 const isNoteLike = s => s.type === 'note' || s.type === 'rest';
@@ -51,12 +56,18 @@ export function noteNear(doc, staff, x, maxD = 1.6) {
  */
 export function applyMark(doc, item, at, newId) {
   if (!item) return { ok: false };
-  if (item.kind === 'artic') {
+  if (item.kind === 'artic' || item.kind === 'flag') {
+    // notaya iliştirilir; notada zaten varsa kaldırılır
     const n = at.note && at.note.type === 'note' ? at.note : noteNear(doc, at.staff, at.x);
-    if (!n) return { ok: false, msg: 'Artikülasyonu bir notanın üstüne bırakın' };
-    if ((n.artic || []).includes(item.artic)) return { ok: false, msg: 'Bu notada zaten var' };
-    toggleArtic(n, item.artic, true);
-    return { ok: true, id: n.id };
+    if (!n) return { ok: false, msg: 'Bu işareti bir notanın üstüne bırakın' };
+    if (item.kind === 'artic') {
+      const had = (n.artic || []).includes(item.artic);
+      toggleArtic(n, item.artic, !had);
+      return { ok: true, id: n.id, removed: had };
+    }
+    const had = n[item.field] === item.value;
+    if (had) delete n[item.field]; else n[item.field] = item.value;
+    return { ok: true, id: n.id, removed: had };
   }
   const x = snapX(doc, at.staff, at.x);
   if (item.kind === 'hairpin') {

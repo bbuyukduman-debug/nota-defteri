@@ -2468,7 +2468,8 @@ function renderPalette() {
   }).join('');
   const it = palArmed && paletteItem(palArmed);
   $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
-    : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun. Kement seçimi varken dokunmak hepsine ekler.'
+    : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Kement seçimi varken dokunmak hepsine ekler.'
+    : palTab === 'more' ? 'Glissando ve portamento notadan bir sonraki notaya çizilir: başladığı notaya bırakın.'
     : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
 }
 function setPalette(open) {
@@ -2491,17 +2492,19 @@ function placeMark(item, pt) {
   const { staff, lp, hit } = hitTest(pt);
   if (lp.x < CLEF_END) { toast('İşareti ölçülerin içine koyun'); return false; }
   const at = { staff, x: lp.x, note: hit && hit.g.sym.type === 'note' ? hit.g.sym : null };
-  if (item.kind === 'artic') {
+  if (item.kind === 'artic' || item.kind === 'flag') {
     const n = at.note || markNoteNear(doc, staff, lp.x);
-    if (!n) { toast('Artikülasyonu bir notanın üstüne bırakın'); return false; }
-    if ((n.artic || []).includes(item.artic)) { toast('Bu notada zaten var'); return false; }
+    if (!n) { toast('Bu işareti bir notanın üstüne bırakın'); return false; }
     at.note = n;
   }
   pushUndo();
   const r = applyMark(doc, item, at, newId);
+  if (!r.ok) { undoStack.pop(); updateUndoButtons(); if (r.msg) toast(r.msg); return false; }
   changed();
-  toast(item.kind === 'hairpin' ? 'Çatal eklendi — uzunluğunu Seç modunda dokunup ayarlayın' : `${item.label.replace(/^[·–>⌒] /, '')} eklendi`);
-  return r.ok;
+  const name = item.name;
+  toast(r.msg || (item.kind === 'hairpin' || item.span ? `${name} eklendi — uzunluğunu Seç modunda uçlarından sürükleyerek ayarlayın`
+    : r.removed ? `${name} kaldırıldı` : `${name} eklendi`));
+  return true;
 }
 // öğeye dokunma = seç/bırak; sürükleme = porteye bırak
 let palDrag = null;

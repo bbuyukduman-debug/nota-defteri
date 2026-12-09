@@ -34,6 +34,7 @@ export function migrate(d) {
   // yazı ({type:'text', place:'above'|'below', text, bold, italic, box}) ve çatal ({type:'hairpin', kind:'cresc'|'dim',
   // endX}) yeni sembol türleridir; eski eserlerde yoktur, dönüştürme gerekmez
   // artikülasyon: notada isteğe bağlı artic dizisi (ARTICS); yoksa artikülasyonsuzdur, dönüştürme gerekmez
+  // glissando: notada isteğe bağlı gliss ('gliss' | 'port'), sonraki notaya kayar; yoksa yoktur
   if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
   if (!d || d.version >= 2) return d;
   d.version = 2;
@@ -270,6 +271,7 @@ export function buildEvents(doc) {
           const acc = accFor(d, h.acc);
           const pe = { d, acc, midi: midiFor(d, acc), symId: n.id, beats: beatsOf(n) };
           if (n.artic && n.artic.length) pe.artic = n.artic;
+          if (n.gliss) pe.gliss = n.gliss;
           if (n.orn) {
             // süsleme komşu sesleri: dizideki (donanım/ölçü arızalı) üst ve alt perde
             pe.orn = n.orn;
@@ -287,6 +289,26 @@ export function buildEvents(doc) {
   applyTies(events, doc);
   applyExpression(doc, events);
   applyArticulation(events);
+  applyGliss(events);
+  return events;
+}
+
+/**
+ * Glissando / portamento (note.gliss = 'gliss' | 'port'): ses bir sonraki notanın perdesine kayar (pitch.glideTo).
+ * Akorda alttan üste sırayla eşlenir. Ses kesintisiz bağlansın diye tam boy çalar.
+ */
+export function applyGliss(events) {
+  const notes = events.filter(e => e.kind === 'note');
+  notes.forEach((ev, i) => {
+    const next = notes[i + 1];
+    if (!next || !ev.pitches.some(p => p.gliss)) return;
+    const mine = ev.pitches.slice().sort((a, b) => a.midi - b.midi), theirs = next.pitches.slice().sort((a, b) => a.midi - b.midi);
+    mine.forEach((p, k) => {
+      if (!p.gliss || !theirs.length) return;
+      p.glideTo = theirs[Math.min(k, theirs.length - 1)].midi;
+      p.len = 1.0;
+    });
+  });
   return events;
 }
 

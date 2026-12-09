@@ -171,6 +171,14 @@ export function toMusicXML(doc) {
     slurStop.set(s.to, (slurStop.get(s.to) || []).concat(num));
   });
 
+  // glissando / portamento: başladığı nota ve bir sonraki nota
+  const glissStop = new Map();
+  {
+    const ns = events.filter(e => e.kind === 'note').map(e => e.syms[0]);
+    ns.forEach((s, i) => { if (s.gliss && ns[i + 1]) glissStop.set(ns[i + 1].id, s.gliss); });
+  }
+  const glissEl = (kind, type) => kind === 'port' ? `<slide type="${type}" line-type="solid" number="1"/>` : `<glissando type="${type}" line-type="wavy" number="1"/>`;
+
   // n'leme grupları: ilk ve son nota (sus da olabilir)
   const tupletPos = new Map();
   const tg = new Map();
@@ -279,6 +287,8 @@ export function toMusicXML(doc) {
         if (k === 0) {
           for (const n of slurStop.get(first.id) || []) nota += `<slur type="stop" number="${n}"/>`;
           for (const n of slurStart.get(first.id) || []) nota += `<slur type="start" number="${n}" placement="above"/>`;
+          if (glissStop.get(first.id)) nota += glissEl(glissStop.get(first.id), 'stop');
+          if (first.gliss) nota += glissEl(first.gliss, 'start');
           if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
           if (first.orn && ORN_XML[first.orn]) nota += `<ornaments>${ORN_XML[first.orn]}</ornaments>`;
           const art = (first.artic || []).filter(a => a !== 'fermata');

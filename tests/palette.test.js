@@ -11,7 +11,7 @@ const mk = () => ({ nextId: 10, symbols: [
 const nid = d => () => 's' + (d.nextId++);
 const find = (tab, pred) => PALETTE_TABS.find(t => t.id === tab).items.find(pred);
 
-check('sekmeler', PALETTE_TABS.map(t => t.id), ['dyn', 'artic', 'tempo', 'part']);
+check('sekmeler', PALETTE_TABS.map(t => t.id), ['dyn', 'artic', 'tempo', 'part', 'more']);
 const keys = PALETTE_TABS.flatMap(t => t.items.map(i => i.key));
 check('anahtarlar tekil', keys.filter((k, i) => keys.indexOf(k) !== i), []);
 check('anahtarla bulunur', paletteItem(keys[3]).key, keys[3]);
@@ -48,7 +48,15 @@ r = applyMark(d, find('artic', i => i.artic === 'tenuto'), { staff: 0, x: 30 }, 
 check('nota yoksa değişmez', [r.ok, JSON.stringify(d) === JSON.stringify(mk())], [false, true]);
 d = mk();
 r = applyMark(d, find('artic', i => i.artic === 'staccato'), { staff: 0, x: 14 }, nid(d));
-check('zaten varsa değişmez', [r.ok, d.symbols[1].artic], [false, ['staccato']]);
+check('zaten varsa kaldırır', [r.ok, r.removed, d.symbols[1].artic], [true, true, undefined]);
+d = mk();
+r = applyMark(d, find('more', i => i.value === 'port'), { staff: 0, x: 10 }, nid(d));
+check('portamento notaya', [r.ok, d.symbols[0].gliss], [true, 'port']);
+r = applyMark(d, find('more', i => i.value === 'gliss'), { staff: 0, x: 10 }, nid(d));
+check('glissando portamentonun yerine', d.symbols[0].gliss, 'gliss');
+r = applyMark(d, find('more', i => i.value === 'gliss'), { staff: 0, x: 10 }, nid(d));
+check('aynısı kaldırır', [r.removed, 'gliss' in d.symbols[0]], [true, false]);
+check('adlar simgesiz', [find('artic', i => i.artic === 'accent').name, find('more', i => i.value === 'gliss').name], ['Aksan', 'Glissando']);
 
 d = mk();
 check('kemente ekle', [articToNotes(d, ['n1', 'n2', 'r1'], 'staccato'), d.symbols[0].artic, d.symbols[1].artic, d.symbols[2].artic], [2, ['staccato'], ['staccato'], undefined]);
