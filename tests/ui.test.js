@@ -56,6 +56,7 @@ check('diğer işaretler yardımda', html.includes('<b>Diğer işaretler:</b>') 
   check('kıta seçici Söz penceresinde', soz.includes('data-versebtns') && soz.includes('id="verseNumsSoz"'), true);
   check('kıta seçici Güfte penceresinde', gf.includes('data-versebtns'), true);
   check('kıta numarası menüde', html.includes('id="verseNums"'), true);
+  check('kıtalar yardımda', html.includes('<b>Güfte kıtaları:</b>'), true);
   check('söz araçları seçili kıtaya yazar', ['applyPlacements(doc, items, curVerse)', "keyStep(doc, sozKey.cur, keep, m[0], curVerse)", "keyStep(doc, sozKey.cur, '', 'saz', curVerse)", "tokenize($('lyricText').value), curVerse)"].every(t => app.includes(t)), true);
   check('söz oturumu bütün kıtaları geri alır', app.includes('if (o.v) s.verses = o.v; else delete s.verses;'), true);
 }
