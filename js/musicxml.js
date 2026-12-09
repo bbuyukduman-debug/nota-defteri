@@ -6,6 +6,7 @@ import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tup
 const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
 import { ACCS, accCents } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
+import { getLyric, verseCount } from './lyrics.js';
 
 const DIV = 96; // dörtlük başına bölüm (üçlemeler ve otuzikilikler tam sayı olsun)
 const TYPE = { w: 'whole', h: 'half', q: 'quarter', '8': 'eighth', '16': '16th', '32': '32nd' };
@@ -221,22 +222,25 @@ export function toMusicXML(doc) {
     }
   }
 
-  // güfte: hece türü (tek / baş / orta / son) ve uzatma çizgisi
-  const lyricNotes = events.filter(e => e.kind === 'note').map(e => e.syms[0]).filter(s => s.lyric);
-  const lyricInfo = new Map();
-  let prevHy = false;
-  lyricNotes.forEach((s, i) => {
-    if (s.lyric.cont) return;
-    const hy = !!s.lyric.hyphen;
-    const syl = hy ? (prevHy ? 'middle' : 'begin') : (prevHy ? 'end' : 'single');
-    const extend = !hy && !!(lyricNotes[i + 1] && lyricNotes[i + 1].lyric.cont); // uzatma çizgisi yalnız kelime sonunda
-    lyricInfo.set(s.id, { syl, extend, text: s.lyric.text });
-    prevHy = hy;
-  });
-  const lyricXml = s => {
-    const L = lyricInfo.get(s.id);
-    return L ? `<lyric number="1"><syllabic>${L.syl}</syllabic><text>${esc(L.text)}</text>${L.extend ? '<extend/>' : ''}</lyric>` : '';
-  };
+  // güfte: her kıta ayrı <lyric number="v">; hece türü (tek / baş / orta / son) ve uzatma çizgisi
+  const lyricInfo = new Map(); // id → [{v, syl, extend, text}]
+  const noteSyms = events.filter(e => e.kind === 'note').map(e => e.syms[0]);
+  for (let v = 1; v <= verseCount(doc); v++) {
+    const lyricNotes = noteSyms.filter(s => getLyric(s, v));
+    let prevHy = false;
+    lyricNotes.forEach((s, i) => {
+      const L = getLyric(s, v);
+      if (L.cont) return;
+      const hy = !!L.hyphen;
+      const syl = hy ? (prevHy ? 'middle' : 'begin') : (prevHy ? 'end' : 'single');
+      const extend = !hy && !!(lyricNotes[i + 1] && getLyric(lyricNotes[i + 1], v).cont); // uzatma çizgisi yalnız kelime sonunda
+      if (!lyricInfo.has(s.id)) lyricInfo.set(s.id, []);
+      lyricInfo.get(s.id).push({ v, syl, extend, text: L.text });
+      prevHy = hy;
+    });
+  }
+  const lyricXml = s => (lyricInfo.get(s.id) || []).map(L =>
+    `<lyric number="${L.v}"><syllabic>${L.syl}</syllabic><text>${esc(L.text)}</text>${L.extend ? '<extend/>' : ''}</lyric>`).join('');
 
   let currentClef = (doc.staves[0] || {}).clef || 'treble';
   let lastKey = null, lastTime = firstTs ? `${firstTs.num}/${firstTs.den}` : null;

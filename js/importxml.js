@@ -5,6 +5,7 @@
 import { parseCredits } from './kunye.js';
 import { newDoc, CLEFS, ARTICS } from './model.js';
 import { ACCS } from './accidentals.js';
+import { setLyric } from './lyrics.js';
 import { zonesFor, CLEF_END, dropRedundantStems } from './render.js';
 
 // ---------- küçük XML okuyucu (DOMParser'a gerek yok; Node testlerinde de çalışır) ----------
@@ -215,13 +216,22 @@ function keyToSymbolAccs(list, clef) {
 
 // ---------- yatay yerleşim ----------
 const BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
+const lyricText = l => kids(l, 'text').map(t => t.text).join('');
+/** Notanın en uzun hecesinin harf sayısı (bütün kıtalar) */
+const longestLyric = el => Math.max(0, ...kids(el, 'lyric').map(l => [...lyricText(l)].length));
+/** <lyric number="…"> → kıta numarası: sayıysa kendisi, yoksa 1; sayı olmayan adlar görülme sırasıyla numaralanır */
+function verseNo(l, names) {
+  const n = (l.attrs.number || '1').trim();
+  if (/^\d+$/.test(n)) return Math.max(1, +n);
+  if (!names.has(n)) names.set(n, 100 + names.size);
+  return names.get(n);
+}
 /** Bir notanın kapladığı genişlik: süreye göre (√), hece uzunluğu, arıza ve çarpma payı */
 function noteAdvance(el) {
   const dur = TYPES[txt(el, 'type')] || 'q';
   const beats = BEATS[dur] * (kids(el, 'dot').length ? 1.5 : 1);
-  const lyricEl = kids(el, 'lyric').find(l => !l.attrs.number || l.attrs.number === '1');
-  const lyricText = lyricEl ? kids(lyricEl, 'text').map(t => t.text).join('') : '';
-  return Math.max(2.2 + 1.7 * Math.sqrt(beats), lyricText ? [...lyricText].length * 0.75 + 0.9 : 0) + (kid(el, 'accidental') ? 1.3 : 0);
+  const lc = longestLyric(el);
+  return Math.max(2.2 + 1.7 * Math.sqrt(beats), lc ? lc * 0.75 + 0.9 : 0) + (kid(el, 'accidental') ? 1.3 : 0);
 }
 function measureWidth(meas, voice) {
   let w = 0;
@@ -295,7 +305,8 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   let tupletId = null, tupletCount = 0;
   const beamOpen = {};      // kiriş numarası 1 için grup kimliği
   let curBeam = null;
-  let lyricCarry = false;   // önceki hece kelime içinde ya da uzatmalı → sözsüz notalar devam (cont)
+  const lyricCarry = {};    // kıta → önceki hece kelime içinde ya da uzatmalı → sözsüz notalar devam (cont)
+  const verseNames = new Map();
   let pendingRepStart = false, pendingVolta = null, voltaOpen = null;
   let mrepActive = false;    // ölçü tekrarı süren ölçüler: notaları alınmaz, tekrar işareti konur
 
@@ -434,13 +445,12 @@ export function importMusicXML(xmlText, lineWidth = 60) {
       }
       // yatay yer: süreye göre (√), arıza ve çarpma için ek
       const beats = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 }[dur] * (dots ? 1.5 : 1);
-      const lyricEl = kids(el, 'lyric').find(l => !l.attrs.number || l.attrs.number === '1');
-      const lyricText = lyricEl ? kids(lyricEl, 'text').map(t => t.text).join('') : '';
+      const lc = longestLyric(el);
       const pre = (acc ? 1.3 : 0) + pendingGraces.length * 1.35;
       cursor += pre;
       const x = cursor;
       if (pendingDirs.length && !isChord) flushDirs(x);
-      const adv = Math.max(2.2 + 1.7 * Math.sqrt(beats), lyricText ? [...lyricText].length * 0.75 + 0.9 : 0);
+      const adv = Math.max(2.2 + 1.7 * Math.sqrt(beats), lc ? lc * 0.75 + 0.9 : 0);
       cursor += adv;
 
       let sym;
@@ -489,13 +499,18 @@ export function importMusicXML(xmlText, lineWidth = 60) {
           if (val === 'end') curBeam = null;
         }
         // güfte
-        if (lyricEl && lyricText) {
-          const syl = txt(lyricEl, 'syllabic') || 'single';
-          sym.lyric = { text: lyricText, hyphen: syl === 'begin' || syl === 'middle' };
-          lyricCarry = sym.lyric.hyphen || !!kid(lyricEl, 'extend');
-        } else if (lyricCarry && !(sym.tie)) {
-          sym.lyric = { cont: true };
+        const here = new Set();
+        for (const l of kids(el, 'lyric')) {
+          const t = lyricText(l);
+          if (!t) continue;
+          const v = verseNo(l, verseNames);
+          const syl = txt(l, 'syllabic') || 'single';
+          const L = { text: t, hyphen: syl === 'begin' || syl === 'middle' };
+          setLyric(sym, v, L);
+          lyricCarry[v] = L.hyphen || !!kid(l, 'extend');
+          here.add(v);
         }
+        if (!sym.tie) for (const v of Object.keys(lyricCarry)) if (lyricCarry[v] && !here.has(+v)) setLyric(sym, +v, { cont: true });
       }
       // n'leme (3:2, 5:4, 6:4 …)
       const tm = kid(el, 'time-modification');

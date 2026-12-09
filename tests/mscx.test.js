@@ -20,7 +20,7 @@ const mscx = `<?xml version="1.0" encoding="UTF-8"?>
   <TimeSig><sigN>3</sigN><sigD>4</sigD></TimeSig>
   <Tempo><tempo>1.5</tempo></Tempo>
   ${chord('quarter', note(67, 15), lyr('Yi', 'begin') + '<Spanner type="Slur"><Slur/><next><location><fractions>1/4</fractions></location></next></Spanner>')}
-  ${chord('quarter', note(69, 17), lyr('ne', 'end') + '<Spanner type="Slur"><prev><location><fractions>-1/4</fractions></location></prev></Spanner>')}
+  ${chord('quarter', note(69, 17), lyr('ne', 'end') + '<Lyrics><no>1</no><text>yâr</text></Lyrics><Spanner type="Slur"><prev><location><fractions>-1/4</fractions></location></prev></Spanner>')}
   ${chord('quarter', note(71, 19, '<Spanner type="Tie"><Tie/><next><location><fractions>1/4</fractions></location></next></Spanner>'), lyr('bir'))}
  </voice></Measure>
  <Measure><voice>
@@ -63,6 +63,7 @@ check('bağ', notes[2].tie, true);
 check('legato', doc.symbols.filter(s => s.type === 'slur').length, 1);
 check('üçleme', notes.slice(5, 8).every(n => n.tuplet && n.tuplet === notes[5].tuplet), true);
 check('güfte', notes.slice(0, 3).map(n => n.lyric && n.lyric.text + (n.lyric.hyphen ? '-' : '')), ['Yi-', 'ne', 'bir']);
+check('güfte 2. kıta (<no>1</no>)', notes.slice(0, 3).map(n => n.verses ? n.verses[2].text : null), [null, 'yâr', null]);
 check('tekrar ve sonlar', [doc.symbols.filter(s => s.type === 'bar').map(b => b.kind).filter(k => k.startsWith('rep')), doc.symbols.filter(s => s.type === 'volta').map(v => v.n)], [['repStart', 'repEnd'], [1, 2]]);
 const played = expandRepeats(doc).filter(e => e.kind === 'note').map(e => e.syms[0].id);
 check('çalınış sırası (tekrar + 1./2. son)', played.length, 5 + 3 + 5 + 1);

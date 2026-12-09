@@ -319,15 +319,15 @@ export function mscxToMusicXML(mscxText) {
       if (rec.fermata) chordNota += '<fermata type="upright"/>';
       if (rec.tupletStart) chordNota += '<tuplet type="start"/>';
       if (rec.tupletStop) chordNota += '<tuplet type="stop"/>';
+      // güfte: her kıta (MuseScore <no>: 0 = 1. kıta) ayrı <lyric number>
       let lyric = '';
-      const ly = kids(el, 'Lyrics').find(l => txt(l, 'placement') !== 'above' && !(l.attrs.no && l.attrs.no !== '0') && (txt(l, 'no') || '0') === '0');
-      if (ly) {
+      for (const ly of kids(el, 'Lyrics').filter(l => txt(l, 'placement') !== 'above')) {
         const t = (kid(ly, 'text') || { text: '' }).text.trim();
-        if (t) {
-          const syl = txt(ly, 'syllabic') || 'single';
-          const ext = kid(ly, 'ticks_f') || kid(ly, 'ticks') ? '<extend/>' : '';
-          lyric = `<lyric number="1"><syllabic>${syl}</syllabic><text>${esc(t)}</text>${ext}</lyric>`;
-        }
+        if (!t) continue;
+        const no = +(ly.attrs.no || txt(ly, 'no') || 0) || 0;
+        const syl = txt(ly, 'syllabic') || 'single';
+        const ext = kid(ly, 'ticks_f') || kid(ly, 'ticks') ? '<extend/>' : '';
+        lyric += `<lyric number="${no + 1}"><syllabic>${syl}</syllabic><text>${esc(t)}</text>${ext}</lyric>`;
       }
       kids(el, 'Note').forEach((n, k) => {
         const tpc = parseInt(txt(n, 'tpc') ?? '14', 10), pitch = parseInt(txt(n, 'pitch') ?? '60', 10);
