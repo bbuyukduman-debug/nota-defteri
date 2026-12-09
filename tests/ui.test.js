@@ -42,5 +42,6 @@ check('boş eser ipucu', app.includes('class="emptyhint"'), true);
 check('dokunarak çoğaltma', app.includes('if (multi.size && !barOn()) { cloneAt(pt); return; }') && app.includes('function cloneAt(pt)'), true);
 // seçili ölçüler banttan tutulup sürüklenerek taşınır
 check('ölçü sürükleme', app.includes('if (barOn() && inBarSel(pt))') && /function measDragEnd\(c\)[\s\S]*moveMeasures\(doc/.test(app) && html.includes('sürükleyerek taşıyın'), true);
+check('köşe tutamacıyla tekrarlama', app.includes('if (barOn() && onBarGrip(pt))') && /function repDragEnd\(c\)[\s\S]*repeatMeasures\(doc/.test(app) && html.includes('tutamacı sağa çekerek'), true);
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

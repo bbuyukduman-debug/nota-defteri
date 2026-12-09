@@ -27,7 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -788,6 +788,11 @@ svg.addEventListener('pointerdown', e => {
     if (pasteArmed) { pasteAt(pt); return; }
     try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
     // seçili ölçülerin bandından tutulursa: yana sürükleyerek taşı (nota başından dikey sürükleme perde olur)
+    if (barOn() && onBarGrip(pt)) {
+      current = { id: e.pointerId, rep: true, x0: pt.x, box: barSelBox(), n: 0, rect, el: document.createElementNS(NS, 'g') };
+      inkG.appendChild(current.el);
+      return;
+    }
     if (barOn() && inBarSel(pt)) {
       current = { id: e.pointerId, meas: true, x0: pt.x, y0: pt.y, tap: pt, nh: noteHeadAt(pt), rect, el: null };
       return;
@@ -862,6 +867,7 @@ svg.addEventListener('pointermove', e => {
   }
   if (current.pitch) { pitchDragMove(current, eventPoint(e, current.rect)); return; }
   if (current.meas) { measDragMove(current, eventPoint(e, current.rect)); return; }
+  if (current.rep) { repDragMove(current, eventPoint(e, current.rect)); return; }
   if (current.drag) {
     const c = current, dx = eventPoint(e, c.rect).x - c.x0;
     if (!c.moved && Math.abs(dx) < 0.3) return;
@@ -906,6 +912,7 @@ function finishCurrent() {
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
+  if (st.rep) { repDragEnd(st); return; }
   if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) { st.el.remove(); commitErase(); return; }
   if (st.pts.length < 2) { st.el.remove(); return; }
@@ -940,6 +947,7 @@ function endPointer(e) {
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
+  if (st.rep) { repDragEnd(st); return; }
   if (st.lasso) { clearTimeout(st.hold); finishLasso(st); return; }
   if (st.erasing) {
     st.el.remove();
@@ -1355,7 +1363,10 @@ function clearBarSel() { barSel = null; multi = new Set(); render(); updateMulti
 /** Seçili ölçülerin arkasındaki bant */
 function barSelSvg() {
   const b = barSelBox();
-  return b ? `<rect class="barsel" x="${b.x0}" y="${b.y}" width="${b.x1 - b.x0}" height="${b.h}" rx="0.3"/>` : '';
+  if (!b) return '';
+  // sağ üst köşedeki tutamaç: sağa çekilince seçim arkasına tekrarlanır
+  const grip = b.closed ? `<g class="bargrip"><circle cx="${b.x1}" cy="${b.y}" r="0.55"/><path d="M${b.x1 - 0.25} ${b.y - 0.22}l0.22 0.22l-0.22 0.22M${b.x1 + 0.02} ${b.y - 0.22}l0.22 0.22l-0.22 0.22"/></g>` : '';
+  return `<rect class="barsel" x="${b.x0}" y="${b.y}" width="${b.x1 - b.x0}" height="${b.h}" rx="0.3"/>` + grip;
 }
 /** Seçili ölçülerin bandı (svg koordinatı) */
 function barSelBox() {
@@ -1369,6 +1380,30 @@ function barSelBox() {
 function inBarSel(pt) {
   const b = barSelBox();
   return !!b && pt.x >= b.x0 && pt.x <= b.x1 && pt.y >= b.y && pt.y <= b.y + b.h;
+}
+function onBarGrip(pt) {
+  const b = barSelBox();
+  return !!b && b.closed && Math.hypot(pt.x - b.x1, pt.y - b.y) < 1.1;
+}
+// ---------- köşe tutamacını sağa çekerek tekrarlama ----------
+function repDragMove(c, pt) {
+  const b = c.box, w = b.x1 - b.x0;
+  c.n = Math.max(0, Math.min(16, Math.floor((pt.x - c.x0) / w + 0.35)));
+  let h = '';
+  for (let k = 1; k <= c.n; k++) h += `<rect class="barghost" x="${b.x0 + k * w}" y="${b.y}" width="${w}" height="${b.h}" rx="0.3"/>`;
+  if (c.n) h += `<text class="barcount" x="${b.x1 + c.n * w}" y="${b.y - 0.6}" text-anchor="end">×${c.n}</text>`;
+  c.el.innerHTML = h;
+}
+function repDragEnd(c) {
+  c.el.remove();
+  if (!c.n) return;
+  const { staff, a, b } = barSel;
+  pushUndo();
+  const ids = repeatMeasures(doc, staff, a, b, c.n, musicStartOf(staff));
+  if (!ids.length) { undoStack.pop(); updateUndoButtons(); return; }
+  changed();
+  selectMeasures();
+  toast(`Seçim ${c.n} kez tekrarlandı`);
 }
 // ---------- seçili ölçüleri sürükleyerek taşıma ----------
 function measDragMove(c, pt) {

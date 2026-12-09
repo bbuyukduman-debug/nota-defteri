@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures } from '../js/edit.js';
 import { respaceRow, EMPTY_MEASURE } from '../js/spacing.js';
 
 let pass = 0, fail = 0;
@@ -281,6 +281,17 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   check('son ölçü başa: yazı ve yay onunla gider, bitiş çizgisi sonda kalır', [r2, x('n3'), x('tx'), x('b3'), x('n1'), x('n2'), x('b2'), d.symbols.find(s => s.id === 'b3').kind, d.symbols.find(s => s.id === 'b2').kind, d.symbols.some(s => s.id === 'sl')], [{ a: 0, b: 0 }, 7, 7.2, 9, 10, 14, 16, 'single', 'final', true]);
   d = mk();
   check('iki ölçü birlikte başa', [moveMeasures(d, 0, 1, 2, 0, START), x('n2'), x('n3'), x('n1'), x('b1')], [{ a: 0, b: 1 }, 7, 11, 14, 16]);
+
+  // ölçü tekrarlama
+  d = mk();
+  d.symbols.find(s => s.id === 'n2').beam = 'bm';
+  const rep = repeatMeasures(d, 0, 1, 2, 2, START);
+  const copies = d.symbols.filter(s => rep.includes(s.id));
+  check('iki ölçü iki kez: 2×(2 nota, 2 çizgi, yazı, yay)', [rep.length, copies.filter(s => s.type === 'note').map(s => s.x), copies.filter(s => s.type === 'bar').map(s => [s.x, s.kind])],
+    [12, [18, 22, 26, 30], [[20, 'single'], [24, 'single'], [28, 'single'], [32, 'final']]]);
+  check('özgün kapanış tek çizgi olur; kopya yayları kendi notalarına bağlı; kiriş grubu yenilenir',
+    [d.symbols.find(s => s.id === 'b3').kind, copies.filter(s => s.type === 'slur').every(sl => rep.includes(sl.from) && rep.includes(sl.to)), new Set(d.symbols.filter(s => s.beam).map(s => s.beam)).size, measureCount(d, 0)],
+    ['single', true, 3, 7]);
 
   // sabit aralık: boş ölçü içine yazılabilecek kadar geniş kalır
   d = newDoc('scroll');

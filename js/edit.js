@@ -352,6 +352,44 @@ function pinBars(doc, staff, x0, x1) {
   for (const s of doc.symbols) if (s.type === 'bar' && s.staff === staff && s.x >= x0 - 1e-6 && s.x <= x1 + 1e-6) delete s.auto;
 }
 
+/**
+ * i0..i1 ölçülerini hemen arkalarına n kez tekrarla (kopyalar art arda; sonrası sağa kayar).
+ * Döndürür: eklenen sembollerin kimlikleri (son ölçü kapalı değilse boş).
+ */
+export function repeatMeasures(doc, staff, i0, i1, n, start) {
+  const lo = Math.min(i0, i1), hi = Math.max(i0, i1);
+  const bars = barXs(doc, staff);
+  if (n < 1 || hi >= bars.length) return [];
+  const x0 = lo === 0 ? start : bars[lo - 1], x1 = bars[hi], W = x1 - x0;
+  const ids = measureRangeIds(doc, staff, lo, hi, start);
+  const src = doc.symbols.filter(s => ids.has(s.id));
+  pinBars(doc, staff, x0, x1);
+  shiftRow(doc, staff, x1 + 0.02, n * W);
+  const closing = src.find(s => s.type === 'bar' && Math.abs(s.x - x1) < 1e-6);
+  const isFinal = !!closing && closing.kind === 'final';
+  const fresh = p => p + (doc.nextId++);
+  const added = [];
+  for (let k = 1; k <= n; k++) {
+    const idMap = new Map(), groups = new Map();
+    const group = (kind, g) => { const key = kind + ':' + g; if (!groups.has(key)) groups.set(key, fresh(kind === 'beam' ? 'b' : 't')); return groups.get(key); };
+    const copies = src.map(o => {
+      const c = clean(o);
+      c.id = fresh('s'); idMap.set(o.id, c.id);
+      if (isPlaced(c)) { c.x = r3(c.x + k * W); if (c.endX != null) c.endX = r3(c.endX + k * W); }
+      if (c.beam) c.beam = group('beam', c.beam);
+      if (c.tuplet) c.tuplet = group('tuplet', c.tuplet);
+      return c;
+    });
+    for (const c of copies) if (c.type === 'slur') { c.from = idMap.get(c.from); c.to = idMap.get(c.to); }
+    doc.symbols.push(...copies);
+    added.push(...copies.map(c => c.id));
+    // bitiş çizgisi yalnız en sondaki kopyada kalır
+    if (isFinal) { const cb = copies.find(c => c.id === idMap.get(closing.id)); cb.kind = k === n ? 'final' : 'single'; }
+  }
+  if (isFinal) closing.kind = 'single';
+  return added;
+}
+
 /** Bitiş çizgisi eserin sonunda kalsın: sondaki ölçü yer değiştirdiyse çizgi türleri takas edilir */
 function keepFinal(oldEnd, newEnd) {
   if (!oldEnd || !newEnd || oldEnd === newEnd || oldEnd.kind !== 'final') return;
