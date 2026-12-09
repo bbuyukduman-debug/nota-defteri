@@ -293,7 +293,7 @@ export function toMusicXML(doc) {
         const alter = alterOf(p.acc, system);
         const beams = k === 0 ? (beamState.get(first.id) || []).map(b => `<beam number="${b.num}">${b.val}</beam>`).join('') : '';
         xml += `      <note>${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letterOf(p.d)]}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octaveOf(p.d)}</octave></pitch>` +
-          `<duration>${dur}</duration>${tieEl}<voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${beams}${notations}${lyric}</note>\n`;
+          `<duration>${dur}</duration>${tieEl}<voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${first.stem && first.dur !== 'w' ? `<stem>${first.stem}</stem>` : ''}${beams}${notations}${lyric}</note>\n`;
       });
     }
     for (const d of m.navEnd) xml += `      ${d}

@@ -196,6 +196,26 @@ export function transposeDiatonic(doc, ids, n) {
   return doc;
 }
 
+/**
+ * Sap yönü: mode 'up' | 'down' elle verir, 'auto' kaldırır (yön yeniden kendiliğinden), 'flip' şimdiki yönü
+ * (dirOf(id) → 'up'|'down') tersine çevirir. Kirişli notada bütün grup birlikte döner.
+ * Döndürür: değişen nota sayısı.
+ */
+export function setStems(doc, ids, mode, dirOf = () => 'up') {
+  const set = new Set(ids);
+  const beams = new Set(doc.symbols.filter(s => set.has(s.id) && s.type === 'note' && s.beam).map(s => s.beam));
+  const notes = doc.symbols.filter(s => s.type === 'note' && s.dur !== 'w' && (set.has(s.id) || (s.beam && beams.has(s.beam))));
+  // çevirmede kirişli grup tek parça: grubun ilk notasının yönü esas
+  const groupDir = new Map();
+  for (const n of notes) if (n.beam && !groupDir.has(n.beam)) groupDir.set(n.beam, dirOf(n.id));
+  for (const n of notes) {
+    if (mode === 'auto') delete n.stem;
+    else if (mode === 'flip') n.stem = (n.beam ? groupDir.get(n.beam) : dirOf(n.id)) === 'up' ? 'down' : 'up';
+    else n.stem = mode;
+  }
+  return notes.length;
+}
+
 // ---------- notayı kalemle sürükleyerek perde değiştirme (Seç modu) ----------
 /** Sürüklemenin başı: oynatılacak başların ilk perdeleri. headP verilirse tek notada yalnız o baş oynar. */
 export function pitchDragStart(doc, ids, headP = null) {

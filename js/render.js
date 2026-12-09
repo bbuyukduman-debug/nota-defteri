@@ -71,6 +71,28 @@ function stemDirFor(ps) {
   return (max - 4) > (4 - min) ? 'down' : (max - 4) === (4 - min) ? (max >= 4 ? 'down' : 'up') : 'up';
 }
 
+/** Elle verilmiş sap yönü kendiliğinden yönle aynıysa kaldırılır (içe aktarılan dosyalar her notaya yön yazar). */
+export function dropRedundantStems(doc) {
+  const notes = doc.symbols.filter(s => s.type === 'note' && s.stem);
+  if (!notes.length) return doc;
+  const groups = new Map();
+  for (const s of doc.symbols) if (s.type === 'note' && s.beam) {
+    const k = s.staff + ':' + s.beam;
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(s);
+  }
+  for (const n of notes) {
+    const grp = n.beam && groups.get(n.staff + ':' + n.beam);
+    let auto;
+    if (grp && grp.length >= 2) {
+      const ps = grp.flatMap(g => g.heads.map(h => h.p));
+      auto = (Math.max(...ps) - 4) > (4 - Math.min(...ps)) ? 'down' : 'up';
+    } else auto = stemDirFor(n.heads.map(h => h.p));
+    if (n.stem === auto) delete n.stem;
+  }
+  return doc;
+}
+
 /** Bir satırdaki tüm sembollerin geometrisi (kirişler dahil). */
 export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
   const geoms = new Map();
@@ -79,7 +101,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
 
   for (const n of notes) {
     const ps = n.heads.map(h => h.p);
-    const dir = stemDirFor(ps);
+    const dir = n.stem === 'up' || n.stem === 'down' ? n.stem : stemDirFor(ps); // elle çevrilmişse o yön
     const sorted = n.heads.slice().sort((a, b) => a.p - b.p);
     // ikili aralıktaki başları sapın öbür yanına kaydır
     const heads = [];
@@ -132,7 +154,10 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     grp.sort((a, b) => a.x - b.x);
     const gs = grp.map(n => geoms.get(n.id));
     const allPs = grp.flatMap(n => n.heads.map(h => h.p));
-    const dir = (Math.max(...allPs) - 4) > (4 - Math.min(...allPs)) ? 'down' : 'up';
+    // grupta elle çevrilmiş nota varsa (çoğunluğun) yönü bütün gruba geçer
+    const forced = grp.map(n => n.stem).filter(d => d === 'up' || d === 'down');
+    const dir = forced.length ? (forced.filter(d => d === 'up').length * 2 >= forced.length ? 'up' : 'down')
+      : (Math.max(...allPs) - 4) > (4 - Math.min(...allPs)) ? 'down' : 'up';
     for (const g of gs) {
       g.dir = dir;
       g.stemX = dir === 'up' ? g.sym.x + HEAD_RX - 0.06 : g.sym.x - HEAD_RX + 0.06;

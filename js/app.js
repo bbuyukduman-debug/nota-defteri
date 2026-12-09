@@ -27,7 +27,7 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -1610,6 +1610,7 @@ function updateMultiBar() {
   if ($('mChrUnit').textContent !== unit) { $('mChrUnit').textContent = unit; $('mChrN').value = doc.system === 'west' ? 1 : 9; $('mChrN').max = doc.system === 'west' ? 12 : 53; }
   const noteSyms = doc.symbols.filter(s => multi.has(s.id) && s.type === 'note'), notes = noteSyms.length;
   $('mArtRow').style.display = notes ? '' : 'none';
+  $('mStemRow').style.display = noteSyms.some(s => s.dur !== 'w') ? '' : 'none';
   if (notes) buildMultiArtic(noteSyms);
   const music = doc.symbols.filter(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest'));
   $('mTupRow').style.display = music.length >= 2 ? '' : 'none';
@@ -1752,6 +1753,8 @@ function openEditor() {
   $('edDelGrace').style.display = isNote && s.graces && s.graces.length ? '' : 'none';
   $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
   $('edTie').classList.toggle('on', !!s.tie);
+  $('edStemRow').style.display = isNote && s.dur !== 'w' ? '' : 'none';
+  if (isNote) document.querySelectorAll('[data-stem]').forEach(b => b.classList.toggle('on', b.dataset.stem === (s.stem || 'auto')));
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
   $('edTupRow').style.display = s.tuplet ? '' : 'none';
   if (s.tuplet) {
@@ -2292,6 +2295,14 @@ document.querySelectorAll('[data-edtup]').forEach(b => b.onclick = () => editSel
 }));
 $('edTuplet').onclick = () => editSel(s => { const t = s.tuplet; doc.symbols.forEach(x => { if (x.tuplet === t) { delete x.tuplet; delete x.tupletN; } }); });
 document.querySelectorAll('[data-barkind]').forEach(b => b.onclick = () => editSel(s => { if (s.type === 'bar') { s.kind = b.dataset.barkind; delete s.auto; } }));
+// sap yönü: ilk yazımda kendiliğinden; istenirse elle çevrilir
+function stemDirOf(id) {
+  for (const lay of layouts) { const g = lay && lay.geoms.get(id); if (g && g.dir) return g.dir; }
+  return 'up';
+}
+const STEM_MSG = { flip: 'Saplar çevrildi', up: 'Saplar yukarı', down: 'Saplar aşağı', auto: 'Sap yönü kendiliğinden' };
+document.querySelectorAll('[data-stem]').forEach(b => { b.onclick = () => { editSel(s => setStems(doc, [s.id], b.dataset.stem, stemDirOf)); toast(STEM_MSG[b.dataset.stem]); }; });
+document.querySelectorAll('[data-mstem]').forEach(b => { b.onclick = () => { multiEdit(ids => setStems(doc, ids, b.dataset.mstem, stemDirOf)); toast(STEM_MSG[b.dataset.mstem]); }; });
 $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
 // ---------- yazı (nüans, tempo, ifade) ve çatal ----------
 // Seç modunda portenin üstüne ya da altına uzun basılınca yazı kutusu açılır; yeri türünü belirler

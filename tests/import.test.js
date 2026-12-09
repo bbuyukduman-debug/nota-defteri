@@ -95,6 +95,22 @@ check('xml okuyucu: varlıklar', parseXML('<a b="x&amp;y">1 &lt; 2</a>').childre
   const groups = [...new Set(back.map(s => s.tuplet))].map(t => back.filter(s => s.tuplet === t).map(s => s.tupletN || 3));
   check("geri okuma: 5'leme ve 6'lama", groups.map(g => g.length + 'x' + g[0]), ['5x5', '6x6']);
 }
+// --- sap yönü: yalnız elle çevrilen yazılır ve geri okunur ---
+{
+  const d = newDoc();
+  d.symbols.push({ id: 'ts', type: 'timesig', staff: 0, x: 9, num: 2, den: 4 });
+  d.symbols.push({ id: 'n1', type: 'note', staff: 0, x: 12, dur: 'q', dots: 0, heads: [{ p: 2, acc: null }], stem: 'down' });
+  d.symbols.push({ id: 'n2', type: 'note', staff: 0, x: 14, dur: 'q', dots: 0, heads: [{ p: 2, acc: null }] });
+  d.symbols.push({ id: 'bb', type: 'bar', staff: 0, x: 16, kind: 'single' });
+  const xml = toMusicXML(d);
+  check('xml: yalnız çevrilen notada <stem>', (xml.match(/<stem>/g) || []).length, 1);
+  const back = importMusicXML(xml, 60).doc.symbols.filter(s => s.type === 'note').map(s => s.stem || null);
+  check('geri okuma: sap yönü', back, ['down', null]);
+  const parts = xml.split('</type>'); // ikinci notaya (kendiliğinden de yukarı) <stem>up</stem> ekle
+  const withUp = parts.slice(0, 2).join('</type>') + '</type><stem>up</stem>' + parts.slice(2).join('</type>');
+  const auto = importMusicXML(withUp, 60).doc;
+  check('kendiliğinden yönle aynı <stem> saklanmaz', auto.symbols.filter(s => s.type === 'note' && s.stem === 'up').length, 0);
+}
 // --- yazılar, nüanslar, çatallar: gidiş-dönüş ---
 {
   const t = newDoc('scroll'); t.system = 'west'; t.tempo = 80;

@@ -5,7 +5,7 @@
 import { parseCredits } from './kunye.js';
 import { newDoc, CLEFS, ARTICS } from './model.js';
 import { ACCS } from './accidentals.js';
-import { zonesFor, CLEF_END } from './render.js';
+import { zonesFor, CLEF_END, dropRedundantStems } from './render.js';
 
 // ---------- küçük XML okuyucu (DOMParser'a gerek yok; Node testlerinde de çalışır) ----------
 const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
@@ -430,6 +430,8 @@ export function importMusicXML(xmlText, lineWidth = 60) {
         lastNote = sym;
         notesSeq.push(sym);
         if (kids(el, 'tie').some(t => t.attrs.type === 'start')) sym.tie = true;
+        const stemTxt = txt(el, 'stem');
+        if (stemTxt === 'up' || stemTxt === 'down') sym.stem = stemTxt; // sonunda kendiliğinden yönle aynıysa silinir
         const nota = kid(el, 'notations');
         if (nota) {
           for (const tie of kids(nota, 'tied')) if (tie.attrs.type === 'start') sym.tie = true;
@@ -508,5 +510,6 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   if (!doc.staves.length) startLine(true);
   doc.staves.push({ clef }); // yazmaya devam için boş satır
   doc.nextId = id + 1;
+  dropRedundantStems(doc);
   return { doc, warnings };
 }

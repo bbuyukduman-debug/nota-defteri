@@ -349,7 +349,7 @@ export function mscxToMusicXML(mscxText) {
         if (kid(n, 'Tie')) { tie += '<tie type="start"/>'; tied += '<tied type="start"/>'; } // MuseScore 3
         const nota = (k === 0 ? chordNota : '') + tied;
         notes += `<note>${rec.grace ? '<grace slash="yes"/>' : ''}${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letter]}</step>${altVal ? `<alter>${altVal.toFixed(4)}</alter>` : ''}<octave>${octave}</octave></pitch>` +
-          `${rec.grace ? '' : '<duration>1</duration>'}${tie}<voice>1</voice><type>${rec.type}</type>${dot}${accXml}${tm}${k === 0 ? beam : ''}${nota ? `<notations>${nota}</notations>` : ''}${k === 0 ? lyric : ''}</note>`;
+          `${rec.grace ? '' : '<duration>1</duration>'}${tie}<voice>1</voice><type>${rec.type}</type>${dot}${accXml}${tm}${k === 0 && /^(up|down)$/.test(txt(rec.el, 'StemDirection') || '') ? `<stem>${txt(rec.el, 'StemDirection')}</stem>` : ''}${k === 0 ? beam : ''}${nota ? `<notations>${nota}</notations>` : ''}${k === 0 ? lyric : ''}</note>`;
       });
     }
 
