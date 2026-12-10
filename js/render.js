@@ -7,6 +7,7 @@ import { checkMeasures, courtesyAccs } from './measures.js';
 import { getLyric, verseCount, verseStarts } from './lyrics.js';
 import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS, isMultiDoc } from './model.js';
 import { partOf, partName, staffRows } from './parts.js';
+import { chordDisplay } from './chords.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -425,6 +426,10 @@ export function navSvg(kind, x, y, text) {
 
 /** Yazının görünümü: nüans kalın italik ve büyük (notanın altında ortalı), öteki yazılar notadan başlar */
 export function textLook(s) {
+  if (s.chord) { // akor sembolü: kalın, biraz büyük, notanın hizasından başlar
+    const shown = chordDisplay(s.text);
+    return { role: { kind: 'chord' }, cls: 'stext b chordsym', fs: 1.75, anchor: 'start', shown, w: [...shown].length * 1.12 + 0.1 };
+  }
   const role = textRole(s.text);
   if (role.kind === 'dyn') return { role, cls: 'dyn', fs: 2.1, anchor: 'middle', w: [...s.text].length * 1.2 + 0.3 };
   const bold = s.bold != null ? s.bold : role.kind === 'tempo';
@@ -1147,9 +1152,9 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         body += navSvg(s.kind, s.kind === 'segno' || s.kind === 'coda' ? s.x : geo.right, geo.y, geo.text);
       } else if (geo.type === 'text') {
         const L = geo.look, b = geo.box;
-        const tx = L.anchor === 'middle' ? s.x : s.x + (s.box ? 0.35 : 0);
+        const tx = L.anchor === 'middle' ? s.x : s.x + (s.box ? 0.35 : 0) - (s.chord ? 0.6 : 0);
         if (s.box) body += `<rect x="${f(b.minX + 0.15)}" y="${f(b.minY - 0.05)}" width="${f(b.maxX - b.minX - 0.3)}" height="${f(b.maxY - b.minY + 0.1)}" fill="none" stroke="currentColor" stroke-width="0.1"/>`;
-        body += `<text class="${L.cls}" x="${f(tx)}" y="${f(geo.y)}"${L.anchor === 'middle' ? ' text-anchor="middle"' : ''}>${esc(s.text)}</text>`;
+        body += `<text class="${L.cls}" x="${f(tx)}" y="${f(geo.y)}"${L.anchor === 'middle' ? ' text-anchor="middle"' : ''}>${esc(L.shown != null ? L.shown : s.text)}</text>`;
       } else if (geo.type === 'hairpin') {
         const { x1, x2, y } = geo, o = 0.55;
         body += s.kind === 'dim'

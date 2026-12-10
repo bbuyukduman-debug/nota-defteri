@@ -4,6 +4,7 @@
 // Çok bölümlü (ya da çok porteli) dosya çok partili eser olur: her porte ayrı okunur, ölçü ölçü hizalanır.
 
 import { parseCredits } from './kunye.js';
+import { chordTextFrom } from './chords.js';
 import { newDoc, CLEFS, ARTICS, keyPos, isGlobal, isHeaderKeysig, ensureParts } from './model.js';
 import { ACCS, ORN_AUX } from './accidentals.js';
 import { setLyric } from './lyrics.js';
@@ -45,6 +46,18 @@ const num = (el, name) => { const t = txt(el, name); return t === undefined ? un
  * <direction> → yazı/çatal öğeleri: { text, place, bold?, italic?, box? } | { wedge: 'cresc'|'dim'|'stop', n, place }.
  * Senyö/coda/D.C./Fin ayrıca okunur (burada atlanır); eserin başındaki tek başına metronom eserin temposudur.
  */
+/** <harmony> → akor yazısı (C, Am7, Bb/D…) */
+function harmonyText(el) {
+  const r = kid(el, 'root'), k = kid(el, 'kind'), b = kid(el, 'bass');
+  const h = {
+    step: r ? txt(r, 'root-step') : null, alter: r ? num(r, 'root-alter') || 0 : 0,
+    kind: k ? k.text.trim() : 'major', kindText: k && k.attrs.text != null ? k.attrs.text : null,
+    bassStep: b ? txt(b, 'bass-step') : null, bassAlter: b ? num(b, 'bass-alter') || 0 : 0,
+    degrees: kids(el, 'degree').map(d => ({ value: num(d, 'degree-value'), alter: num(d, 'degree-alter') || 0, type: txt(d, 'degree-type') })),
+  };
+  return chordTextFrom(h);
+}
+
 function directionItems(el, atStart) {
   const out = [];
   const place = el.attrs.placement === 'below' ? 'below' : el.attrs.placement === 'above' ? 'above' : null;
@@ -414,6 +427,11 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
     };
     // notalar
     for (const el of meas.children) {
+      if (el.name === 'harmony') { // akor sembolü: sıradaki notanın üstüne
+        const t = harmonyText(el);
+        if (t && (!txt(el, 'staff') || txt(el, 'staff') === '1')) pendingDirs.push({ text: t, place: 'above', chord: true });
+        continue;
+      }
       if (el.name === 'direction') {
         const ds = directionItems(el, mi === 0 && !seenNoteM);
         pendingDirs.push(...ds);
@@ -615,7 +633,7 @@ function staffPart(part, s, S) {
         }).map(a => (a.attrs.number ? { ...a, attrs: { ...a.attrs, number: undefined } } : a))
           .map(a => ({ ...a, attrs: Object.fromEntries(Object.entries(a.attrs).filter(([, v]) => v !== undefined)) }));
         if (keep.length) out.push({ ...c, children: keep });
-      } else if (c.name === 'note' || c.name === 'direction') { if (staffNo(c) === String(s)) out.push(noStaff(c)); }
+      } else if (c.name === 'note' || c.name === 'direction' || c.name === 'harmony') { if (staffNo(c) === String(s)) out.push(noStaff(c)); }
       else if (c.name === 'backup' || c.name === 'forward') continue;
       else if (c.name === 'barline' || s === 1) out.push(c);
     }

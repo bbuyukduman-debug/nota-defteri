@@ -283,9 +283,11 @@ export function soundEvents(doc, events, opts = {}) {
     const part = partOf(doc, ev.staff || 0);
     if (!part) return ev;
     const out = { ...ev, part: part.id };
+    const c = partTranspose(part).chromatic;
+    if (ev.harm && c) out.harmShift = c; // akor sembolü yazılı seste: duyulan sese kaydırılır
+    if (ev.harm && opts.mix && partSilent(doc, part)) delete out.harm; // sessiz partinin akorları da çalmaz
     if (ev.kind !== 'note') return out;
     if (opts.mix && partSilent(doc, part)) { out.kind = 'rest'; out.pitches = []; delete out.graces; out.muted = true; return out; }
-    const c = partTranspose(part).chromatic;
     if (!c) return out;
     out.pitches = ev.pitches.map(p => {
       const q = { ...p, midi: p.midi + c };

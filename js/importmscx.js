@@ -3,6 +3,7 @@
 // Türk mûsikîsi dosyalarında koma bemolü çoğu kez "Stein çeyrek ton bemolü" (ters bemol) glifiyle yazılır;
 // bu glif AEU koma bemolü olarak okunur.
 
+import { harmonyXml } from './chords.js';
 import { parseCredits, creditsXml } from './kunye.js';
 import { parseXML, unzipEntries, importMusicXML, assembleScore, guessInstrument, isAeuXml } from './importxml.js';
 import { ACCS } from './accidentals.js';
@@ -272,6 +273,17 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
       }
       if (el.name === 'Tuplet') { tuplet = { first: true, n: parseInt(txt(el, 'actualNotes') || '3', 10), normal: parseInt(txt(el, 'normalNotes') || '2', 10) }; continue; }
       if (el.name === 'endTuplet') { if (noteRecs.length) noteRecs[noteRecs.length - 1].tupletStop = true; tuplet = null; continue; }
+      if (el.name === 'Harmony') { // akor sembolü (MuseScore 4.4+: <harmonyInfo> içinde)
+        const hi = kid(el, 'harmonyInfo') || el;
+        const rt = txt(hi, 'root'), bs = txt(hi, 'base') ?? txt(hi, 'bass');
+        const nm = (txt(hi, 'name') || '').trim();
+        const a = v => (v > 0 ? '#' : v < 0 ? 'b' : '');
+        const note = t => { const r = fromTpc(parseInt(t, 10)); return STEP[r.letter] + a(r.alter); };
+        const text = rt != null ? note(rt) + nm + (bs != null ? '/' + note(bs) : '') : /^N\.?C\.?$/i.test(nm) ? 'N.C.' : '';
+        const hx = text ? harmonyXml(text, ' placement="above"') : '';
+        if (hx) pendDirs.push(hx);
+        continue;
+      }
       if (el.name === 'Breath') { if (noteRecs.length) noteRecs[noteRecs.length - 1].breath = true; continue; } // nefes işareti notadan sonra gelir
       if (el.name !== 'Chord' && el.name !== 'Rest') continue;
       const grace = ['acciaccatura', 'appoggiatura', 'grace4', 'grace16', 'grace32', 'grace8after', 'grace16after', 'grace32after'].some(g => kid(el, g));

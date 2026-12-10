@@ -1,5 +1,6 @@
 // Çalınış hesabı: buildEvents/expandRepeats olaylarından "hangi ses, ne zaman, ne kadar, hangi gürlükte" listesi.
 // Uygulamanın sesi (audio.js) ve MIDI dışa aktarımı (midi.js) aynı listeyi kullanır; duyulan ile dosya aynı olur.
+import { parseChord, chordMidis } from './chords.js';
 
 /**
  * Olayların saniye cinsinden başlangıçları: her olay kendi temposuyla (ev.tempo, yazılardan; yoksa eserin temposu)
@@ -23,7 +24,7 @@ export function timeMap(events, tempo) {
  * Döndürür: { notes: [{ midi, start, dur, vel, glide, ei, part }], timeline: [{ start, end, ids }], tm, fromSec }
  * glide: { to, from } — süresinin from kesrinden sonra hedef perdeye (to) kayar.
  */
-export function performNotes(events, tempo, fromTime = 0) {
+export function performNotes(events, tempo, fromTime = 0, opts = {}) {
   const tm = timeMap(events, tempo);
   const i0 = events.findIndex(ev => ev.time >= fromTime - 1e-6);
   const fromSec = i0 >= 0 ? tm.sec[i0] : 0;
@@ -78,7 +79,25 @@ export function performNotes(events, tempo, fromTime = 0) {
     }
     if (ev.kind !== 'bar') timeline.push({ start, end: start + (ev.beats + (ev.hold || 0)) * spb, ids: ev.syms.map(s => s.id) });
   });
+  if (opts.chords) chordNotes(events, tm, fromTime, fromSec, notes);
   return { notes, timeline, tm, fromSec };
+}
+
+/**
+ * Akor sembollerinin sesleri (opts.chords): her akor, aynı partideki bir sonraki akor sembolüne (ya da esere son)
+ * kadar piyanoyla, ezgiden hafif çalar. Ortadan başlanırsa o an süren akor baştan duyulur.
+ */
+function chordNotes(events, tm, fromTime, fromSec, notes) {
+  const harms = [];
+  events.forEach((ev, ei) => { if (ev.harm) harms.push({ ev, ei, c: parseChord(ev.harm) }); });
+  harms.forEach((h, i) => {
+    const next = harms.slice(i + 1).find(o => o.ev.part === h.ev.part);
+    const t0 = tm.sec[h.ei], t1 = next ? tm.sec[next.ei] : tm.end;
+    if (t1 <= fromSec + 1e-6 || !h.c) return;
+    const start = Math.max(t0, fromSec) - fromSec, dur = t1 - Math.max(t0, fromSec);
+    const vel = 0.5 * (h.ev.vel != null ? h.ev.vel : 0.8);
+    for (const m of chordMidis(h.c, h.ev.harmShift || 0)) notes.push({ midi: m, start, dur: Math.max(0.1, dur * 0.97), vel, glide: null, ei: h.ei, part: h.ev.part, timbre: 'piano', harm: true });
+  });
 }
 
 // ---------- metronom ----------

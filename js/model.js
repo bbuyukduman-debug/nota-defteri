@@ -350,6 +350,7 @@ export function buildEvents(doc) {
   }
   applyTies(events, doc);
   applyExpression(doc, events);
+  applyHarmony(doc, events);
   applyArticulation(events);
   applyOttava(doc, events); // önce oktav: glissando kaydırılmış perdeye kayar
   applyGliss(events);
@@ -734,7 +735,7 @@ export function applyExpression(doc, events) {
   const key = s => (s.staff || 0) * 1e6 + s.x;
   const marks = [];
   for (const s of doc.symbols) {
-    if (s.type === 'text') { const r = textRole(s.text); if (r.kind !== 'words') marks.push({ k: key(s), ...r }); }
+    if (s.type === 'text' && !s.chord) { const r = textRole(s.text); if (r.kind !== 'words') marks.push({ k: key(s), ...r }); }
     else if (s.type === 'hairpin') marks.push({ k: key(s), kind: s.kind === 'dim' ? 'dim' : 'cresc', k2: (s.staff || 0) * 1e6 + (s.endX != null ? s.endX : s.x + 6) });
   }
   marks.sort((a, b) => a.k - b.k);
@@ -766,6 +767,26 @@ export function applyExpression(doc, events) {
     ev.tempo = tempo;
     ev.vel = v;
     if (pizz) ev.pizz = true;
+  }
+  return events;
+}
+
+/**
+ * Akor sembolleri (text.chord): her biri yazıldığı yerdeki (yoksa sağındaki ilk) nota ya da sus olayına bağlanır (ev.harm).
+ * Çalma bir sonraki akor sembolüne kadar o akoru tutar (perform.js).
+ */
+export function applyHarmony(doc, events) {
+  const key = s => (s.staff || 0) * 1e6 + s.x;
+  const marks = doc.symbols.filter(s => s.type === 'text' && s.chord).map(s => ({ k: key(s), text: s.text })).sort((a, b) => a.k - b.k);
+  if (!marks.length) return events;
+  const music = events.filter(ev => ev.kind === 'note' || ev.kind === 'rest');
+  for (const m of marks) {
+    let best = null;
+    for (const ev of music) {
+      const k = key(ev.syms[0]);
+      if (k >= m.k - 0.6 && (!best || k < best.k)) best = { ev, k };
+    }
+    if (best) best.ev.harm = m.text;
   }
   return events;
 }

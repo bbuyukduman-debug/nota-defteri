@@ -531,12 +531,13 @@ export function preview(midis, seconds = 0.5, timbre = 'piano') {
 /**
  * events: buildEvents çıktısı; onTick(symIds) çalan sembolleri bildirir.
  * opts.timbres: parti id → tını (timbres.js timbreMap); partisi olmayan notalar piyanoyla çalar.
+ * opts.chords: akor sembolleri de çalınır (piyanoyla).
  * opts.metronome: vuruşlarda tık; opts.countIn: çalmadan önce bir ölçü sayım; opts.system: 'aeu' | 'west' (vuruş birimi).
  * Döndürür: stop()
  */
 export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}) {
   ensureAudio();
-  const perf = performNotes(events, tempo, fromTime);
+  const perf = performNotes(events, tempo, fromTime, { chords: opts.chords });
   const tm = perf.tm;
   const sysOpt = { system: opts.system };
   const pre = opts.countIn ? countInClicks(events, tempo, fromTime, sysOpt) : null;

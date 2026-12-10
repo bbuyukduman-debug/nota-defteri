@@ -8,6 +8,7 @@ import { instrument } from './instruments.js';
 const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
 import { ACCS, accCents, ornAccs } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
+import { harmonyXml } from './chords.js';
 import { getLyric, verseCount } from './lyrics.js';
 
 const DIV = 96; // dörtlük başına bölüm (üçlemeler ve otuzikilikler tam sayı olsun)
@@ -193,6 +194,7 @@ function staffMeasures(doc, events, o = {}) {
         add(lastUpTo((t.staff || 0) * 1e6 + (t.endX != null ? t.endX : t.x + 6)), `<direction placement="${place}"><direction-type><wedge type="stop" number="${n}"/></direction-type></direction>`);
         continue;
       }
+      if (t.chord && harmonyXml(t.text)) { add(nearest(key(t)), harmonyXml(t.text)); continue; } // akor sembolü
       const role = textRole(t.text);
       let dt;
       if (t.reh) dt = `<rehearsal enclosure="square">${esc(t.text)}</rehearsal>`;

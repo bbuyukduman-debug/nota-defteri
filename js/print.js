@@ -5,7 +5,7 @@
 // Tarayıcının yazdırma penceresinden "PDF olarak kaydet" seçilir.
 
 import { kunyeHtml, kunyeHeightMm } from './kunye.js';
-import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END, VERSE_GAP } from './render.js';
+import { renderSheet, textLook, zonesFor, SYS_H, STAFF_TOP, CLEF_END, VERSE_GAP } from './render.js';
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
 import { lyricChars, versesOf } from './lyrics.js';
@@ -52,7 +52,10 @@ function spaceMeasure(m, courtesy = new Map()) {
     if (s.type === 'note' || s.type === 'rest') {
       const pre = (courtesy.has(s.id) ? 2.1 : s.heads && s.heads.some(h => h.acc) ? 1.3 : 0) + (s.graces ? s.graces.length * 1.35 + 0.3 : 0);
       const lc = s.type === 'note' ? lyricChars(s) : 0, lyric = lc ? lc * 0.75 + 0.9 : 0;
-      const adv = s.mmrest ? 4.4 : Math.max(2.2 + 1.7 * Math.sqrt(beatsOf(s)), lyric);
+      // akor sembolü notanın hizasından başlar: sonraki notaya kadar sığsın (yan yana akorlar üst üste binmesin)
+      const ch = m.syms.find(q => q.type === 'text' && q.chord && Math.abs(q.x - s.x) < 0.7);
+      const chordW = ch ? textLook(ch).w + 1.2 : 0;
+      const adv = s.mmrest ? 4.4 : Math.max(2.2 + 1.7 * Math.sqrt(beatsOf(s)), lyric, chordW);
       cursor += pre + (s.mmrest ? 3.6 : 0); // çok ölçülük susun çubuğu ortasından ±3 uzanır
       const it = { sym: s, x: cursor };
       items.push(it);

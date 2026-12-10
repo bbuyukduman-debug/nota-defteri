@@ -11,7 +11,7 @@ const mk = () => ({ nextId: 10, symbols: [
 const nid = d => () => 's' + (d.nextId++);
 const find = (tab, pred) => PALETTE_TABS.find(t => t.id === tab).items.find(pred);
 
-check('sekmeler', PALETTE_TABS.map(t => t.id), ['dyn', 'artic', 'tempo', 'part', 'more']);
+check('sekmeler', PALETTE_TABS.map(t => t.id), ['dyn', 'artic', 'chord', 'tempo', 'part', 'more']);
 const keys = PALETTE_TABS.flatMap(t => t.items.map(i => i.key));
 check('anahtarlar tekil', keys.filter((k, i) => keys.indexOf(k) !== i), []);
 check('anahtarla bulunur', paletteItem(keys[3]).key, keys[3]);

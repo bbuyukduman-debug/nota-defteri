@@ -4,6 +4,8 @@
 import { toggleArtic } from './model.js';
 import { measureIndexAt, measureBounds } from './edit.js';
 
+/** Sık kullanılan akor sembolleri (palet ve yazı kutusundaki öneriler); ötekiler yazı kutusuna yazılır */
+export const CHORD_TILES = ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'G7', 'C7', 'D7', 'E7', 'A7', 'Dm7', 'Am7', 'Cmaj7', 'Bb', 'Eb', 'D', 'E', 'A', 'Bm7b5', 'N.C.'];
 const T = (text, place, extra = {}) => ({ kind: 'text', text, place, label: text, ...extra });
 
 export const PALETTE_TABS = [
@@ -25,6 +27,9 @@ export const PALETTE_TABS = [
     { kind: 'artic', artic: 'trem2', label: '⫽ Tremolo (2 çizgi)' },
     { kind: 'artic', artic: 'trem3', label: '⫻ Tremolo (3 çizgi)' },
     T('pizz.', 'above'), T('arco', 'above'),
+  ] },
+  { id: 'chord', label: 'Akor', items: [
+    ...CHORD_TILES.map(v => T(v, 'above', { chord: true })),
   ] },
   { id: 'tempo', label: 'Tempo', items: [
     ...['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 'Ağır', 'Ağırca', 'Orta', 'Yürükçe', 'Yürük', 'rit.', 'a tempo'].map(v => T(v, 'above')),
@@ -115,6 +120,7 @@ export function applyMark(doc, item, at, newId) {
   }
   const s = { id: newId(), type: 'text', staff: at.staff, x, text: item.text, place: item.place };
   if (item.box) s.box = true;
+  if (item.chord) s.chord = true;
   doc.symbols.push(s);
   return { ok: true, id: s.id };
 }

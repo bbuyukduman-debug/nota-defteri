@@ -4,7 +4,7 @@ const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
   './js/app.js', './js/audio.js', './js/perform.js', './js/midi.js', './js/parts.js', './js/instruments.js', './js/accidentals.js', './js/glyphs.js', './js/model.js', './js/musicxml.js', './js/pdollar.js',
   './js/recognizer.js', './js/render.js', './js/templates.js', './js/scoretemplates.js', './js/library.js', './js/lyrics.js', './js/importxml.js', './js/importmscx.js', './js/print.js', './js/pdf.js', './js/collect.js', './js/calibrate.js', './js/writelib.js', './js/sampledb.js', './js/measures.js', './js/edit.js', './js/spacing.js', './js/kv.js', './js/input.js',
-  './js/layout.js', './js/timbres.js',
+  './js/layout.js', './js/timbres.js', './js/chords.js',
   './js/kunye.js', './js/veritoplama.js', './js/icons.js', './js/intro.js', './js/palette.js',
   './icons/icon-192.png', './icons/icon-512.png', './icons/icon-maskable-512.png', './icons/apple-touch-icon.png', './icons/favicon-48.png', './icons/nota-defteri-isaret-gunduz.png', './icons/nota-defteri-isaret-gece.png',
 ];

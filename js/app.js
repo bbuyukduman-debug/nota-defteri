@@ -32,7 +32,8 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase, freshEvents, seenFrom } from './input.js';
-import { PALETTE_TABS, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
+import { isChordText } from './chords.js';
+import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
@@ -58,7 +59,7 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -2082,7 +2083,8 @@ function openEditor() {
   else if (s.type === 'slur') info = 'Legato bağı';
   else if (s.type === 'text') {
     const r = textRole(s.text);
-    info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek', pizz: ' · parmakla çalınır (arco yazılana kadar)', arco: ' · yayla çalınır' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
+    if (s.chord) info = `Akor sembolü: ${s.text}${isChordText(s.text) ? '' : ' (okunamadı, çalınmaz)'} · dokunup düzenleyin, kalemle sürükleyerek taşıyın`;
+    else info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek', pizz: ' · parmakla çalınır (arco yazılana kadar)', arco: ' · yayla çalınır' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
   } else if (s.type === 'hairpin') info = (s.kind === 'dim' ? 'Decrescendo çatalı (>)' : 'Crescendo çatalı (<)') + ' · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın';
   else if (s.type === 'ottava') info = `${OTTAVA_LABELS[s.shift || 1]} · ${(s.shift || 1) > 0 ? (s.shift === 2 ? 'iki oktav tiz' : 'bir oktav tiz') : 'bir oktav pes'} çalınır · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın`;
   else if (s.type === 'pedal') info = 'Pedal · altındaki sesler pedalın sonuna kadar uzar · uçlarından sürükleyerek uzatın ya da kısaltın';
@@ -2672,16 +2674,20 @@ function openTextAt(pt) {
   openTextDlg(null, { staff, x: snapX(staff, lp.x), place: lp.y < 2 ? 'above' : 'below' });
 }
 function openTextDlg(sym, at) {
-  textEd = sym ? { id: sym.id, staff: sym.staff, x: sym.x, place: sym.place || 'above', bold: sym.bold, italic: !!sym.italic, box: !!sym.box }
-    : { id: null, ...at, bold: undefined, italic: false, box: false };
+  textEd = sym ? { id: sym.id, staff: sym.staff, x: sym.x, place: sym.place || 'above', bold: sym.bold, italic: !!sym.italic, box: !!sym.box, chord: !!sym.chord }
+    : { id: null, ...at, bold: undefined, italic: false, box: false, chord: undefined };
   $('textIn').value = sym ? sym.text : '';
   $('textDel').hidden = !sym;
   textDlgSync();
   $('textDlg').showModal();
   setTimeout(() => $('textIn').focus(), 50);
 }
+/** Yazı kutusundaki yazı akor sembolü mü: elle seçilmediyse üstteki, akor gibi okunan yazı akor sayılır */
+const textIsChord = (t, v) => (t.chord != null ? t.chord : t.place === 'above' && isChordText(v) && !TILES_UP.includes(v.trim()));
 function textDlgSync() {
   const t = textEd, up = t.place === 'above';
+  const chord = textIsChord(t, $('textIn').value);
+  $('textChord').classList.toggle('on', chord);
   $('textDlgTitle').textContent = up ? 'Yazı — portenin üstü (tempo, bölüm, saz)' : 'Yazı — portenin altı (nüans, ifade)';
   $('textPlace').textContent = up ? 'Alta al' : 'Üste al';
   $('textLyric').hidden = up || !!t.id;
@@ -2690,7 +2696,7 @@ function textDlgSync() {
   $('textB').classList.toggle('on', bold);
   $('textI').classList.toggle('on', t.italic);
   $('textBox').classList.toggle('on', t.box);
-  $('textTiles').innerHTML = (up ? TILES_UP : TILES_DN).map(v => {
+  $('textTiles').innerHTML = (chord ? CHORD_TILES : up ? TILES_UP : TILES_DN).map(v => {
     const cls = DYNAMICS.includes(v) ? ' class="dyn"' : '';
     const label = v === '<' ? '&lt; çatal' : v === '>' ? 'çatal &gt;' : v;
     return `<button type="button"${cls} data-tile="${v.replace(/"/g, '&quot;')}">${label}</button>`;
@@ -2712,7 +2718,9 @@ function textApply(text) {
   if (!v) { if (old) { pushUndo(); doc.symbols = doc.symbols.filter(q => q !== old); changed(); } return; }
   pushUndo();
   const sym = old || { id: newId(), type: 'text', staff: t.staff, x: t.x };
-  sym.text = v; sym.place = t.place;
+  const chord = textIsChord(t, v);
+  sym.text = v; sym.place = chord ? 'above' : t.place;
+  if (chord) sym.chord = true; else delete sym.chord;
   if (t.bold != null) sym.bold = t.bold; else delete sym.bold;
   if (t.italic) sym.italic = true; else delete sym.italic;
   if (t.box || (!old && text != null && BOXED.has(v))) sym.box = true; else delete sym.box;
@@ -2740,6 +2748,7 @@ function renderPalette() {
   const it = palArmed && paletteItem(palArmed);
   $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
     : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Kement seçimi varken dokunmak hepsine ekler.'
+    : palTab === 'chord' ? 'Akoru başladığı notanın üstüne sürükleyin ya da dokunup porteye dokunun. Başka bir akor için porte üstüne uzun basıp yazın (ör. F#m7b5, Bb/D) ve Akor düğmesini açın.'
     : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır. 8va ve pedal çizgileri Seç modunda uçlarından uzatılır. Ölçü tekrarı boş ölçüye konur.'
     : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
 }
@@ -2832,6 +2841,7 @@ $('textPlace').onclick = () => { textEd.place = textEd.place === 'above' ? 'belo
 $('textB').onclick = () => { const role = textRole($('textIn').value); const cur = textEd.bold != null ? textEd.bold : role.kind === 'tempo'; textEd.bold = !cur; textDlgSync(); };
 $('textI').onclick = () => { textEd.italic = !textEd.italic; textDlgSync(); };
 $('textBox').onclick = () => { textEd.box = !textEd.box; textDlgSync(); };
+$('textChord').onclick = () => { textEd.chord = !textIsChord(textEd, $('textIn').value); if (textEd.chord) textEd.place = 'above'; textDlgSync(); };
 $('textLyric').onclick = () => { $('textDlg').close(); textEd = null; $('sozDlg').showModal(); };
 $('textDlg').addEventListener('close', () => { textEd = null; });
 $('edText').onclick = () => { const s = selSym(); if (s && s.type === 'text') openTextDlg(s); };
@@ -2998,7 +3008,7 @@ async function startPlayback(fromId = null) {
         if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
       }
     }
-  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats, timbres: timbreMap(doc), metronome: settings.metronome, countIn: settings.countIn, system: doc.system || 'aeu' });
+  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats, timbres: timbreMap(doc), metronome: settings.metronome, countIn: settings.countIn, chords: settings.playChords !== false, system: doc.system || 'aeu' });
   if (loopBeats) toast('Döngü çalınıyor — durdurmak için ■');
   const origStop = stopPlayback;
   stopPlayback = () => { origStop(); btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); };
@@ -3082,6 +3092,7 @@ function syncMenu() {
   $('sound').checked = settings.sound;
   $('metronome').checked = !!settings.metronome;
   $('countIn').checked = !!settings.countIn;
+  $('playChords').checked = settings.playChords !== false;
   $('finger').checked = settings.finger;
 }
 function saveSettings() { store.set('nd.settings', veri ? veri.stash.settings : settings); } // oturumda kullanıcının kendi ayarları korunur
@@ -3114,6 +3125,7 @@ $('respaceBtn').onclick = () => {
 $('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };
 $('metronome').onchange = () => { settings.metronome = $('metronome').checked; saveSettings(); };
 $('countIn').onchange = () => { settings.countIn = $('countIn').checked; saveSettings(); };
+$('playChords').onchange = () => { settings.playChords = $('playChords').checked; saveSettings(); };
 $('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };
 $('helpBtn').onclick = () => { $('menu').close(); $('help').showModal(); };
 
