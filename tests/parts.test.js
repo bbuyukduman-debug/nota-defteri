@@ -2,7 +2,8 @@
 import { newDoc, migrate, keyPos, diatonic, CLEFS } from '../js/model.js';
 import { toSingleStaff } from '../js/layout.js';
 import { INSTRUMENTS, instrument, FAMILIES } from '../js/instruments.js';
-import { isMulti, isGlobal, partOf, partStaves, partName, partTranspose, addPart, removePart, movePart } from '../js/parts.js';
+import { isMulti, isGlobal, partOf, partStaves, partName, partTranspose, addPart, removePart, movePart, copyKeysig, fifthsOf, mapOfFifths, rehomeGlobals } from '../js/parts.js';
+import { keyMapOf, keyAccsFromMap, clefAt } from '../js/model.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -79,6 +80,55 @@ check('grubun ilk partisi silinince sonraki parti ilk olur', [q.groups[0].first,
 check('son kalan parti silinmez', (() => { const r = newDoc('scroll'); return [removePart(r, 'p1'), r.parts.length]; })(), [false, 1]);
 removePart(q, pno.id);
 check('tek parti kalınca grup kalır mı', [q.parts.length, q.groups.length], [1, 1]);
+
+// --- donanımın bütün partilere kopyalanması (kalemle yazılınca) ---
+check('beşli sayısı: Re majör, Fa majör, boş, koma', [fifthsOf({ 3: 'sharp', 0: 'sharp' }), fifthsOf({ 6: 'flat' }), fifthsOf({}), fifthsOf({ 6: 'b1' })], [2, -1, 0, null]);
+check('sıra dışı diyezler olağan donanım değil', fifthsOf({ 0: 'sharp' }), null);
+check('beşli sayısından harita', [mapOfFifths(3), mapOfFifths(-2)], [{ 3: 'sharp', 0: 'sharp', 4: 'sharp' }, { 6: 'flat', 2: 'flat' }]);
+{
+  const d = newDoc('scroll');
+  d.parts[0] = { id: 'p1', instr: 'violin', name: 'Keman', abbr: 'Kmn.' };
+  for (const i of ['viola', 'clarinet-bb', 'horn-f', 'cello', 'ney']) addPart(d, i);
+  let n = 0; const nid = () => 'k' + n++;
+  const fifths = k => { const ks = d.symbols.find(s => s.staff === k && s.type === 'keysig' && s.x < 7); return ks ? fifthsOf(keyMapOf(ks, clefAt(d, k, ks.x))) : 0; };
+  const ks = { id: 'src', type: 'keysig', staff: 0, x: 4, accs: keyAccsFromMap({ 3: 'sharp', 0: 'sharp' }, 'treble') };
+  d.symbols.push(ks);
+  const made = copyKeysig(d, ks, nid);
+  check('Re majör bütün partilere: viyola, Si♭ klarnet Mi, Fa korno La, viyolonsel, ney', d.staves.map((_, k) => fifths(k)), [2, 2, 4, 3, 2, 2]);
+  check('beş porteye kopya', made.length, 5);
+  const vla = d.symbols.find(s => s.staff === 1 && s.type === 'keysig');
+  check('viyolada alto anahtarının yerleri', vla.accs, keyAccsFromMap({ 3: 'sharp', 0: 'sharp' }, 'alto'));
+  // viyolada yeniden yazılan donanım (Sol majör) ötekilerin yerine geçer, kimlikleri aynı kalır
+  const before = d.symbols.find(s => s.staff === 4 && s.type === 'keysig').id;
+  vla.accs = keyAccsFromMap({ 3: 'sharp' }, 'alto');
+  copyKeysig(d, vla, nid);
+  check('viyoladan Sol majör', d.staves.map((_, k) => fifths(k)), [1, 1, 3, 2, 1, 1]);
+  check('donanım yenilenir, yenisi eklenmez', [d.symbols.filter(s => s.type === 'keysig').length, d.symbols.find(s => s.staff === 4 && s.type === 'keysig').id], [6, before]);
+  // Si♭ majör: klarnette donanımsız (satır başı donanımı kalkar)
+  ks.accs = keyAccsFromMap({ 6: 'flat', 2: 'flat' }, 'treble');
+  copyKeysig(d, ks, nid);
+  check('Si♭ majör: klarnet donanımsız, korno Fa majör', [fifths(2), fifths(3), d.symbols.some(s => s.staff === 2 && s.type === 'keysig')], [0, -1, false]);
+  // satır ortasında Do majöre dönüş: klarnette Re majör (yeni donanım), kemanda yok
+  const mid = { id: 'mid', type: 'keysig', staff: 0, x: 30, accs: keyAccsFromMap({ 6: 'flat', 2: 'flat' }, 'treble').map(a => ({ ...a, acc: 'natural' })) };
+  d.symbols.push(mid);
+  copyKeysig(d, mid, nid);
+  const midOf = k => d.symbols.find(s => s.staff === k && s.type === 'keysig' && s.x === 30);
+  check('satır ortası: klarnet Re majör, viyolada natürel', [fifthsOf(keyMapOf(midOf(2), 'treble')), midOf(1).accs.map(a => a.acc)], [2, ['natural', 'natural']]);
+  check('korno satır ortasında Do majör yerine Sol majör', fifthsOf(keyMapOf(midOf(3), 'treble')), 1);
+  // gösterilemeyen: Do diyez majör (7 diyez) klarnette 9 diyez olurdu → klarnet değişmez
+  ks.accs = keyAccsFromMap(mapOfFifths(7), 'treble');
+  copyKeysig(d, ks, nid);
+  check('yediden çok arızalı göçürme yapılmaz', [fifths(1), fifths(2)], [7, 0]);
+  // AEU koma arızası: göçürmesiz partilere olduğu gibi, göçürenlere hiç
+  ks.accs = [{ p: 4, acc: 'b1' }];
+  copyKeysig(d, ks, nid);
+  check('koma arızalı donanım: viyola ve neyde var, klarnette yok', [keyMapOf(d.symbols.find(s => s.staff === 1 && s.x < 7 && s.type === 'keysig'), 'alto'), keyMapOf(d.symbols.find(s => s.staff === 5 && s.x < 7 && s.type === 'keysig'), 'treble'), fifths(2)], [{ 6: 'b1' }, { 6: 'b1' }, 0]);
+  check('tek partili eserde kopya yok', copyKeysig(newDoc('scroll'), { type: 'keysig', staff: 0, x: 4, accs: [] }, nid), []);
+  // alt portede yazılan ölçü çizgisi en üst porteye taşınır
+  d.symbols.push({ id: 'bb', type: 'bar', staff: 3, x: 20, kind: 'single' }, { id: 'nn', type: 'note', staff: 3, x: 18, dur: 'q', heads: [{ p: 4 }] });
+  rehomeGlobals(d);
+  check('ölçü çizgisi partisyona: en üst portede, nota yerinde', [d.symbols.find(s => s.id === 'bb').staff, d.symbols.find(s => s.id === 'nn').staff], [0, 3]);
+}
 
 console.log(`parts: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

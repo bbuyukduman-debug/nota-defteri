@@ -1,7 +1,7 @@
 // Çok partili eserler: partiler, porteler ve partisyona ait (bütün portelerde geçerli) işaretler.
 // Belge biçimi model.js ensureParts açıklamasındadır. Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma çağıranın işidir.
 
-import { ensureParts, isMultiDoc, isGlobal } from './model.js';
+import { ensureParts, isMultiDoc, isGlobal, isHeaderKeysig, clefAt, keyMapOf, keyAccsFromMap, keyPos, moveKeyAccs } from './model.js';
 import { instrument } from './instruments.js';
 
 /** Birden çok portesi olan kaydırmalı eser (satırlı düzende porteler satırdır, çok partililik yoktur) */
@@ -127,4 +127,71 @@ export function movePart(doc, partId, to) {
   syncPartOrder(doc);
   fixGroups(doc);
   return true;
+}
+
+// ---------- donanımın bütün partilere kopyalanması ----------
+// bemol ailesi Si Mi La Re Sol Do Fa, diyez ailesi Fa Do Sol Re La Mi Si (harf: Do = 0)
+const FLAT_L = [6, 2, 5, 1, 4, 0, 3], SHARP_L = [3, 0, 4, 1, 5, 2, 6];
+/** Harf → arıza haritası olağan bir Batı donanımıysa beşli sayısı (diyez +, bemol −); değilse (koma arızaları vb.) null */
+export function fifthsOf(map) {
+  const ls = Object.keys(map).map(Number);
+  if (!ls.length) return 0;
+  for (const [acc, order, sign] of [['sharp', SHARP_L, 1], ['flat', FLAT_L, -1]]) {
+    if (ls.every(l => map[l] === acc) && order.slice(0, ls.length).every(l => map[l] === acc)) return sign * ls.length;
+  }
+  return null;
+}
+/** Beşli sayısından harf → arıza haritası */
+export function mapOfFifths(n) {
+  const map = {};
+  for (const l of (n > 0 ? SHARP_L : FLAT_L).slice(0, Math.abs(n))) map[l] = n > 0 ? 'sharp' : 'flat';
+  return map;
+}
+
+/**
+ * Bir portede yazılan donanımı bütün öteki portelere kopyala (çok partili eser). Göçürmesi aynı partilere arızalar
+ * olduğu gibi (anahtara göre yerleri taşınarak); göçüren çalgılara beşli sayısı göçürülerek (yalnız olağan diyez/bemol
+ * donanımında ve en çok yedi arızaya kadar; gösterilemiyorsa o porte değişmez). Satır başı donanımı satır başı
+ * donanımının, satır ortasındaki donanım aynı yerdeki (±1.5 aralık) donanımın yerine geçer; yoksa yenisi eklenir.
+ * Döndürür: değişen ya da eklenen donanımlar.
+ */
+export function copyKeysig(doc, ks, newId) {
+  if (!isMulti(doc) || !ks || ks.type !== 'keysig') return [];
+  const src = ks.staff, header = isHeaderKeysig(ks);
+  const fromClef = clefAt(doc, src, ks.x);
+  const tSrc = partTranspose(partOf(doc, src));
+  const out = [];
+  doc.staves.forEach((_, k) => {
+    if (k === src) return;
+    const toClef = clefAt(doc, k, ks.x);
+    const tDst = partTranspose(partOf(doc, k));
+    const existing = header ? doc.symbols.find(s => s.staff === k && isHeaderKeysig(s))
+      : doc.symbols.find(s => s.staff === k && s.type === 'keysig' && !isHeaderKeysig(s) && Math.abs(s.x - ks.x) < 1.5);
+    const dc = tSrc.chromatic - tDst.chromatic, dd = tSrc.diatonic - tDst.diatonic;
+    let accs;
+    if (!dc && !dd) accs = moveKeyAccs(ks.accs, fromClef, toClef);
+    else {
+      const f = fifthsOf(keyMapOf(ks, fromClef));
+      if (f == null) return;
+      const nf = f + 7 * dc - 12 * dd; // yazılan aralığın beşli sayısı
+      if (Math.abs(nf) > 7) return;
+      accs = keyAccsFromMap(mapOfFifths(nf), toClef);
+      if (!accs.length && !header) {
+        // arızasız donanıma dönüş: o portenin önceki donanımının arızaları natürelle kalkar
+        const prev = doc.symbols.filter(s => s.staff === k && s.type === 'keysig' && s !== existing && s.x < ks.x).sort((a, b) => b.x - a.x)[0];
+        const pm = prev ? keyMapOf(prev, clefAt(doc, k, prev.x)) : {};
+        accs = Object.keys(pm).map(Number).map(l => ({ p: keyPos(l, pm[l], toClef), acc: 'natural' }));
+      }
+    }
+    if (existing) {
+      if (!accs.length && header) { doc.symbols = doc.symbols.filter(s => s !== existing); return; }
+      existing.accs = accs;
+      out.push(existing);
+    } else if (accs.length) {
+      const sym = { id: newId(), type: 'keysig', staff: k, x: ks.x, accs };
+      doc.symbols.push(sym);
+      out.push(sym);
+    }
+  });
+  return out;
 }

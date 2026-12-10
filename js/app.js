@@ -1,6 +1,7 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal } from './model.js';
+import { rehomeGlobals, copyKeysig } from './parts.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
@@ -114,6 +115,8 @@ function pushUndo() {
 function updateUndoButtons() { $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length; }
 let saveTimer = null;
 function changed() {
+  // çok partili eserde hangi portede yazılırsa yazılsın ölçü çizgisi, ölçü işareti, volta, dönüş, tempo en üst portede
+  if (isMultiDoc(doc)) rehomeGlobals(doc);
   // notalarından biri silinmiş legato yaylarını temizle
   const ids = new Set(doc.symbols.map(s => s.id));
   doc.symbols = doc.symbols.filter(s => s.type !== 'slur' || (ids.has(s.from) && ids.has(s.to)));
@@ -642,7 +645,9 @@ function contextFor(staff) {
       });
     }
   }
-  const syms = doc.symbols.filter(s => s.staff === staff);
+  // çok partili eserde partisyon işaretleri (ölçü çizgisi, ölçü işareti, volta) en üst portededir; her porte onları görür
+  const multiDoc = isMultiDoc(doc);
+  const syms = doc.symbols.filter(s => s.staff === staff || (multiDoc && isGlobal(s)));
   const music = syms.filter(s => s.type === 'note' || s.type === 'rest');
   const boxOf = id => (lay && lay.geoms.get(id) || {}).box;
   return {
@@ -1135,6 +1140,11 @@ function finalizeGroup() {
   for (const [id, b] of beforeMap) if (!alive.has(id)) logFix(b.s, 'erase', JSON.parse(b.d), null);
   recEntry.targets = touched;
   logRec(recEntry);
+  // çok partili eserde kalemle yazılan donanım bütün partilere kopyalanır (göçüren çalgılara göçürülerek); Seç ile düzeltilebilir
+  if (isMultiDoc(doc)) for (const t of touched) {
+    const ks = t.now && t.now.type === 'keysig' && doc.symbols.find(x => x.id === t.id);
+    if (ks && ks.staff === g.staff) for (const c of copyKeysig(doc, ks, newId)) c.rid = rid;
+  }
   if (res.ops.length === 1 && res.ops[0].op === 'addSymbol' && res.ops[0].symbol.type === 'bar' && res.ops[0].symbol.kind === 'single') {
     const bar = doc.symbols[doc.symbols.length - 1];
     if (bar && bar.type === 'bar') lastBar = { id: bar.id, staff: g.staff, x: bar.x, t: Date.now(), strokes };
