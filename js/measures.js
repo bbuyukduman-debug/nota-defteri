@@ -1,5 +1,5 @@
 // Ölçü süresi denetimi ve hatırlatma (courtesy) arızaları. Yalnız okur; belgeyi değiştirmez.
-import { buildEvents, isHeaderKeysig, SPANS, isMultiDoc, staffView, scoreEvents } from './model.js';
+import { buildEvents, isHeaderKeysig, SPANS, isMultiDoc, staffView, scoreEvents, DUR_BEATS } from './model.js';
 
 const EPS = 1e-6;
 
@@ -260,7 +260,7 @@ export function autoBarlines(doc, newId) {
  */
 function autoBarlinesMulti(doc, newId) {
   const autos = doc.symbols.filter(s => s.type === 'bar' && s.auto).sort((a, b) => a.x - b.x);
-  const base = { ...doc, symbols: doc.symbols.filter(s => !(s.type === 'bar' && s.auto)) };
+  const base = { ...doc, symbols: doc.symbols.filter(s => !(s.type === 'bar' && s.auto)).concat(holdRests(doc)) };
   const { streams, measures } = scoreEvents(base);
   const top = streams[0];
   // elle çizilmiş çizgilerle ayrılan bölümler (ölçüler) içinde ölçü işaretinin süresi doldukça çizgi zamanı
@@ -337,3 +337,29 @@ function autoBarlinesMulti(doc, newId) {
   return changed || doc.symbols.length !== before;
 }
 const spanEndOf = s => (s.endX != null ? s.endX : s.x + 6);
+
+// tutucu sus süreleri (büyükten küçüğe; noktalılar dahil)
+const HOLD_DURS = [['w', 1], ['w', 0], ['h', 1], ['h', 0], ['q', 1], ['q', 0], ['8', 1], ['8', 0], ['16', 1], ['16', 0], ['32', 0]]
+  .map(([dur, dots]) => ({ dur, dots, beats: (DUR_BEATS[dur]) * (dots ? 1.5 : 1) }));
+/**
+ * Yer tutucu suslar: bir portede, var olan çizgilere göre eksik ya da boş kalan ve ardında o portenin notası olan
+ * ölçülerin boşluğu kadar (belgeye girmez, yalnız otomatik çizgi hesabında). Böylece alt partide sonraki bir ölçüye
+ * yazılan nota, önceki ölçüler henüz yazılmamış diye öne kaymaz.
+ */
+function holdRests(doc) {
+  const out = [];
+  scoreEvents(doc).streams.forEach((evs, k) => {
+    let last = -1;
+    evs.forEach((e, i) => { if ((e.kind === 'note' || e.kind === 'rest') && !e.pad) last = i; });
+    evs.forEach((e, i) => {
+      if (!e.pad || i > last) return;
+      let rest = e.beats, n = 0;
+      const x = e.syms[0].x;
+      for (const h of HOLD_DURS) while (rest >= h.beats - 1e-9) {
+        out.push({ id: `hold${k}.${i}.${n}`, type: 'rest', staff: k, x: x - 0.002 * (40 - n), dur: h.dur, dots: h.dots, hold: true });
+        rest -= h.beats; n++;
+      }
+    });
+  });
+  return out;
+}

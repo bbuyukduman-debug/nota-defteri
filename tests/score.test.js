@@ -212,5 +212,36 @@ const timesX = d => { // [porte, zaman, x] notalar ve suslar için
   check('dizgiden sonra viyola ikiliği kemanın ilk dörtlüğüyle', xOf(m, s => s.staff === 1 && s.type === 'note'), xOf(m, s => s.staff === 0 && s.type === 'note' && s.x > xOf(m, s2 => s2.type === 'bar' && !s2.auto)));
 }
 
+// alt partide önceki ölçüler boşken sonraki ölçüye yazılan nota yerinde kalır
+{
+  let nid = 0;
+  const newId = () => 'hb' + nid++;
+  const d = newDoc('scroll'); d.system = 'west'; addPart(d, 'viola');
+  d.symbols = [{ id: 'ts', type: 'timesig', staff: 0, x: 6, num: 4, den: 4 }];
+  for (let i = 0; i < 4; i++) d.symbols.push(N(0, 10 + i * 6, 0, 'w')); // keman: 4 ölçü birlik
+  autoBarlines(d, newId); respaceSystem(d, 8);
+  const bars = () => d.symbols.filter(s => s.type === 'bar').sort((a, b) => a.x - b.x).map(s => s.x);
+  const b0 = bars();
+  check('dört dolu ölçü, dört otomatik çizgi', b0.length, 4);
+  // viyola 3. ölçüye bir dörtlük
+  const v = { ...N(1, (b0[1] + b0[2]) / 2, 4), id: 'v3' };
+  d.symbols.push(v);
+  autoBarlines(d, newId); respaceSystem(d, 8);
+  const b1 = bars();
+  const inM = x => b1.filter(b => b < x).length; // kaçıncı ölçüde (0'dan)
+  check('viyolanın notası 3. ölçüde kalır', inM(xOf(d, 'v3')), 2);
+  check('viyolanın notası 3. ölçünün kemanıyla aynı vuruşta', buildEvents(d).find(e => e.syms[0] && e.syms[0].id === 'v3').time, 8);
+  check('çizgi sayısı değişmez', b1.length, 4);
+  // sonra 1. ölçüye yazılan nota 1. ölçüde, 3. ölçüdeki yerinde kalır
+  d.symbols.push({ ...N(1, (8 + b1[0]) / 2, 4), id: 'v1' });
+  autoBarlines(d, newId); respaceSystem(d, 8);
+  const b2 = bars(), inM2 = x => b2.filter(b => b < x).length;
+  check('1. ölçüye sonradan yazılan nota', [inM2(xOf(d, 'v1')), inM2(xOf(d, 'v3'))], [0, 2]);
+  const snap = () => JSON.stringify(d.symbols.map(s => [s.id, s.x]));
+  const before = snap(); autoBarlines(d, newId); respaceSystem(d, 8);
+  check('çizgi ve dizgi yeniden uygulanınca yerler aynı', snap(), before);
+  check('yer tutucular belgeye girmez', d.symbols.some(s => s.hold), false);
+}
+
 console.log(`Çok partili zaman: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
