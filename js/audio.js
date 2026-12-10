@@ -1,5 +1,7 @@
-// Web Audio ile çevrimdışı basit piyano benzeri ses.
+// Web Audio ile çevrimdışı ses: her parti çalgısının sentez tınısıyla çalar (timbres.js). İndirilen örnek yok.
+// Perdeler kesirli MIDI sayısıdır (koma sesleri), osilatörlerde ve tel dalgalarında tam Hz'e çevrilir.
 import { timeMap, performNotes } from './perform.js';
+import { TIMBRES, PLUCK, pluckWave, pluckPeriod } from './timbres.js';
 export { timeMap };
 
 let ctx = null;
@@ -20,55 +22,344 @@ export function ensureAudio() {
 
 const freq = midi => 440 * Math.pow(2, (midi - 69) / 12);
 
-function voice(midi, start, dur, vel = 0.8, glide = null) {
+// ---------- ortak parçalar (bağlam başına önbellek) ----------
+const cache = new WeakMap();
+function store(c) {
+  let s = cache.get(c);
+  if (!s) { s = { waves: {}, plucks: new Map(), noise: null }; cache.set(c, s); }
+  return s;
+}
+
+// harmonik genlikleri (1. harmonikten başlayarak)
+const HARM = {
+  bowed: Array.from({ length: 40 }, (_, i) => 1 / (i + 1)),
+  voice: Array.from({ length: 40 }, (_, i) => 1 / Math.pow(i + 1, 1.25)),
+  clarinet: Array.from({ length: 31 }, (_, i) => (i % 2 ? 0.04 / (i + 1) : 1 / (i + 1))),
+  oboe: [0.55, 0.9, 1, 0.75, 0.55, 0.35, 0.25, 0.18, 0.12, 0.08, 0.06, 0.04, 0.03, 0.02],
+  bassoon: [0.6, 1, 0.7, 0.55, 0.45, 0.3, 0.2, 0.12, 0.08, 0.05, 0.03],
+  sax: [1, 0.7, 0.5, 0.42, 0.3, 0.25, 0.18, 0.14, 0.1, 0.08, 0.06, 0.04, 0.03, 0.02],
+  flute: [1, 0.22, 0.09, 0.04, 0.015],
+  ney: [1, 0.1, 0.06, 0.02],
+  organ: [1, 0.8, 0.45, 0.5, 0, 0.3, 0, 0.25],
+};
+function wave(c, name) {
+  const s = store(c);
+  if (!s.waves[name]) {
+    const h = HARM[name];
+    const re = new Float32Array(h.length + 1), im = new Float32Array(h.length + 1);
+    h.forEach((a, i) => { im[i + 1] = a; });
+    s.waves[name] = c.createPeriodicWave(re, im);
+  }
+  return s.waves[name];
+}
+function noiseBuffer(c) {
+  const s = store(c);
+  if (!s.noise) {
+    const n = Math.round(c.sampleRate * 2);
+    s.noise = c.createBuffer(1, n, c.sampleRate);
+    const d = s.noise.getChannelData(0);
+    for (let i = 0; i < n; i++) d[i] = Math.random() * 2 - 1;
+  }
+  return s.noise;
+}
+function noiseSource(c, start) {
+  const src = c.createBufferSource();
+  src.buffer = noiseBuffer(c);
+  src.loop = true;
+  src.start(start, Math.random() * 1.5);
+  return src;
+}
+
+/** Osilatör: perde, glissando (glide: { to, from }) ve çarpan (harmonik) */
+function osc(c, type, midi, start, dur, glide, mul = 1, cents = 0) {
+  const o = c.createOscillator();
+  if (typeof type === 'string') o.type = type; else o.setPeriodicWave(type);
+  const f0 = freq(midi) * mul;
+  o.frequency.setValueAtTime(f0, start);
+  if (glide) {
+    o.frequency.setValueAtTime(f0, start + dur * glide.from);
+    o.frequency.linearRampToValueAtTime(freq(glide.to) * mul, start + dur);
+  }
+  o.detune.value = cents;
+  return o;
+}
+
+/** Vibrato: gecikmeli başlayan LFO, verilen osilatörlerin detune'una (sent) */
+function vibrato(c, oscs, start, stop, rate, depth, delay) {
+  if (!depth) return [];
+  const lfo = c.createOscillator();
+  lfo.frequency.value = rate * (0.96 + Math.random() * 0.08);
+  const g = c.createGain();
+  g.gain.setValueAtTime(0, start);
+  g.gain.setValueAtTime(0, start + delay);
+  g.gain.linearRampToValueAtTime(depth, start + delay + 0.35);
+  lfo.connect(g);
+  oscs.forEach(o => g.connect(o.detune));
+  lfo.start(start); lfo.stop(stop);
+  return [lfo];
+}
+
+/** Gürlük zarfı: atak, isteğe bağlı düşüş (sus seviyesine), bitişte salıverme */
+function envelope(g, start, end, { a, peak, sus = 1, d = 0.3, r = 0.1 }) {
+  const at = Math.min(a, Math.max(0.005, (end - start) * 0.5));
+  g.setValueAtTime(0.0001, start);
+  g.linearRampToValueAtTime(peak, start + at);
+  if (sus < 1) g.setTargetAtTime(peak * sus, start + at, d);
+  g.setTargetAtTime(0.0001, end, r);
+  return end + r * 7;
+}
+
+// ---------- tınılar ----------
+// her kurucu: (c, out, midi, start, dur, vel, glide, t) → { srcs, stop }; out: notanın gürlük düğümü
+
+function piano(c, out, midi, start, dur, vel, glide) {
   const f0 = freq(midi);
-  const out = ctx.createGain();
-  const lp = ctx.createBiquadFilter();
+  const lp = c.createBiquadFilter();
   lp.type = 'lowpass';
   lp.frequency.setValueAtTime(Math.min(9000, f0 * 8), start);
   lp.frequency.exponentialRampToValueAtTime(Math.max(400, f0 * 2), start + Math.min(1.5, dur + 0.3));
-  out.connect(lp).connect(master);
-
+  lp.connect(out);
   const partials = [[1, 0.6, 'triangle'], [2, 0.22, 'sine'], [3, 0.08, 'sine'], [4, 0.04, 'sine']];
-  const oscs = partials.map(([m, g, type]) => {
-    const o = ctx.createOscillator();
-    o.type = type;
-    o.frequency.value = f0 * m;
-    if (glide) { // glissando: süresinin glide.from kesrinden sonra hedef perdeye kayar
-      o.frequency.setValueAtTime(f0 * m, start + dur * glide.from);
-      o.frequency.linearRampToValueAtTime(freq(glide.to) * m, start + dur);
-    }
-    o.detune.value = (Math.random() - 0.5) * 4;
-    const gg = ctx.createGain();
-    gg.gain.value = g;
-    o.connect(gg).connect(out);
+  const srcs = partials.map(([m, g, type]) => {
+    const o = osc(c, type, midi, start, dur, glide, m, (Math.random() - 0.5) * 4);
+    const gg = c.createGain(); gg.gain.value = g;
+    o.connect(gg).connect(lp);
     return o;
   });
-  const peak = 0.35 * vel;
-  const end = start + dur;
-  const g = out.gain;
+  const peak = 0.35 * vel, end = start + dur, g = out.gain;
   g.setValueAtTime(0.0001, start);
   g.exponentialRampToValueAtTime(peak, start + 0.008);
   g.exponentialRampToValueAtTime(peak * 0.45, start + 0.25);
   g.setTargetAtTime(peak * 0.15, start + 0.25, Math.max(0.3, dur));
   g.cancelScheduledValues(end);
   g.setTargetAtTime(0.0001, end, 0.08);
-  oscs.forEach(o => { o.start(start); o.stop(end + 0.6); });
-  const v = { oscs, out };
+  return { srcs, stop: end + 0.6 };
+}
+
+function organ(c, out, midi, start, dur, vel, glide) {
+  const o = osc(c, wave(c, 'organ'), midi, start, dur, glide);
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6000;
+  o.connect(lp).connect(out);
+  return { srcs: [o], stop: envelope(out.gain, start, start + dur, { a: 0.015, peak: 0.16 * vel, r: 0.05 }) };
+}
+
+function mallet(c, out, midi, start, dur, vel, glide, t) {
+  const tim = t === 'timpani';
+  const parts = tim ? [[1, 1, 1.6], [1.5, 0.5, 1.1], [1.98, 0.35, 0.8], [2.44, 0.2, 0.5]]
+    : midi >= 84 ? [[1, 1, 1.3], [2.76, 0.3, 0.25], [5.4, 0.12, 0.08]] // glockenspiel, çelesta
+      : [[1, 1, 0.5], [3.93, 0.35, 0.12], [9.2, 0.1, 0.04]]; // ksilofon
+  const end = start + Math.max(dur, tim ? 1.2 : 0.4);
+  const srcs = parts.map(([m, a, dec]) => {
+    const o = osc(c, 'sine', midi, start, dur, glide, m);
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.0001, start);
+    g.gain.linearRampToValueAtTime(a, start + 0.003);
+    g.gain.setTargetAtTime(0.0001, start + 0.003, dec / 3);
+    o.connect(g).connect(out);
+    return o;
+  });
+  if (tim) { // tokmak vuruşu
+    const n = noiseSource(c, start);
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 260;
+    const g = c.createGain();
+    g.gain.setValueAtTime(0.6, start); g.gain.setTargetAtTime(0.0001, start, 0.015);
+    n.connect(lp).connect(g).connect(out);
+    srcs.push(n);
+  }
+  out.gain.setValueAtTime(0.3 * vel, start);
+  out.gain.setTargetAtTime(0.0001, start + dur + 0.05, tim ? 0.25 : 0.1);
+  return { srcs, stop: Math.max(end, start + dur + 1) };
+}
+
+/** Telli çalgılar: Karplus-Strong dalgası, playbackRate ile tam perdeye */
+function pluck(c, out, midi, start, dur, vel, glide, t) {
+  const p = PLUCK[t];
+  const sr = c.sampleRate;
+  const f = freq(midi);
+  const N = pluckPeriod(sr, f);
+  const s = store(c);
+  const key = t + ':' + N;
+  let item = s.plucks.get(key);
+  if (!item) {
+    if (s.plucks.size > 400) s.plucks.clear();
+    const len = Math.round(sr * Math.min(6, Math.max(0.5, p.t60 * 1.2 * Math.pow(440 / f, 0.35))));
+    const w = pluckWave(sr, N, len, p);
+    const buf = c.createBuffer(1, len, sr);
+    buf.getChannelData(0).set(w.data);
+    item = { buf, freq: w.freq };
+    s.plucks.set(key, item);
+  }
+  const rate = f / item.freq;
+  const srcs = [];
+  const courses = p.course === 3 ? [-1.5, 0, 1.6] : p.course === 2 ? [-1.2, 1.2] : [0];
+  courses.forEach((cents, i) => {
+    const src = c.createBufferSource();
+    src.buffer = item.buf;
+    const r0 = rate * Math.pow(2, cents / 1200);
+    src.playbackRate.setValueAtTime(r0, start);
+    if (glide) {
+      src.playbackRate.setValueAtTime(r0, start + dur * glide.from);
+      src.playbackRate.linearRampToValueAtTime(r0 * freq(glide.to) / f, start + dur);
+    }
+    const g = c.createGain(); g.gain.value = 1 / Math.sqrt(courses.length);
+    src.connect(g).connect(out);
+    src.start(start + i * 0.0015);
+    srcs.push(src);
+  });
+  const end = start + dur;
+  const r = t === 'harp' || t === 'kanun' || t === 'tanbur' ? 0.35 : 0.09; // açık teller tınlamayı sürdürür
+  out.gain.setValueAtTime(0.55 * vel * p.gain, start);
+  out.gain.setTargetAtTime(0.0001, end, r);
+  return { srcs, stop: Math.min(start + item.buf.duration + 0.05, end + r * 7) };
+}
+
+const BOWED = { // a: atak; lp: gövde süzgeci (f0 katı, üst sınır Hz); peak: gövde rezonansı; vib: [hız, sent, gecikme]
+  violin: { a: 0.07, lp: 9000, body: [2800, 3, 4], vib: [5.6, 12, 0.18], gain: 1 },
+  viola: { a: 0.08, lp: 6500, body: [1800, 2.5, 4], vib: [5.3, 11, 0.2], gain: 1 },
+  cello: { a: 0.1, lp: 4500, body: [900, 2, 5], vib: [5, 10, 0.22], gain: 1.1 },
+  contrabass: { a: 0.13, lp: 2600, body: [400, 2, 5], vib: [4.6, 7, 0.25], gain: 1.3 },
+  strings: { a: 0.16, lp: 6000, body: [1500, 1.5, 3], vib: [5.4, 6, 0.15], gain: 0.9, ens: true },
+  kemence: { a: 0.045, lp: 7000, body: [1600, 4, 9], vib: [6.4, 18, 0.12], gain: 0.9 },
+};
+function bowed(c, out, midi, start, dur, vel, glide, t) {
+  const p = BOWED[t];
+  const end = start + dur;
+  const stop = end + 0.6;
+  const det = p.ens ? [-8, 0, 7] : [0];
+  const srcs = det.map(d => osc(c, wave(c, 'bowed'), midi, start, dur, glide, 1, d));
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(p.lp, freq(midi) * 14); lp.Q.value = 0.5;
+  const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = p.body[0]; pk.Q.value = p.body[1]; pk.gain.value = p.body[2];
+  const mix = c.createGain(); mix.gain.value = 1 / Math.sqrt(det.length);
+  srcs.forEach(o => o.connect(mix));
+  mix.connect(lp).connect(pk).connect(out);
+  srcs.push(...vibrato(c, srcs, start, stop, ...p.vib));
+  envelope(out.gain, start, end, { a: p.a, peak: 0.2 * vel * p.gain, sus: 0.85, d: 0.4, r: 0.12 });
+  return { srcs, stop };
+}
+
+const WIND = {
+  flute: { a: 0.05, breath: 0.05, chiff: 0.25, vib: [5.2, 10, 0.25], scoop: 0, gain: 0.75 },
+  ney: { a: 0.1, breath: 0.16, chiff: 0.5, vib: [4.8, 9, 0.35], scoop: -30, gain: 0.8 },
+};
+function wind(c, out, midi, start, dur, vel, glide, t) {
+  const p = WIND[t];
+  const end = start + dur, stop = end + 0.6;
+  const f0 = freq(midi);
+  const o = osc(c, wave(c, t), midi, start, dur, glide);
+  if (p.scoop) { // ney: ses biraz pesten gelip perdesine oturur
+    o.detune.setValueAtTime(p.scoop, start);
+    o.detune.linearRampToValueAtTime(0, start + 0.09);
+  }
+  o.connect(out);
+  const srcs = [o];
+  // nefes: perdenin çevresinde bant geçiren gürültü + üfleme başı (chiff)
+  const n = noiseSource(c, start);
+  const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = f0 * 1.5; bp.Q.value = 1.2;
+  const ng = c.createGain();
+  ng.gain.setValueAtTime(0.0001, start);
+  ng.gain.linearRampToValueAtTime(p.chiff, start + 0.02);
+  ng.gain.setTargetAtTime(p.breath, start + 0.02, 0.05);
+  n.connect(bp).connect(ng).connect(out);
+  srcs.push(n);
+  srcs.push(...vibrato(c, [o], start, stop, ...p.vib));
+  envelope(out.gain, start, end, { a: p.a, peak: 0.24 * vel * p.gain, sus: 0.9, d: 0.5, r: 0.08 });
+  return { srcs, stop };
+}
+
+const REED = {
+  oboe: { w: 'oboe', a: 0.03, lp: 7, vib: [5, 6, 0.25], gain: 0.75 },
+  clarinet: { w: 'clarinet', a: 0.035, lp: 8, vib: [5, 0, 0], gain: 0.75 },
+  bassoon: { w: 'bassoon', a: 0.04, lp: 6, vib: [4.6, 4, 0.3], gain: 0.9 },
+  sax: { w: 'sax', a: 0.03, lp: 9, vib: [5.5, 12, 0.3], gain: 0.8 },
+};
+function reed(c, out, midi, start, dur, vel, glide, t) {
+  const p = REED[t];
+  const end = start + dur, stop = end + 0.6;
+  const o = osc(c, wave(c, p.w), midi, start, dur, glide);
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(8000, freq(midi) * p.lp);
+  o.connect(lp).connect(out);
+  const srcs = [o, ...vibrato(c, [o], start, stop, ...p.vib)];
+  envelope(out.gain, start, end, { a: p.a, peak: 0.24 * vel * p.gain, sus: 0.9, d: 0.4, r: 0.06 });
+  return { srcs, stop };
+}
+
+function brass(c, out, midi, start, dur, vel, glide, t) {
+  const horn = t === 'horn';
+  const end = start + dur, stop = end + 0.6;
+  const f0 = freq(midi);
+  const o = osc(c, 'sawtooth', midi, start, dur, glide);
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = horn ? 0.4 : 1.2;
+  // parlaklık nefesle açılır: süzgeç atakta yükselir, sonra oturur
+  const open = Math.min(9000, f0 * (horn ? 3 : 4 + 4 * Math.min(1, vel)));
+  const settle = Math.min(7000, f0 * (horn ? 2.2 : 3.2));
+  lp.frequency.setValueAtTime(f0 * 1.1, start);
+  lp.frequency.linearRampToValueAtTime(open, start + (horn ? 0.09 : 0.05));
+  lp.frequency.setTargetAtTime(settle, start + 0.1, 0.2);
+  o.connect(lp).connect(out);
+  envelope(out.gain, start, end, { a: horn ? 0.07 : 0.035, peak: 0.2 * vel * (horn ? 1.2 : 1), sus: 0.85, d: 0.3, r: 0.07 });
+  return { srcs: [o], stop };
+}
+
+function choir(c, out, midi, start, dur, vel, glide) {
+  const end = start + dur, stop = end + 0.8;
+  const male = midi < 57;
+  // "aa" ünlüsünün formantları (Hz, göreli kazanç, Q)
+  const F = male ? [[700, 1, 6], [1150, 0.5, 8], [2600, 0.22, 10]] : [[850, 1, 6], [1250, 0.45, 8], [2950, 0.2, 10]];
+  const srcs = [-7, 6].map(d => osc(c, wave(c, 'voice'), midi, start, dur, glide, 1, d));
+  const mix = c.createGain(); mix.gain.value = 0.7;
+  srcs.forEach(o => o.connect(mix));
+  for (const [fr, g, q] of F) {
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = fr; bp.Q.value = q;
+    const gg = c.createGain(); gg.gain.value = g * 4;
+    mix.connect(bp).connect(gg).connect(out);
+  }
+  // temel ses formantların dışında kalmasın (pes notalarda gövde)
+  const body = c.createBiquadFilter(); body.type = 'lowpass'; body.frequency.value = Math.min(1200, freq(midi) * 1.6);
+  const bg = c.createGain(); bg.gain.value = 0.5;
+  mix.connect(body).connect(bg).connect(out);
+  srcs.push(...vibrato(c, srcs.slice(), start, stop, 5, 14, 0.3));
+  envelope(out.gain, start, end, { a: 0.12, peak: 0.22 * vel, sus: 0.9, d: 0.5, r: 0.15 });
+  return { srcs, stop };
+}
+
+const BUILD = { piano, organ, mallet, timpani: mallet, pluck, bowed, wind, reed, brass, choir };
+
+/**
+ * Bir nota: verilen bağlamda (canlı ya da OfflineAudioContext) dest'e bağlı ses kurar.
+ * timbre: TIMBRES anahtarı (bilinmeyende piyano). Döndürür: { srcs, out }
+ */
+export function renderNote(c, dest, timbre, midi, start, dur, vel = 0.8, glide = null) {
+  const t = TIMBRES[timbre] ? timbre : 'piano';
+  const kind = t === 'timpani' ? 'timpani' : TIMBRES[t].kind;
+  const out = c.createGain();
+  out.gain.value = 0;
+  out.connect(dest);
+  const v = BUILD[kind](c, out, midi, start, dur, vel, glide, t);
+  // kurucuların kendisi başlatmadığı kaynaklar burada başlar (başlamış olanlarda start hata verir, geçilir)
+  for (const s of v.srcs) {
+    try { s.start(start); } catch (e) { /* zaten başladı */ }
+    try { s.stop(v.stop); } catch (e) { /* */ }
+  }
+  return { srcs: v.srcs, out };
+}
+
+function voice(midi, start, dur, vel = 0.8, glide = null, timbre = 'piano', dest = master) {
+  const v = renderNote(ctx, dest, timbre, midi, start, dur, vel, glide);
   active.push(v);
-  oscs[0].onended = () => { active = active.filter(a => a !== v); };
+  v.srcs[0].onended = () => { active = active.filter(a => a !== v); };
   return v;
 }
 
-/** Tek nota/akor hemen çal (yazarken geri bildirim) */
-export function preview(midis, seconds = 0.5) {
+/** Tek nota/akor hemen çal (yazarken geri bildirim); timbre: partinin tınısı */
+export function preview(midis, seconds = 0.5, timbre = 'piano') {
   ensureAudio();
   const t = ctx.currentTime + 0.01;
-  midis.forEach(m => voice(m, t, seconds, 0.6));
+  midis.forEach(m => voice(m, t, seconds, 0.6, null, timbre));
 }
 
 /**
  * events: buildEvents çıktısı; onTick(symIds) çalan sembolleri bildirir.
+ * opts.timbres: parti id → tını (timbres.js timbreMap); partisi olmayan notalar piyanoyla çalar.
  * Döndürür: stop()
  */
 export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}) {
@@ -76,11 +367,17 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
   const perf = performNotes(events, tempo, fromTime);
   const tm = perf.tm;
   const t0 = ctx.currentTime + 0.1;
+  const timbres = opts.timbres || {};
+  // çok partili eserde partiler toplamı taşmasın: parti sayısına göre kısılır
+  const nParts = new Set(perf.notes.map(n => n.part)).size;
+  const bus = ctx.createGain();
+  bus.gain.value = Math.min(1, 1.6 / Math.sqrt(Math.max(1, nParts)));
+  bus.connect(master);
   let timeline = [];
   // bir geçişi (offset saniye sonra) zamanla
   const schedule = offset => {
     const base = t0 + offset;
-    for (const n of perf.notes) voice(n.midi, base + n.start, n.dur, n.vel, n.glide);
+    for (const n of perf.notes) voice(n.midi, base + n.start, n.dur, n.vel, n.glide, timbres[n.part] || 'piano', bus);
     for (const t of perf.timeline) timeline.push({ start: base + t.start, end: base + t.end, ids: t.ids });
   };
   // döngü: geçiş bitmeden bir sonrakini kesintisiz zamanla
@@ -112,9 +409,11 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
     if (raf) cancelAnimationFrame(raf);
     const now = ctx.currentTime;
     for (const v of active) {
-      try { v.out.gain.cancelScheduledValues(now); v.out.gain.setTargetAtTime(0.0001, now, 0.03); v.oscs.forEach(o => o.stop(now + 0.15)); } catch (e) { /* zaten durdu */ }
+      try { v.out.gain.cancelScheduledValues(now); v.out.gain.setTargetAtTime(0.0001, now, 0.03); } catch (e) { /* */ }
+      v.srcs.forEach(o => { try { o.stop(now + 0.15); } catch (e) { /* zaten durdu */ } });
     }
     active = [];
+    setTimeout(() => { try { bus.disconnect(); } catch (e) { /* */ } }, 400);
     onTick([]);
   }
   return stop;

@@ -1,0 +1,156 @@
+// Çalgı tınıları: her parti, çalgısına göre bir sentez tınısıyla çalınır (indirme yok, çevrimdışı).
+// Burada yalnızca saf hesaplar var (hangi parti hangi tını, telli çalgılar için Karplus-Strong dalgası);
+// sesin kendisini audio.js kurar. Koma perdeleri kesirli MIDI sayısıyla tam Hz'de çalınır.
+
+import { instrument } from './instruments.js';
+import { partProgram, playsParts, partOf } from './parts.js';
+
+/** Tınılar: id → { name, kind } (kind: sesi audio.js'de hangi yöntemin kurduğu) */
+export const TIMBRES = {
+  piano: { name: 'Piyano', kind: 'piano' },
+  organ: { name: 'Org', kind: 'organ' },
+  mallet: { name: 'Tokmaklı (çelesta, glockenspiel, ksilofon)', kind: 'mallet' },
+  timpani: { name: 'Timpani', kind: 'timpani' },
+  guitar: { name: 'Gitar', kind: 'pluck' },
+  harp: { name: 'Arp', kind: 'pluck' },
+  pizz: { name: 'Pizzicato', kind: 'pluck' },
+  ud: { name: 'Ud', kind: 'pluck' },
+  tanbur: { name: 'Tanbur', kind: 'pluck' },
+  kanun: { name: 'Kanun', kind: 'pluck' },
+  violin: { name: 'Keman', kind: 'bowed' },
+  viola: { name: 'Viyola', kind: 'bowed' },
+  cello: { name: 'Viyolonsel', kind: 'bowed' },
+  contrabass: { name: 'Kontrbas', kind: 'bowed' },
+  strings: { name: 'Yaylılar topluluğu', kind: 'bowed' },
+  kemence: { name: 'Kemençe', kind: 'bowed' },
+  flute: { name: 'Flüt', kind: 'wind' },
+  ney: { name: 'Ney', kind: 'wind' },
+  oboe: { name: 'Obua', kind: 'reed' },
+  clarinet: { name: 'Klarnet', kind: 'reed' },
+  bassoon: { name: 'Fagot', kind: 'reed' },
+  sax: { name: 'Saksafon', kind: 'reed' },
+  brass: { name: 'Bakır (trompet, trombon, tuba)', kind: 'brass' },
+  horn: { name: 'Korno', kind: 'brass' },
+  choir: { name: 'Koro (aa)', kind: 'choir' },
+};
+
+// Türk mûsikîsi çalgıları GM'de yok: MIDI'deki yaklaşık sesinden (ney→flüt, ud→banjo) değil, kendi tınısından çalar
+const BY_INSTR = { ney: 'ney', ud: 'ud', tanbur: 'tanbur', kanun: 'kanun', kemence: 'kemence', 'klasik-keman': 'violin' };
+
+/** General MIDI program numarasından (0'dan) tını */
+export function timbreOfProgram(p) {
+  if (p <= 7) return 'piano';
+  if (p === 15) return 'kanun'; // santur: en yakın tını
+  if (p <= 15) return 'mallet';
+  if (p <= 23) return 'organ';
+  if (p <= 39) return 'guitar';
+  if (p === 40 || p === 110) return 'violin';
+  if (p === 41) return 'viola';
+  if (p === 42) return 'cello';
+  if (p === 43) return 'contrabass';
+  if (p === 45) return 'pizz';
+  if (p === 46) return 'harp';
+  if (p === 47) return 'timpani';
+  if (p <= 51 || p === 44) return 'strings';
+  if (p <= 55) return 'choir';
+  if (p === 60) return 'horn';
+  if (p <= 63) return 'brass';
+  if (p <= 67) return 'sax';
+  if (p === 68 || p === 69) return 'oboe';
+  if (p === 70) return 'bassoon';
+  if (p === 71) return 'clarinet';
+  if (p <= 79) return 'flute';
+  if (p >= 104 && p <= 108) return 'ud';
+  return 'piano';
+}
+
+/** Partinin tınısı: elle seçilmiş ses (part.program) önce, sonra Türk çalgıları, sonra çalgının GM sesi */
+export function timbreOf(part) {
+  if (!part) return 'piano';
+  if (part.program == null && BY_INSTR[part.instr]) return BY_INSTR[part.instr];
+  return timbreOfProgram(partProgram(part));
+}
+
+/** Belgenin partilerine tını haritası (parti id → tını); partisiz çalınan eserde boş (piyano) */
+export function timbreMap(doc) {
+  const m = {};
+  if (!playsParts(doc)) return m;
+  for (const p of doc.parts) m[p.id] = timbreOf(p);
+  return m;
+}
+
+/** Portedeki notanın tınısı (yazarken duyulan ses) */
+export function timbreAtStaff(doc, staff) {
+  return playsParts(doc) ? timbreOf(partOf(doc, staff || 0)) : 'piano';
+}
+
+// Telli çalgılar: Karplus-Strong. t60: sesin 60 dB sönme süresi (saniye, La4'te; pesler daha uzun sürer),
+// bright: 0 (yumuşak) – 1 (parlak); pos: mızrabın telin neresine vurduğu (0–0.5); course: aynı perdede kaç tel (çift tel)
+export const PLUCK = {
+  guitar: { t60: 3, bright: 0.45, pos: 0.18, course: 1, gain: 0.9 },
+  harp: { t60: 3.5, bright: 0.3, pos: 0.5, course: 1, gain: 0.9 },
+  pizz: { t60: 0.35, bright: 0.35, pos: 0.25, course: 1, gain: 1.1 },
+  ud: { t60: 2.4, bright: 0.4, pos: 0.12, course: 2, gain: 0.9 },
+  tanbur: { t60: 4.5, bright: 0.75, pos: 0.08, course: 1, gain: 0.8 },
+  kanun: { t60: 4, bright: 0.85, pos: 0.15, course: 3, gain: 0.85 },
+};
+
+/** Basit, tekrarlanabilir rastgele sayı (testlerde aynı dalga çıksın) */
+function rng(seed) {
+  let s = seed >>> 0 || 1;
+  return () => { s ^= s << 13; s >>>= 0; s ^= s >>> 17; s ^= s << 5; s >>>= 0; return s / 4294967296 * 2 - 1; };
+}
+
+/**
+ * Karplus-Strong tel sesi: tamsayı N örnek uzunluğunda gecikme + iki noktalı süzgeç. Temel frekans pluckFreq ile
+ * hesaplanır; istenen perdeye çalarken playbackRate ile tam oturtulur, böylece komalar kusursuz olur.
+ * Döndürür: { data: Float32Array (len örnek), freq }
+ */
+export function pluckWave(sr, N, len, opt = {}) {
+  const { t60 = 2, bright = 0.5, pos = 0.15, seed = N } = opt;
+  const b = 0.5 - 0.35 * bright;
+  const f = pluckFreq(sr, N, b);
+  const loss = Math.pow(0.001, 1 / Math.max(1, f * t60 * Math.pow(440 / f, 0.35)));
+  const out = new Float32Array(len);
+  const buf = new Float32Array(N + 2);
+  const r = rng(seed * 2654435761);
+  // uyarım: gürültü + mızrap yeri (tarak süzgeci) + yumuşatma (parlaklığa göre)
+  let prev = 0;
+  const smooth = 0.15 + 0.6 * bright;
+  for (let i = 0; i < N; i++) { const v = r(); prev = prev + smooth * (v - prev); buf[i] = prev; }
+  const d = Math.max(1, Math.round(pos * N));
+  const ex = Float32Array.from(buf.subarray(0, N));
+  for (let i = 0; i < N; i++) buf[i] = ex[i] - ex[(i + N - d) % N];
+  let mean = 0; for (let i = 0; i < N; i++) mean += buf[i]; mean /= N;
+  let peak = 0; for (let i = 0; i < N; i++) { buf[i] -= mean; peak = Math.max(peak, Math.abs(buf[i])); }
+  if (peak > 0) for (let i = 0; i < N; i++) buf[i] /= peak;
+  // döngü: halka tampon
+  const ring = new Float32Array(N);
+  ring.set(buf.subarray(0, N));
+  let w = 0, last = ring[N - 1];
+  for (let n = 0; n < len; n++) {
+    const cur = ring[w];
+    out[n] = cur;
+    const y = loss * ((1 - b) * cur + b * last);
+    last = cur;
+    ring[w] = y;
+    w = (w + 1) % N;
+  }
+  return { data: out, freq: f };
+}
+
+/**
+ * Döngünün temel frekansı: N örneklik gecikme + süzgecin (1-b) + b·z⁻¹ temel frekanstaki faz gecikmesi.
+ * b: parlaklık ağırlığı (0.5 en yumuşak; küçük b üst harmonikleri daha uzun tutar)
+ */
+export function pluckFreq(sr, N, b) {
+  let w = 2 * Math.PI / (N + b);
+  for (let i = 0; i < 6; i++) {
+    const tau = Math.atan2(b * Math.sin(w), (1 - b) + b * Math.cos(w)) / w;
+    w = 2 * Math.PI / (N + tau);
+  }
+  return w * sr / (2 * Math.PI);
+}
+
+/** Perde için gecikme uzunluğu (tamsayı; çalarken hız oranı freq/pluckFreq ile ince ayar) */
+export function pluckPeriod(sr, freq) { return Math.max(8, Math.floor(sr / freq)); }

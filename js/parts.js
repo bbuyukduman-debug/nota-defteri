@@ -254,6 +254,8 @@ export function removeGroup(doc, i) {
 
 // ---------- çalma: parti başına ses ----------
 const hasParts = doc => !!doc && Array.isArray(doc.parts) && doc.parts.length > 0 && doc.layout === 'scroll' && !doc.print;
+/** Eser partileriyle mi çalınır (kaydırmalı, partili): göçürme, sessiz/tek, çalgı tınısı */
+export const playsParts = hasParts;
 /** Portenin duyulan sese göçürmesi (yarım ses): göçüren çalgılarda yazılan + bu = duyulan; partisiz eserde 0 */
 export function soundShift(doc, staff) {
   return hasParts(doc) ? partTranspose(partOf(doc, staff || 0)).chromatic : 0;

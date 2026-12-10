@@ -1,0 +1,96 @@
+// Çalgı tınıları (timbres.js): her çalgı bir tınıya düşer, telli çalgı dalgası komalarda da tam perdesindedir.
+import { INSTRUMENTS } from '../js/instruments.js';
+import { TIMBRES, timbreOf, timbreOfProgram, timbreMap, timbreAtStaff, pluckWave, pluckFreq, pluckPeriod, PLUCK } from '../js/timbres.js';
+import { SCORE_TEMPLATES, applyTemplate } from '../js/scoretemplates.js';
+import { newDoc } from '../js/model.js';
+
+let pass = 0, fail = 0;
+const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
+
+// --- her çalgının bir tınısı var ---
+for (const ins of INSTRUMENTS) check(`${ins.id} tanımlı tınıya düşer`, !!TIMBRES[timbreOf({ instr: ins.id })], true);
+for (let p = 0; p < 128; p++) check(`GM ${p} tanımlı tınıya düşer`, !!TIMBRES[timbreOfProgram(p)], true);
+
+const t = id => timbreOf({ instr: id });
+check('ney kendi tınısı (MIDI flütü değil)', t('ney'), 'ney');
+check('ud', t('ud'), 'ud');
+check('tanbur (MIDI banjosu değil)', t('tanbur'), 'tanbur');
+check('kanun', t('kanun'), 'kanun');
+check('kemençe', t('kemence'), 'kemence');
+check('Türk mûsikîsi kemanı', t('klasik-keman'), 'violin');
+check('melodi piyano', t('melodi'), 'piano');
+check('piyano', t('piano'), 'piano');
+check('keman', t('violin'), 'violin');
+check('viyolonsel', t('cello'), 'cello');
+check('kontrbas', t('contrabass'), 'contrabass');
+check('flüt', t('flute'), 'flute');
+check('obua', t('oboe'), 'oboe');
+check('klarnet', t('clarinet-bb'), 'clarinet');
+check('fagot', t('bassoon'), 'bassoon');
+check('korno', t('horn-f'), 'horn');
+check('trompet', t('trumpet-bb'), 'brass');
+check('tuba', t('tuba'), 'brass');
+check('soprano koro', t('soprano'), 'choir');
+check('kapalı partisyon erkekler koro', t('men'), 'choir');
+check('timpani', t('timpani'), 'timpani');
+check('arp', t('harp'), 'harp');
+check('gitar', t('guitar'), 'guitar');
+check('glockenspiel', t('glockenspiel'), 'mallet');
+check('org', t('organ'), 'organ');
+check('elle seçilen ses önce gelir (yaylı orkestrası kemanı = topluluk)', timbreOf({ instr: 'violin', program: 48 }), 'strings');
+check('elle seçilen ses Türk çalgısında da geçerli', timbreOf({ instr: 'ney', program: 0 }), 'piano');
+check('partisiz', timbreOf(null), 'piano');
+
+// --- şablonlar ---
+const tpl = name => { const d = newDoc(); d.layout = 'scroll'; applyTemplate(d, SCORE_TEMPLATES.find(x => x.name === name)); return d; };
+{
+  const d = tpl('SATB+Piyano');
+  const m = timbreMap(d);
+  check('SATB+Piyano: dört koro sesi + piyano', d.parts.map(p => m[p.id]), ['choir', 'choir', 'choir', 'choir', 'piano']);
+  check('SATB+Piyano: piyano portesinde yazarken piyano', timbreAtStaff(d, d.staves.length - 1), 'piano');
+  check('SATB+Piyano: soprano portesinde yazarken koro', timbreAtStaff(d, 0), 'choir');
+  const y = timbreMap(tpl('Yaylı Dörtlüsü'));
+  check('Yaylı Dörtlüsü', Object.values(y), ['violin', 'violin', 'viola', 'cello']);
+  const o = timbreMap(tpl('Yaylı Orkestrası'));
+  check('Yaylı Orkestrası: topluluk sesi', Object.values(o), ['strings', 'strings', 'strings', 'strings', 'strings']);
+}
+{
+  const d = newDoc();
+  check('partisiz eserde tını haritası boş', timbreMap(d), {});
+  check('partisiz eserde yazarken piyano', timbreAtStaff(d, 0), 'piano');
+}
+
+// --- Karplus-Strong: perde ---
+const sr = 48000;
+/** Ortalama periyot: ardışık yukarı sıfır geçişleri (alt harmoniklerden arındırmak için hafif yumuşatılmış) */
+function measuredFreq(data, from, to) {
+  // özilinti: en yüksek tepe (kesirli, parabolik)
+  const seg = data.subarray(from, to);
+  const ac = lag => { let s = 0; for (let i = 0; i + lag < seg.length; i++) s += seg[i] * seg[i + lag]; return s; };
+  const minLag = 8, maxLag = 2000;
+  let best = minLag, bv = -Infinity;
+  const vals = [];
+  for (let l = minLag; l < maxLag && l < seg.length / 2; l++) { const v = ac(l); vals[l] = v; if (v > bv) { bv = v; best = l; } }
+  // ilk tepeyi (temel periyot) al: en yüksek değerin %90'ına ulaşan ilk yerel tepe
+  for (let l = minLag + 1; l < best; l++) if (vals[l] >= 0.9 * bv && vals[l] >= vals[l - 1] && vals[l] >= vals[l + 1]) { best = l; break; }
+  const a = vals[best - 1], b = vals[best], c = vals[best + 1];
+  const off = (a - c) / (2 * (a - 2 * b + c));
+  return sr / (best + off);
+}
+const cents = (a, b) => 1200 * Math.log2(a / b);
+for (const [name, midi] of [['ud', 57], ['ud', 57.42], ['tanbur', 50.85], ['kanun', 69.22], ['kanun', 81.5], ['guitar', 40], ['harp', 76]]) {
+  const f = 440 * Math.pow(2, (midi - 69) / 12);
+  const N = pluckPeriod(sr, f);
+  const w = pluckWave(sr, N, sr, PLUCK[name]);
+  const got = measuredFreq(w.data, 2000, 2000 + 8192);
+  check(`${name} ${midi}: dalganın ölçülen perdesi hesaplananla aynı (±3 sent)`, Math.abs(cents(got, w.freq)) < 3, true);  // çalarken hız oranı: f / w.freq; oran 1'e yakın (tamsayı gecikme)
+  check(`${name} ${midi}: hız oranı küçük`, Math.abs(cents(f, w.freq)) < 100, true);
+  check(`${name} ${midi}: sayı olmayan örnek yok`, w.data.every(Number.isFinite), true);
+  const rms = (a, b) => { let s = 0; for (let i = a; i < b; i++) s += w.data[i] ** 2; return Math.sqrt(s / (b - a)); };
+  check(`${name} ${midi}: ses söner`, rms(sr * 0.8, sr) < rms(0, sr * 0.1), true);
+}
+check('pluckFreq b=0.5 için yaklaşık sr/(N+0.5)', Math.abs(cents(pluckFreq(sr, 100, 0.5), sr / 100.5)) < 0.5, true);
+check('aynı ayarla aynı dalga (önbellek tutarlı)', pluckWave(sr, 120, 1000, PLUCK.ud).data[777], pluckWave(sr, 120, 1000, PLUCK.ud).data[777]);
+
+console.log(`Tınılar: ${pass} geçti, ${fail} kaldı`);
+if (fail) process.exit(1);

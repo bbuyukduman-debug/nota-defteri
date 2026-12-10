@@ -13,6 +13,7 @@ import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
 import { SCORE_TEMPLATES, TEMPLATE_CATS, applyTemplate } from './scoretemplates.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
+import { timbreMap, timbreAtStaff } from './timbres.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import * as Lib from './library.js';
@@ -1281,7 +1282,7 @@ function finalizeGroup() {
   if (res.label) toast(res.label);
   if (settings.sound && soundIds.length) {
     const midis = soundIds.flatMap(id => soundingPitches(id));
-    if (midis.length) preview(midis, 0.45);
+    if (midis.length) preview(midis, 0.45, timbreOfSym(soundIds[0]));
   }
 }
 
@@ -1491,7 +1492,7 @@ function handleSelectTap(pt) {
     let bh = sym.heads[0], bd = Infinity;
     for (const h of hit.g.heads) { const d = Math.abs(h.y - lp.y); if (d < bd) { bd = d; bh = h; } }
     selectedHeadP = bh.p;
-    if (settings.sound) preview(soundingPitches(sym.id), 0.4);
+    if (settings.sound) preview(soundingPitches(sym.id), 0.4, timbreOfSym(sym.id));
   }
   render();
   openEditor();
@@ -1812,7 +1813,7 @@ function pitchDragMove(c, pt) {
   pitchDragApply(doc, c.snap, steps);
   if (!multi.size) selectedHeadP = c.nh.p + steps;
   render();
-  if (settings.sound) preview(soundingPitches(c.nh.id), 0.3);
+  if (settings.sound) preview(soundingPitches(c.nh.id), 0.3, timbreOfSym(c.nh.id));
 }
 function pitchDragEnd(c) {
   if (!c.snap) { if (multi.has(c.nh.id)) return; handleSelectTap(c.tap); return; }
@@ -2168,12 +2169,12 @@ $('editor').addEventListener('click', e => {
       setTimeout(() => toast(`Düzeltildi — bu yazımı "${accLabel(next, doc.system)}" olarak öğrendim`), 50);
     }
     h.acc = next;
-    if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.4));
+    if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.4, timbreOfSym(s.id)));
   });
 });
 $('edDot').onclick = () => editSel(s => { s.dots = s.dots ? 0 : 1; });
-$('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35)); });
-$('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35)); });
+$('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
+$('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
 $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
@@ -2902,6 +2903,11 @@ function soundingPitches(id) {
   const sh = s ? soundShift(doc, s.staff) : 0;
   return pitchesForNote(doc, id).map(p => p.midi + sh);
 }
+/** Notanın partisinin tınısı (yazarken/düzenlerken duyulan ses) */
+function timbreOfSym(id) {
+  const s = doc.symbols.find(x => x.id === id);
+  return timbreAtStaff(doc, s ? s.staff : 0);
+}
 function startPlayback(fromId = null) {
   finalizeGroup();
   if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
@@ -2943,7 +2949,7 @@ function startPlayback(fromId = null) {
         if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
       }
     }
-  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats });
+  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats, timbres: timbreMap(doc) });
   if (loopBeats) toast('Döngü çalınıyor — durdurmak için ■');
   const origStop = stopPlayback;
   stopPlayback = () => { origStop(); btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); };
