@@ -3018,21 +3018,36 @@ async function startPlayback(fromId = null) {
   const btn = $('play');
   btn.classList.add('playing'); setButton(btn, 'stop', 'Durdur');
   let lastStaff = -1;
+  const symById = new Map(doc.symbols.map(x => [x.id, x]));
+  const multiPlay = isMultiDoc(doc);
   stopPlayback = playEvents(events, doc.tempo, ids => {
     musicG.querySelectorAll('.playing').forEach(el => el.classList.remove('playing'));
+    const syms = ids.map(id => symById.get(id)).filter(Boolean);
     for (const id of ids) {
       const el = musicG.querySelector(`[data-id="${id}"]`);
       if (el) el.classList.add('playing');
-      const s = doc.symbols.find(x => x.id === id);
-      if (s) { // çalan nota ekran dışındaysa yatay kaydır
-        const px = s.x * S();
-        if (px < sheet.scrollLeft + 40 || px > sheet.scrollLeft + sheet.clientWidth - 40) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth / 3), behavior: 'smooth' });
-      }
-      if (s && s.staff !== lastStaff && staffShown(s.staff)) {
-        lastStaff = s.staff;
-        const top = rowY(s.staff) * S();
-        if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
-      }
+    }
+    // çalan nota ekran dışındaysa yatay kaydır (en soldaki çalan notaya göre, bir kez)
+    if (syms.length) {
+      const px = Math.min(...syms.map(x => x.x)) * S();
+      if (px < sheet.scrollLeft + 40 || px > sheet.scrollLeft + sheet.clientWidth - 40) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth / 3), behavior: 'smooth' });
+    }
+    // dikey: tek partide satır değişince; çok partili eserde porteler arasında sıçramasın: yalnız çalan
+    // partilerin hiçbiri ekranda değilse en üstteki çalan porteye kaydırılır
+    const shown = syms.filter(x => staffShown(x.staff));
+    if (!shown.length) return;
+    const visible = x => { const top = rowY(x.staff) * S(); return top + 4 * S() > sheet.scrollTop && top + STAFF_TOP * S() < sheet.scrollTop + sheet.clientHeight; };
+    if (multiPlay) {
+      if (shown.some(visible)) return;
+      const k = Math.min(...shown.map(x => rowsNow().row[x.staff]));
+      sheet.scrollTo({ top: Math.max(0, k * SYS_H * S() - 20), behavior: 'smooth' });
+      return;
+    }
+    const s = shown[0];
+    if (s.staff !== lastStaff) {
+      lastStaff = s.staff;
+      const top = rowY(s.staff) * S();
+      if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
     }
   }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats, timbres: timbreMap(doc), metronome: settings.metronome, countIn: settings.countIn, chords: settings.playChords !== false, system: doc.system || 'aeu' });
   if (loopBeats) toast('Döngü çalınıyor — durdurmak için ■');

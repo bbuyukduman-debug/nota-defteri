@@ -55,6 +55,7 @@ export const SAMPLE_SETS = {
   violin: 'violin', kemence: 'violin', 'violin-ens': 'violin-ens', strings: 'violin-ens', viola: 'viola', cello: 'cello', contrabass: 'contrabass',
   flute: 'flute', oboe: 'oboe', clarinet: 'clarinet', bassoon: 'bassoon',
   horn: 'horn', trumpet: 'trumpet', brass: 'trumpet', trombone: 'trombone', tuba: 'tuba',
+  timpani: 'timpani', drums: 'cymbals', // perdesiz vurmalılarda yalnız ziller kayıttan, ötekiler sentez
 };
 /** Tınıların gerektirdiği örnek setleri (tekrarsız) */
 export function setsFor(timbres) {

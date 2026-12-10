@@ -21,6 +21,10 @@ LETTERS = ['C', 'Cs', 'D', 'Ds', 'E', 'F', 'Fs', 'G', 'Gs', 'A', 'As', 'B']  # '
 def midi_of(name):
     if name.lstrip('-').isdigit():
         return int(name)
+    try:
+        return float(name)
+    except ValueError:
+        pass
     return 12 * (int(name[-1]) + 1) + NAMES[name[0]] + (1 if '#' in name else 0)
 
 
@@ -90,6 +94,8 @@ def main():
     ap.add_argument('--loop', type=float, default=1.3, help='döngülü: döngü başı (sn)')
     ap.add_argument('--xfade', type=float, default=0.35)
     ap.add_argument('--shift', type=int, default=None, help='oktav kayması (verilmezse ölçülür)')
+    ap.add_argument('--exact', action='store_true', help='dosya adı ölçülmüş (kesirli) MIDI perdesidir (41.45.wav) ya da '
+                    'perdesiz vurmalının GM tuşudur: perde ölçülmez (timpani, zil)')
     a = ap.parse_args()
     os.makedirs(a.out, exist_ok=True)
     files = sorted((f for f in os.listdir(a.src) if f.endswith('.wav')), key=lambda f: midi_of(f[:-4]))
@@ -101,7 +107,9 @@ def main():
         x = x[max(0, on - int(0.004 * SR)):]
         data.append((fn, midi_of(fn[:-4]), x))
     t0 = 0.08 if a.oneshot else 0.6
-    if a.shift is None:
+    if a.exact:
+        shift = 0
+    elif a.shift is None:
         shifts = []
         for fn, m, x in data:
             sh, sc = octave_shift(x, 440 * 2 ** ((m - 69) / 12), t0)
@@ -113,10 +121,14 @@ def main():
         shift = a.shift
     notes = []
     for fn, m0, x in data:
-        midi = m0 + 12 * shift
-        f_nom = 440 * 2 ** ((midi - 69) / 12)
-        cents = 1200 * np.log2(measure(x, f_nom, t0) / f_nom)
-        if abs(cents) > 50:  # dosya adı bir yarım ses yanlış: ölçülen perdeye göre adlandır
+        if a.exact:
+            midi = int(round(m0))
+            cents = (m0 - midi) * 100
+        else:
+            midi = m0 + 12 * shift
+            f_nom = 440 * 2 ** ((midi - 69) / 12)
+            cents = 1200 * np.log2(measure(x, f_nom, t0) / f_nom)
+        if not a.exact and abs(cents) > 50:  # dosya adı bir yarım ses yanlış: ölçülen perdeye göre adlandır
             k = int(round(cents / 100))
             print(f'  düzeltme: {fn} {k:+d} yarım ses')
             midi += k

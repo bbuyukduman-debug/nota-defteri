@@ -6,7 +6,7 @@ export { timeMap };
 
 let ctx = null;
 let master = null;
-let active = [];
+let active = new Set(); // çalan sesler (bitince çıkar; büyük eserde dizi süzmek pahalıydı)
 
 export function ensureAudio() {
   if (!ctx) {
@@ -419,7 +419,7 @@ const nearest = (bank, midi) => bank.notes.reduce((a, b) => (Math.abs(b.midi - m
 const ATTACK_SKIP = 0.22; // legatoda sonraki notanın örneği yay atağından sonrasından başlar
 
 // tek vuruşlu kayıtlar (piyano, arp, glockenspiel): nota bitince sönme süresi (sn)
-const RING = { piano: 0.12, harp: 0.7, glock: 1.0 };
+const RING = { piano: 0.12, harp: 0.7, glock: 1.0, timpani: 1.2 };
 
 /** Tek vuruşlu kayıt: döngü yok, kendi sönümüyle biter */
 function oneshot(c, out, bank, midi, start, dur, vel, glide, t) {
@@ -517,6 +517,17 @@ function drum(c, out, key, start, dur, vel) {
     n.connect(fl).connect(g).connect(out); srcs.push(n);
   };
   let len = 0.4;
+  // ziller: kayıt indiyse kayıttan (asma zil tuşları 51/53/59: tokmakla asma zil; ötekiler çarpma zil), kendi sönümüyle
+  const cb = kind === 'cym' && banks.get('cymbals');
+  if (cb && cb.notes) {
+    const s = cb.notes.reduce((a, b) => (Math.abs(b.midi - (key === 51 || key === 53 || key === 59 ? 51 : 49)) < Math.abs(a.midi - (key === 51 || key === 53 || key === 59 ? 51 : 49)) ? b : a));
+    const src = c.createBufferSource();
+    src.buffer = s.buf;
+    src.connect(out);
+    srcs.push(src);
+    out.gain.setValueAtTime(0.8 * Math.min(1.3, vel / 0.8), start);
+    return { srcs, stop: start + s.buf.duration + 0.05 };
+  }
   if (kind === 'kick') { tone(150, 45, 0.35, 1.2); noise('lowpass', 900, 0.7, 0.02, 0.4); len = 0.5; }
   else if (kind === 'snare') { tone(240, 170, 0.08, 0.5, 'triangle'); noise('highpass', 1200, 0.6, key === 37 ? 0.04 : 0.18, 0.8); len = 0.3; }
   else if (kind === 'tom') { const f = 70 + (key - 41) * 14; tone(f * 1.5, f, 0.35, 1); noise('lowpass', 1500, 0.7, 0.03, 0.2); len = 0.6; }
@@ -545,7 +556,8 @@ export function renderNote(c, dest, timbre, midi, start, dur, vel = 0.8, glide =
   out.connect(dest);
   const p = path && path.length ? path : null;
   const set = SAMPLE_SETS[t];
-  const v = set && setReady(set) ? sampled(c, out, banks.get(set), midi, start, dur, vel, glide, t, p) : BUILD[kind](c, out, midi, start, dur, vel, glide, t, p);
+  // perdesiz vurmalılar her zaman kendi kurucusuyla (zil kaydını kendisi kullanır)
+  const v = set && setReady(set) && kind !== 'drum' ? sampled(c, out, banks.get(set), midi, start, dur, vel, glide, t, p) : BUILD[kind](c, out, midi, start, dur, vel, glide, t, p);
   // kurucuların kendisi başlatmadığı kaynaklar burada başlar (başlamış olanlarda start hata verir, geçilir)
   for (const s of v.srcs) {
     try { s.start(start); } catch (e) { /* zaten başladı */ }
@@ -556,8 +568,8 @@ export function renderNote(c, dest, timbre, midi, start, dur, vel = 0.8, glide =
 
 function voice(midi, start, dur, vel = 0.8, glide = null, timbre = 'piano', dest = master, path = null) {
   const v = renderNote(ctx, dest, timbre, midi, start, dur, vel, glide, path);
-  active.push(v);
-  v.srcs[0].onended = () => { active = active.filter(a => a !== v); };
+  active.add(v);
+  v.srcs[0].onended = () => { active.delete(v); };
   return v;
 }
 
@@ -576,8 +588,8 @@ export function renderClick(c, dest, start, strong = false) {
 }
 function click(start, strong, dest) {
   const v = renderClick(ctx, dest, start, strong);
-  active.push(v);
-  v.srcs[0].onended = () => { active = active.filter(a => a !== v); };
+  active.add(v);
+  v.srcs[0].onended = () => { active.delete(v); };
 }
 
 /** Tek nota/akor hemen çal (yazarken geri bildirim); timbre: partinin tınısı */
@@ -615,51 +627,70 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
   clickBus.gain.value = 0.35;
   clickBus.connect(master);
   if (pre) for (const k of pre.clicks) click(t00 + k.start, k.strong, clickBus);
-  let timeline = [];
+  // Sesler önden yalnız birkaç saniyelik pencere için kurulur (çalarken sürekli): büyük partisyonda bütün eserin
+  // binlerce sesini başta kurmak saniyelerce donduruyor, tablette ses kesiliyordu.
+  const LOOKAHEAD = 2.5;
+  const lines = legatoLines(perf.notes, timbres).sort((a, b) => a.notes[0].start - b.notes[0].start);
+  const tl = perf.timeline.slice().sort((a, b) => a.start - b.start);
   // döngü: geçiş bitmeden bir sonrakini kesintisiz zamanla
   const loopBeats = opts.loopBeats || 0;
   const loopSec = loopBeats ? tm.end : 0; // döngü: bir geçişin süresi (olaylar döngünün başından başlar)
-  // bir geçişi (offset saniye sonra) zamanla
-  const schedule = offset => {
-    const base = t0 + offset;
-    for (const ln of legatoLines(perf.notes, timbres)) {
-      const n = ln.notes[0], t = n.timbre || timbres[n.part] || 'piano';
-      const path = ln.notes.slice(1).map(m => ({ t: base + m.start, midi: m.midi, vel: m.vel }));
-      voice(n.midi, base + n.start, ln.end - n.start, n.vel, n.glide, t, bus, path);
+  const passes = []; // zamanlanan geçişler: { base, li, ci, ti }
+  const addPass = offset => passes.push({ base: t0 + offset, li: 0, ci: 0, ti: 0 });
+  let timeline = []; // görünür sırası gelmiş çalma aralıkları (başlangıç sırasıyla)
+  const pump = () => {
+    const horizon = ctx.currentTime + LOOKAHEAD;
+    for (const ps of passes) {
+      const base = ps.base;
+      while (ps.li < lines.length && base + lines[ps.li].notes[0].start < horizon) {
+        const ln = lines[ps.li++];
+        const n = ln.notes[0], t = n.timbre || timbres[n.part] || 'piano';
+        const path = ln.notes.slice(1).map(m => ({ t: base + m.start, midi: m.midi, vel: m.vel }));
+        voice(n.midi, base + n.start, ln.end - n.start, n.vel, n.glide, t, bus, path);
+      }
+      while (ps.ci < clicks.length && base + clicks[ps.ci].start < horizon) {
+        const k = clicks[ps.ci++];
+        if (!loopBeats || k.start < loopSec - 1e-3) click(base + k.start, k.strong, clickBus);
+      }
+      while (ps.ti < tl.length && base + tl[ps.ti].start < horizon) { const t = tl[ps.ti++]; timeline.push({ start: base + t.start, end: base + t.end, ids: t.ids }); }
     }
-    for (const k of clicks) if (!loopBeats || k.start < loopSec - 1e-3) click(base + k.start, k.strong, clickBus);
-    for (const t of perf.timeline) timeline.push({ start: base + t.start, end: base + t.end, ids: t.ids });
   };
-  let passes = 0;
-  schedule(0); passes = 1;
-  if (loopBeats) { schedule(loopSec); passes = 2; }
-  let last = timeline.length ? timeline[timeline.length - 1].end : t0;
+  addPass(0);
+  let nPass = 0;
+  if (loopBeats) addPass(++nPass * loopSec);
+  pump();
+  const endAt = t0 + (tl.length ? Math.max(...tl.map(t => t.end)) : 0);
   let raf = null, stopped = false, current = null;
+  // sekme arkadayken rAF durur: zamanlama yine sürsün
+  const iv = setInterval(() => { if (!stopped) pump(); }, 400);
   const tick = () => {
     if (stopped) return;
     const now = ctx.currentTime;
-    if (loopBeats && now > t0 + (passes - 1) * loopSec) {
-      schedule(passes * loopSec); passes++;
-      timeline = timeline.filter(t => t.end > now - 1);
+    if (loopBeats && now > passes[passes.length - 1].base) {
+      addPass(++nPass * loopSec);
+      if (passes.length > 3) passes.shift();
     }
-    // çok partili eserde aynı anda çalan bütün partilerin notaları (tek partide olaylar art arda, örtüşmez)
-    const ids = timeline.filter(t => now >= t.start && now < t.end).flatMap(t => t.ids);
+    pump();
+    // bitenleri at; çok partili eserde aynı anda çalan bütün partilerin notaları
+    if (timeline.length && timeline[0].end <= now - 1) timeline = timeline.filter(t => t.end > now - 1);
+    const ids = [];
+    for (const t of timeline) { if (t.start > now) break; if (now < t.end) ids.push(...t.ids); }
     const key = ids.join(',');
     if (key !== current) { current = key; onTick(ids); }
-    last = timeline.length ? timeline[timeline.length - 1].end : t0;
-    if (!loopBeats && now > last + 0.2) { stop(); onEnd && onEnd(); return; }
+    if (!loopBeats && now > endAt + 0.2) { stop(); onEnd && onEnd(); return; }
     raf = requestAnimationFrame(tick);
   };
   raf = requestAnimationFrame(tick);
   function stop() {
     stopped = true;
+    clearInterval(iv);
     if (raf) cancelAnimationFrame(raf);
     const now = ctx.currentTime;
     for (const v of active) {
       try { v.out.gain.cancelScheduledValues(now); v.out.gain.setTargetAtTime(0.0001, now, 0.03); } catch (e) { /* */ }
       v.srcs.forEach(o => { try { o.stop(now + 0.15); } catch (e) { /* zaten durdu */ } });
     }
-    active = [];
+    active.clear();
     setTimeout(() => { try { bus.disconnect(); clickBus.disconnect(); } catch (e) { /* */ } }, 400);
     onTick([]);
   }

@@ -1,0 +1,34 @@
+{
+ "name": "Timpani (VSCO-2 CE, Timpani 1–5 Hit v3)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": true,
+ "notes": [
+  {
+   "file": "F2.flac",
+   "midi": 41,
+   "cents": 45.0
+  },
+  {
+   "file": "B2.flac",
+   "midi": 47,
+   "cents": -19.0
+  },
+  {
+   "file": "Cs3.flac",
+   "midi": 49,
+   "cents": 49.0
+  },
+  {
+   "file": "E3.flac",
+   "midi": 52,
+   "cents": 42.0
+  },
+  {
+   "file": "G3.flac",
+   "midi": 55,
+   "cents": -41.0
+  }
+ ]
+}
