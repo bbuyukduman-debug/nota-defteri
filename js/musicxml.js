@@ -305,7 +305,9 @@ function staffMeasures(doc, events, o = {}) {
     }
     // çok partili: bu portede hiç yazılmamış ölçü bütün ölçülük sus
     const allPad = o.pad && m.evs.length > 0 && m.evs.every(e => e.pad);
-    if (allPad) xml += `      <note><rest measure="yes"/><duration>${mlen}</duration>${voiceEl}${staffEl}</note>\n`;
+    // 2. ses: yazılmamış ölçü ve dolgu görünmez ilerlemedir (sus çizilmez)
+    if (allPad) xml += o.second ? `      <forward><duration>${mlen}</duration>${voiceEl}${staffEl}</forward>\n`
+      : `      <note><rest measure="yes"/><duration>${mlen}</duration>${voiceEl}${staffEl}</note>\n`;
     for (const ev of isRep(m) || allPad ? [] : m.evs) {
       for (const d of dirsBefore.get(ev) || []) xml += `      ${onStaff(d)}
 `;
@@ -313,7 +315,8 @@ function staffMeasures(doc, events, o = {}) {
       if (clef !== currentClef) { currentClef = clef; xml += `      <attributes>${clefXml(clef, o.staffNo)}</attributes>\n`; }
       const dur = Math.round(ev.beats * DIV);
       if (ev.pad) { // kısa kalan ölçünün dolgusu: görünmez sus
-        xml += `      <note print-object="no"><rest/><duration>${dur}</duration>${voiceEl}${staffEl}</note>\n`;
+        xml += o.second ? `      <forward><duration>${dur}</duration>${voiceEl}${staffEl}</forward>\n`
+          : `      <note print-object="no"><rest/><duration>${dur}</duration>${voiceEl}${staffEl}</note>\n`;
         continue;
       }
       if (ev.kind === 'rest') {
@@ -401,8 +404,10 @@ export function toMusicXML(doc) {
 const GROUP_SYMBOL = { bracket: 'bracket', brace: 'brace', line: 'line' };
 /** Çok partili eser: her parti bir <part>; çok porteli partide <staves>, portelerin arasında <backup> */
 function multiXML(doc) {
-  const { views, streams } = scoreEvents(doc);
+  const { lanes, lviews, lstreams } = scoreEvents(doc);
   const pid = i => `P${i + 1}`;
+  // 2. sesin görünümünde portenin yazıları, çatalları vb. yok (1. seste bir kez yazılır)
+  const SECOND_SKIP = new Set(['text', 'hairpin', 'ottava', 'pedal', 'volta', 'nav']);
   const idx = id => doc.parts.findIndex(p => p.id === id);
   // parti listesi: gruplar (ayraç, ölçü çizgisi) ve partiler
   let list = '<part-list>';
@@ -423,12 +428,18 @@ function multiXML(doc) {
   doc.parts.forEach((p, i) => {
     const ks = partStaves(doc, p.id);
     const multi = ks.length > 1;
-    const per = ks.map((k, j) => {
-      const view = views[k];
+    // porte başına şeritler (1. ses, varsa 2. ses); MusicXML sesleri: j. portede 1 + 4j ve 2 + 4j
+    const lanesOf = ks.flatMap((k, j) => lanes.map((l, li) => ({ ...l, li, j })).filter(l => l.staff === k));
+    const twoVoices = lanesOf.some(l => l.voice === 2);
+    const staffEl = j => (multi ? `<staff>${j + 1}</staff>` : '');
+    const per = lanesOf.map(({ li, j, voice }) => {
+      const view = lviews[li];
       // partisyon yazıları (tempo, prova harfi) yalnız eserin ilk portesinde
-      const v = firstDone ? { ...view, symbols: view.symbols.filter(s => !(s.type === 'text' && isGlobal(s))) } : view;
-      const r = staffMeasures(v, streams[k], { staffNo: multi ? j + 1 : 0, voice: multi ? 1 + 4 * j : 1, first: !firstDone, pad: true });
-      firstDone = true;
+      let v = firstDone ? { ...view, symbols: view.symbols.filter(s => !(s.type === 'text' && isGlobal(s))) } : view;
+      if (voice === 2) v = { ...v, symbols: v.symbols.filter(s => !SECOND_SKIP.has(s.type)) };
+      const r = staffMeasures(v, lstreams[li], { staffNo: multi ? j + 1 : 0, voice: (multi || twoVoices ? 4 * j : 0) + voice, first: !firstDone, pad: true, second: voice === 2 });
+      if (voice === 1) firstDone = true;
+      r.lane = { j, voice };
       return r;
     });
     const M = Math.max(...per.map(r => r.length));
@@ -438,14 +449,16 @@ function multiXML(doc) {
       xml += `    <measure number="${mi + 1}">\n` + r0.left;
       if (mi === 0) {
         xml += `      <attributes><divisions>${DIV}</divisions>${r0.key}${r0.time}${multi ? `<staves>${ks.length}</staves>` : ''}` +
-          per.map((r, j) => clefXml(r[0] ? r[0].clef0 : 'treble', multi ? j + 1 : 0)).join('') + transposeXml(partTranspose(p)) + '</attributes>\n' + r0.tempo;
+          per.filter(r => r.lane.voice === 1).map(r => clefXml(r[0] ? r[0].clef0 : 'treble', multi ? r.lane.j + 1 : 0)).join('') + transposeXml(partTranspose(p)) + '</attributes>\n' + r0.tempo;
       } else if (r0.key || r0.time) xml += `      <attributes>${r0.key}${r0.time}</attributes>\n`;
       xml += r0.navStart;
       per.forEach((r, j) => {
         const rm = r[mi];
         if (j > 0) xml += `      <backup><duration>${(per[j - 1][mi] || r0).dur}</duration></backup>\n`;
+        const { j: sj, voice } = r.lane, vn = (multi || twoVoices ? 4 * sj : 0) + voice;
         if (rm) xml += rm.body;
-        else xml += `      <note><rest measure="yes"/><duration>${r0.dur}</duration><voice>${multi ? 1 + 4 * j : 1}</voice>${multi ? `<staff>${j + 1}</staff>` : ''}</note>\n`;
+        else if (voice === 2) xml += `      <forward><duration>${r0.dur}</duration><voice>${vn}</voice>${staffEl(sj)}</forward>\n`;
+        else xml += `      <note><rest measure="yes"/><duration>${r0.dur}</duration><voice>${vn}</voice>${staffEl(sj)}</note>\n`;
       });
       xml += r0.navEnd + r0.right + '    </measure>\n';
     }

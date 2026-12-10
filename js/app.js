@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
@@ -32,7 +32,7 @@ import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase, freshEvents, seenFrom } from './input.js';
 import { PALETTE_TABS, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -84,6 +84,7 @@ let pasteArmed = false;   // Yapıştır'a basıldı: porteye dokunulan yere yap
 let selectedHeadP = null;
 let stopPlayback = null;
 let graceMode = false;     // araç çubuğu: açıkken yazılan notalar çarpma olur
+let voice2Mode = false;    // araç çubuğu (çok partili eserde): açıkken yazılan nota ve suslar portenin 2. sesi olur
 let pendingGrace = [];    // {staff, x, xEnd, graces, t} asıl notasını bekleyen çarpmalar
 let pendingAcc = [];      // {staff, x, y, acc, t}
 let loop = { start: null, end: null }; // döngüde çalınacak bölüm (sembol kimlikleri)
@@ -520,7 +521,16 @@ function topOverflow(lay) {
   if (lay) for (const g of lay.geoms.values()) if (g.box && g.box.minY < minY) minY = g.box.minY;
   return Math.max(0, -minY - STAFF_TOP + 0.5);
 }
+/** Yazılan sesin numarası: 2. ses düğmesi yalnız çok partili eserde geçerli */
+function curVoice() { return voice2Mode && isMultiDoc(doc) ? 2 : 1; }
+function updateVoiceBtn() {
+  const on = isMultiDoc(doc);
+  $('voiceBtn').hidden = !on;
+  if (!on && voice2Mode) voice2Mode = false;
+  $('voiceBtn').classList.toggle('active', voice2Mode);
+}
 function render() {
+  updateVoiceBtn();
   if (!spaceSigs.has(doc)) spaceSigs.set(doc, spacingSigs());
   const s = S();
   const w = sheetWidthPx();
@@ -744,7 +754,10 @@ function contextFor(staff) {
   const lay = layouts[staff];
   const notes = [], symbols = [];
   if (lay) {
+    const cur = curVoice();
     for (const [id, g] of lay.geoms) {
+      // porte başına iki seste öbür sesin nota ve susları yok sayılır (yeni çizgi onlara eklenmez)
+      if ((g.type === 'note' || g.type === 'rest') && voiceOf(g.sym) !== cur) continue;
       symbols.push({ id, box: g.box });
       if (g.type !== 'note') continue;
       notes.push({
@@ -1279,7 +1292,7 @@ function applyOp(op, staff, strokes) {
   const find = id => doc.symbols.find(s => s.id === id);
   switch (op.op) {
     case 'addNotes': {
-      const created = op.notes.map(n => ({ id: newId(), type: 'note', staff, x: n.x, heads: n.heads, dur: n.dur, dots: n.dots, ...(n.graces ? { graces: n.graces } : {}) }));
+      const created = op.notes.map(n => ({ id: newId(), type: 'note', staff, x: n.x, heads: n.heads, dur: n.dur, dots: n.dots, ...(n.graces ? { graces: n.graces } : {}), ...(curVoice() === 2 ? { voice: 2 } : {}) }));
       // asıl notasını bekleyen çarpmalar: sağlarına yazılan ilk notaya bağlanır
       for (const pg of pendingGrace.filter(p => p.staff === staff)) {
         const n = created.filter(c => c.x > pg.xEnd + 0.3 && c.x - pg.xEnd < 4.5).sort((a, b) => a.x - b.x)[0];
@@ -1358,6 +1371,7 @@ function applyOp(op, staff, strokes) {
     }
     case 'addSymbol': {
       const sym = { id: newId(), staff, ...op.symbol, ink: roundInk(strokes) };
+      if ((sym.type === 'rest' || sym.type === 'note') && curVoice() === 2) sym.voice = 2;
       const z = layouts[staff] && layouts[staff].zones;
       if (sym.type === 'timesig' && staff === 0 && z && sym.x < z.musicStart) {
         // ölçü alanı: tek ölçü işareti, alanın ortasında
@@ -1863,6 +1877,7 @@ function updateMultiBar() {
   const noteSyms = doc.symbols.filter(s => multi.has(s.id) && s.type === 'note'), notes = noteSyms.length;
   $('mArtRow').style.display = notes ? '' : 'none';
   $('mStemRow').style.display = noteSyms.some(s => s.dur !== 'w') ? '' : 'none';
+  $('mVoiceRow').style.display = isMultiDoc(doc) && doc.symbols.some(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest')) ? '' : 'none';
   if (notes) buildMultiArtic(noteSyms);
   const music = doc.symbols.filter(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest'));
   $('mTupRow').style.display = music.length >= 2 ? '' : 'none';
@@ -2007,6 +2022,8 @@ function openEditor() {
   $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
   $('edTie').classList.toggle('on', !!s.tie);
   $('edStemRow').style.display = isNote && s.dur !== 'w' ? '' : 'none';
+  $('edVoiceRow').style.display = (isNote || isRest) && isMultiDoc(doc) ? '' : 'none';
+  if (isNote || isRest) document.querySelectorAll('[data-voice]').forEach(b => b.classList.toggle('on', +b.dataset.voice === voiceOf(s)));
   if (isNote) document.querySelectorAll('[data-stem]').forEach(b => b.classList.toggle('on', b.dataset.stem === (s.stem || 'auto')));
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
   $('edTupRow').style.display = s.tuplet ? '' : 'none';
@@ -2598,6 +2615,9 @@ function stemDirOf(id) {
 const STEM_MSG = { flip: 'Saplar çevrildi', up: 'Saplar yukarı', down: 'Saplar aşağı', auto: 'Sap yönü kendiliğinden' };
 document.querySelectorAll('[data-stem]').forEach(b => { b.onclick = () => { editSel(s => setStems(doc, [s.id], b.dataset.stem, stemDirOf)); toast(STEM_MSG[b.dataset.stem]); }; });
 document.querySelectorAll('[data-mstem]').forEach(b => { b.onclick = () => { multiEdit(ids => setStems(doc, ids, b.dataset.mstem, stemDirOf)); toast(STEM_MSG[b.dataset.mstem]); }; });
+// porte başına iki ses: seçili nota/sus (kirişli notada bütün kiriş grubu) öbür sese geçer
+document.querySelectorAll('[data-voice]').forEach(b => { b.onclick = () => { editSel(s => setVoice(doc, [s.id], +b.dataset.voice)); toast(b.dataset.voice === '2' ? '2. ses' : '1. ses'); }; });
+document.querySelectorAll('[data-mvoice]').forEach(b => { b.onclick = () => { multiEdit(ids => setVoice(doc, ids, +b.dataset.mvoice)); toast(b.dataset.mvoice === '2' ? 'Seçilenler 2. ses' : 'Seçilenler 1. ses'); }; });
 $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
 // ---------- yazı (nüans, tempo, ifade) ve çatal ----------
 // Seç modunda portenin üstüne ya da altına uzun basılınca yazı kutusu açılır; yeri türünü belirler
@@ -3920,6 +3940,14 @@ $('graceBtn').onclick = () => {
   $('graceBtn').classList.toggle('active', graceMode);
   if (graceMode && mode !== 'pen') setMode('pen');
   toast(graceMode ? 'Çarpma açık: yazdığınız notalar çarpma olur. Asıl notayı yazmadan önce düğmeyi kapatın.' : 'Çarpma kapalı');
+};
+$('voiceBtn').onclick = () => {
+  finalizeGroup();
+  if (sozMode) setSozMode(null);
+  voice2Mode = !voice2Mode;
+  updateVoiceBtn();
+  if (voice2Mode && mode !== 'pen') setMode('pen');
+  toast(voice2Mode ? '2. ses: yazdığınız nota ve suslar portenin ikinci sesi olur (sap aşağı)' : '1. ses: yazdığınız notalar portenin birinci sesi (sap yukarı)');
 };
 $('lockBtn').onclick = () => { setLock(!settings.lock); toast(settings.lock ? 'Ekran kilitli — dokunma kaydırmaz, yakınlaştırmaz. Kaydırmak için kilidi açın.' : 'Kilit açık — iki parmakla kaydırıp yakınlaştırabilirsiniz'); };
 setLock(!!settings.lock);

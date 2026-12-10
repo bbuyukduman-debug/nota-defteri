@@ -7,6 +7,7 @@ const P = {
   select: '<path d="M6 3.5l12 8.2-5.4 1.3 3 6-2.6 1.3-3-6L6 18.2z"/>',
   text: '<path d="M3 7.5V5h10v2.5M8 5v14M6 19h4M14.5 13v-1.5h7V13M18 11.5V19M16.5 19h3"/>',
   marks: '<path d="M3 8l8 3.5-8 3.5"/><path d="M13.5 20c1.2-5 2.2-10 5.5-13.5"/><path d="M14.5 12.5h5"/>',
+  voice2: '<path d="M9 3.5v10"/><ellipse cx="6.8" cy="14.2" rx="2.6" ry="1.9" transform="rotate(-20 6.8 14.2)"/><path d="M15 10.5v10"/><ellipse cx="17.2" cy="9.8" rx="2.6" ry="1.9" transform="rotate(-20 17.2 9.8)"/>',
   grace: '<path d="M15 4v11.5"/><ellipse cx="12" cy="16.5" rx="3.2" ry="2.3" transform="rotate(-20 12 16.5)"/><path d="M15 4c2.2.8 4 2.5 3.4 5.2"/><path d="M8.5 12.5l9-5"/>',
   teach: '<path d="M11 3.5l1.8 5 5 1.8-5 1.8-1.8 5-1.8-5-5-1.8 5-1.8z"/><path d="M18.5 14.5l.8 2.1 2.1.8-2.1.8-.8 2.1-.8-2.1-2.1-.8 2.1-.8z"/>',
   undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',

@@ -6,9 +6,8 @@ import { renderSheet } from '../js/render.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
 
-check('13 şablon', SCORE_TEMPLATES.length, 13);
+check('14 şablon', SCORE_TEMPLATES.length, 14);
 check('kategoriler', TEMPLATE_CATS, ['Genel', 'Oda Müziği', 'Koral', 'Orkestral']);
-check('kapalı partisyon yok', SCORE_TEMPLATES.some(t => /Kapalı/.test(t.name)), false);
 const ids = new Set(INSTRUMENTS.map(i => i.id).concat('melodi'));
 for (const t of SCORE_TEMPLATES) {
   const pids = t.parts.map(p => p.id);
@@ -37,6 +36,10 @@ const ww = SCORE_TEMPLATES.find(t => t.name === 'Nefesli Beşlisi');
 check('nefesli beşlisi: klarnet Re majör, korno Sol majör', ww.keysigs.map(k => [k.staff, k.accs.length]), [[2, 2], [3, 1]]);
 const satb = SCORE_TEMPLATES.find(t => t.name === 'SATB');
 check('SATB adları', satb.parts.map(p => p.name), ['Soprano', 'Alto', 'Tenor', 'Bas']);
+const kapali = SCORE_TEMPLATES.find(t => t.name === 'SATB Kapalı Partisyon');
+check('kapalı partisyon: iki parti, porte başına iki ses', kapali.parts.map(p => [p.instr, p.name, p.abbr]), [['women', 'Soprano, Alto', 'S. A.'], ['men', 'Tenor, Bas', 'T. B.']]);
+check('kapalı partisyon: sol ve fa anahtarı', kapali.staves.map(s => s.clef), ['treble', 'bass']);
+check('kapalı partisyon SATB ile SATB+Piyano arasında', SCORE_TEMPLATES.filter(t => t.cat === 'Koral').map(t => t.name), ['SATB', 'SATB Kapalı Partisyon', 'SATB+Piyano']);
 
 console.log(`${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

@@ -98,7 +98,7 @@ button { font: inherit; cursor: pointer; }
 .tb-tools button span { display: none; }
 .tb-tools button.active { background: var(--chrome-3); color: var(--chrome-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent), 0 1px 2px rgba(0,0,0,.08); padding: 0 14px 0 12px; }
 .tb-tools button.active span { display: inline; }
-.tb-tools:has(#sozBtn.active, #graceBtn.active) [data-mode].active span { display: none; }
+.tb-tools:has(#sozBtn.active, #graceBtn.active, #voiceBtn.active) [data-mode].active span { display: none; }
 .tb-play { height: 38px; padding: 0 14px 0 11px; margin: 0 4px; border-radius: 999px; display: inline-flex; align-items: center; gap: 6px; background: var(--play-bg) !important; color: var(--play-fg) !important; font-weight: 600; font-size: 14px; flex: none; }
 .tb-play .ico { width: 18px; height: 18px; }
 .tb-play.playing { background: var(--play) !important; color: #fff !important; }

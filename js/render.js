@@ -102,6 +102,21 @@ function stemDirFor(ps) {
   return (max - 4) > (4 - min) ? 'down' : (max - 4) === (4 - min) ? (max >= 4 ? 'down' : 'up') : 'up';
 }
 
+/**
+ * Porte başına iki ses: 2. sesi olan ölçülerde 1. sesin sapları yukarı, 2. sesinki aşağı; suslar yukarı/aşağı kayar.
+ * syms: portenin sembolleri (ölçü çizgileri dahil). Döndürür: Map(symId → 'up' | 'down') yalnız iki sesli ölçüler için.
+ */
+export function voiceDirs(syms) {
+  const out = new Map();
+  if (!syms.some(s => s.voice === 2 && (s.type === 'note' || s.type === 'rest'))) return out;
+  const bars = syms.filter(s => s.type === 'bar').map(s => s.x).sort((a, b) => a - b);
+  const mOf = x => { let i = 0; while (i < bars.length && bars[i] < x) i++; return i; };
+  const music = syms.filter(s => s.type === 'note' || s.type === 'rest');
+  const two = new Set(music.filter(s => s.voice === 2).map(s => mOf(s.x)));
+  for (const s of music) if (two.has(mOf(s.x))) out.set(s.id, s.voice === 2 ? 'down' : 'up');
+  return out;
+}
+
 /** Elle verilmiş sap yönü kendiliğinden yönle aynıysa kaldırılır (içe aktarılan dosyalar her notaya yön yazar). */
 export function dropRedundantStems(doc) {
   const notes = doc.symbols.filter(s => s.type === 'note' && s.stem);
@@ -112,10 +127,13 @@ export function dropRedundantStems(doc) {
     if (!groups.has(k)) groups.set(k, []);
     groups.get(k).push(s);
   }
+  const vd = new Map();
+  for (const k of new Set(notes.map(n => n.staff))) for (const [id, d] of voiceDirs(staffSymbols(doc, k))) vd.set(id, d);
   for (const n of notes) {
     const grp = n.beam && groups.get(n.staff + ':' + n.beam);
     let auto;
-    if (grp && grp.length >= 2) {
+    if (vd.has(n.id)) auto = vd.get(n.id);
+    else if (grp && grp.length >= 2) {
       const ps = grp.flatMap(g => g.heads.map(h => h.p));
       auto = (Math.max(...ps) - 4) > (4 - Math.min(...ps)) ? 'down' : 'up';
     } else auto = stemDirFor(n.heads.map(h => h.p));
@@ -129,10 +147,19 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
   const geoms = new Map();
   const syms = staffSymbols(doc, staffIndex);
   const notes = syms.filter(s => s.type === 'note');
-
-  for (const n of notes) {
+  const vdir = voiceDirs(syms); // iki sesli ölçüler: ses yönü
+  // 2. sesin notası 1. sesin aynı sütundaki notasına ikili ya da daha yakınsa sağa kayar
+  const xoff = new Map();
+  if (vdir.size) for (const n of notes) if (n.voice === 2) {
     const ps = n.heads.map(h => h.p);
-    const dir = n.stem === 'up' || n.stem === 'down' ? n.stem : stemDirFor(ps); // elle çevrilmişse o yön
+    const hit = notes.some(m => m.voice !== 2 && Math.abs(m.x - n.x) < 0.8 && m.heads.some(h => ps.some(p => Math.abs(p - h.p) <= 1 && !(p === h.p && m.dur === n.dur && m.dur !== 'w' && m.dur !== 'h'))));
+    if (hit) xoff.set(n.id, 2 * HEAD_RX + 0.1);
+  }
+
+  for (const n0 of notes) {
+    const n = xoff.has(n0.id) ? { ...n0, x: n0.x + xoff.get(n0.id) } : n0;
+    const ps = n.heads.map(h => h.p);
+    const dir = n.stem === 'up' || n.stem === 'down' ? n.stem : vdir.get(n.id) || stemDirFor(ps); // elle çevrilmişse o yön
     const sorted = n.heads.slice().sort((a, b) => a.p - b.p);
     // ikili aralıktaki başları sapın öbür yanına kaydır
     const heads = [];
@@ -170,7 +197,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       const pad = paren ? 0.4 : 0;
       accPos.push({ p: h.p, acc, paren, w: aw, x: n.x - HEAD_RX - 0.25 - pad - aw - col * 1.3 - shiftL, y: h.y });
     }
-    geoms.set(n.id, { type: 'note', sym: n, heads, dir, hasStem, stemX, stemBase, tip, top, bot, accPos });
+    geoms.set(n.id, { type: 'note', sym: n0, heads, dir, hasStem, stemX, stemBase, tip, top, bot, accPos, ...(n !== n0 ? { xoff: n.x - n0.x } : {}) });
   }
 
   // kirişler
@@ -186,12 +213,13 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     const gs = grp.map(n => geoms.get(n.id));
     const allPs = grp.flatMap(n => n.heads.map(h => h.p));
     // grupta elle çevrilmiş nota varsa (çoğunluğun) yönü bütün gruba geçer
-    const forced = grp.map(n => n.stem).filter(d => d === 'up' || d === 'down');
+    const forced = grp.map(n => n.stem || vdir.get(n.id)).filter(d => d === 'up' || d === 'down');
     const dir = forced.length ? (forced.filter(d => d === 'up').length * 2 >= forced.length ? 'up' : 'down')
       : (Math.max(...allPs) - 4) > (4 - Math.min(...allPs)) ? 'down' : 'up';
     for (const g of gs) {
       g.dir = dir;
-      g.stemX = dir === 'up' ? g.sym.x + HEAD_RX - 0.06 : g.sym.x - HEAD_RX + 0.06;
+      const gx = g.sym.x + (g.xoff || 0);
+      g.stemX = dir === 'up' ? gx + HEAD_RX - 0.06 : gx - HEAD_RX + 0.06;
       g.stemBase = dir === 'up' ? g.bot : g.top;
       g.tip = dir === 'up' ? g.top - STEM_LEN : g.bot + STEM_LEN;
       g.beamed = true;
@@ -301,8 +329,10 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       box = { minX: s.x - 1.4, maxX: s.x + 1.4, minY: 0.2, maxY: 3.8 };
       geoms.set(s.id, { type: 'mrepeat', sym: s });
     } else if (s.type === 'rest') {
-      box = { minX: s.x - 0.8, maxX: s.x + 0.8 + (s.dots ? 0.8 : 0), minY: 0.3, maxY: 3.7 };
-      geoms.set(s.id, { type: 'rest', sym: s });
+      // iki sesli ölçüde 1. sesin susu yukarı, 2. sesinki aşağı kayar
+      const dy = vdir.has(s.id) ? (vdir.get(s.id) === 'up' ? -1 : 1.5) : 0;
+      box = { minX: s.x - 0.8, maxX: s.x + 0.8 + (s.dots ? 0.8 : 0), minY: 0.3 + dy, maxY: 3.7 + dy };
+      geoms.set(s.id, { type: 'rest', sym: s, ...(dy ? { dy } : {}) });
     } else if (s.type === 'bar') {
       box = { minX: s.x - 0.6, maxX: s.x + 0.4, minY: 0, maxY: 4 };
       geoms.set(s.id, { type: 'bar', sym: s });
@@ -1008,8 +1038,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (geo.type === 'mrepeat') {
         body += mrepeatSvg(s.x);
       } else if (geo.type === 'rest') {
-        body += restSvg(s.dur, s.x);
-        if (s.dots) body += `<circle cx="${f(s.x + 1.0)}" cy="1.5" r="0.18" fill="currentColor"/>`;
+        const rs = restSvg(s.dur, s.x) + (s.dots ? `<circle cx="${f(s.x + 1.0)}" cy="1.5" r="0.18" fill="currentColor"/>` : '');
+        body += geo.dy ? `<g transform="translate(0 ${f(geo.dy)})">${rs}</g>` : rs;
       } else if (geo.type === 'keysig') {
         for (const a of geo.items) body += glyphSvg(a.acc, a.x, yFromPos(a.p));
       } else if (geo.type === 'clef') {

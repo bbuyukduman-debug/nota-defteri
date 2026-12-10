@@ -261,7 +261,7 @@ export function autoBarlines(doc, newId) {
 function autoBarlinesMulti(doc, newId) {
   const autos = doc.symbols.filter(s => s.type === 'bar' && s.auto).sort((a, b) => a.x - b.x);
   const base = { ...doc, symbols: doc.symbols.filter(s => !(s.type === 'bar' && s.auto)).concat(holdRests(doc)) };
-  const { streams, measures } = scoreEvents(base);
+  const { lstreams: streams, lanes, measures } = scoreEvents(base);
   const top = streams[0];
   // elle çizilmiş çizgilerle ayrılan bölümler (ölçüler) içinde ölçü işaretinin süresi doldukça çizgi zamanı
   const bounds = []; // otomatik çizgi zamanları
@@ -283,12 +283,15 @@ function autoBarlinesMulti(doc, newId) {
   if (bounds.length) {
     // portelerin dizilen sembolleri zamanlarıyla (anahtar değişikliği sonraki sembolün zamanını alır)
     const byId = new Map(doc.symbols.map(s => [s.id, s]));
-    const rows = streams.map((evs, k) => {
+    // şerit başına (2. ses ayrı şerittir); kaydırma portenin bütün sembollerini kapsar
+    const lrows = streams.map((evs, i) => {
+      const k = lanes[i].staff;
       const out = [];
-      for (const e of evs) if (!e.pad && e.kind !== 'bar' && !(k > 0 && e.kind === 'timesig')) for (const v of e.syms) { const s = byId.get(v.id); if (s) out.push({ s, t: e.time }); }
-      for (const s of doc.symbols) if (s.type === 'clef' && s.staff === k) { const n = out.filter(o => o.s.x > s.x).sort((a, b) => a.s.x - b.s.x)[0]; out.push({ s, t: n ? n.t : Infinity }); }
+      for (const e of evs) if (!e.pad && e.kind !== 'bar' && !(i > 0 && e.kind === 'timesig')) for (const v of e.syms) { const s = byId.get(v.id); if (s) out.push({ s, t: e.time }); }
+      if (lanes[i].voice === 1) for (const s of doc.symbols) if (s.type === 'clef' && s.staff === k) { const n = out.filter(o => o.s.x > s.x).sort((a, b) => a.s.x - b.s.x)[0]; out.push({ s, t: n ? n.t : Infinity }); }
       return out;
     });
+    const rows = doc.staves.map((_, k) => lrows.filter((_, i) => lanes[i].staff === k).flat());
     for (const T of bounds) {
       let before = -Infinity;
       const firstAfter = [];
@@ -348,7 +351,9 @@ const HOLD_DURS = [['w', 1], ['w', 0], ['h', 1], ['h', 0], ['q', 1], ['q', 0], [
  */
 function holdRests(doc) {
   const out = [];
-  scoreEvents(doc).streams.forEach((evs, k) => {
+  const { lstreams, lanes } = scoreEvents(doc);
+  lstreams.forEach((evs, li) => {
+    const k = lanes[li].staff, v2 = lanes[li].voice === 2;
     let last = -1;
     evs.forEach((e, i) => { if ((e.kind === 'note' || e.kind === 'rest') && !e.pad) last = i; });
     evs.forEach((e, i) => {
@@ -356,7 +361,7 @@ function holdRests(doc) {
       let rest = e.beats, n = 0;
       const x = e.syms[0].x;
       for (const h of HOLD_DURS) while (rest >= h.beats - 1e-9) {
-        out.push({ id: `hold${k}.${i}.${n}`, type: 'rest', staff: k, x: x - 0.002 * (40 - n), dur: h.dur, dots: h.dots, hold: true });
+        out.push({ id: `hold${k}${v2 ? 'v2' : ''}.${i}.${n}`, type: 'rest', staff: k, x: x - 0.002 * (40 - n), dur: h.dur, dots: h.dots, hold: true, ...(v2 ? { voice: 2 } : {}) });
         rest -= h.beats; n++;
       }
     });

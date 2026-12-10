@@ -52,6 +52,9 @@ export const INSTRUMENTS = [
   { id: 'tenor-voice', family: 'voice', name: 'Tenor', abbr: 'T.', clefs: ['treble'], transpose: T(-12, -7), program: 52 },
   { id: 'bass-voice', family: 'voice', name: 'Bas', abbr: 'B.', clefs: ['bass'], program: 52 },
   { id: 'voice', family: 'voice', name: 'Ses', abbr: 'Ses', clefs: ['treble'], program: 52 },
+  // kapalı partisyon: bir portede iki ses (1. ses sap yukarı, 2. ses sap aşağı)
+  { id: 'women', family: 'voice', name: 'Soprano, Alto', abbr: 'S. A.', clefs: ['treble'], program: 52 },
+  { id: 'men', family: 'voice', name: 'Tenor, Bas', abbr: 'T. B.', clefs: ['bass'], program: 52 },
   // Türk mûsikîsi çalgıları: ahenk göçürmesi yapılmaz, yazıldığı gibi çalınır
   { id: 'ney', family: 'turkish', name: 'Ney', abbr: 'Ney', clefs: ['treble'], program: 73 },
   { id: 'kemence', family: 'turkish', name: 'Kemençe', abbr: 'Kmç.', clefs: ['treble'], program: 110 },

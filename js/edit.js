@@ -225,6 +225,28 @@ export function transposeDiatonic(doc, ids, n) {
  * (dirOf(id) → 'up'|'down') tersine çevirir. Kirişli notada bütün grup birlikte döner.
  * Döndürür: değişen nota sayısı.
  */
+/**
+ * Porte başına iki ses: seçili nota ve susları v. sese (1 ya da 2) al. Kirişli notada bütün kiriş grubu, n'lemede bütün
+ * n'leme birlikte geçer (kiriş ve n'leme iki ses arasında bölünmez). Elle verilmiş sap yönü kalkar (ses yönü geçerli).
+ * Döndürür: değişen sembol sayısı.
+ */
+export function setVoice(doc, ids, v) {
+  const set = new Set(ids);
+  const music = s => s.type === 'note' || s.type === 'rest';
+  const picked = doc.symbols.filter(s => set.has(s.id) && music(s));
+  const beams = new Set(picked.filter(s => s.beam).map(s => s.beam));
+  const tups = new Set(picked.filter(s => s.tuplet).map(s => s.tuplet));
+  let n = 0;
+  for (const s of doc.symbols) {
+    if (!music(s) || !(set.has(s.id) || (s.beam && beams.has(s.beam)) || (s.tuplet && tups.has(s.tuplet)))) continue;
+    if ((s.voice === 2 ? 2 : 1) === v) continue;
+    if (v === 2) s.voice = 2; else delete s.voice;
+    delete s.stem;
+    n++;
+  }
+  return n;
+}
+
 export function setStems(doc, ids, mode, dirOf = () => 'up') {
   const set = new Set(ids);
   const beams = new Set(doc.symbols.filter(s => set.has(s.id) && s.type === 'note' && s.beam).map(s => s.beam));

@@ -616,7 +616,7 @@ const SOUND = {
   'brass.trombone.bass': 'bass-trombone', 'brass.tuba': 'tuba', 'drum.timpani': 'timpani', 'pitched-percussion.glockenspiel': 'glockenspiel',
   'pitched-percussion.xylophone': 'xylophone', 'keyboard.piano': 'piano', 'keyboard.celesta': 'celesta', 'pluck.harp': 'harp', 'keyboard.organ': 'organ',
   'keyboard.organ.pipe': 'organ', 'pluck.guitar': 'guitar', 'voice.soprano': 'soprano', 'voice.alto': 'alto-voice', 'voice.tenor': 'tenor-voice',
-  'voice.bass': 'bass-voice', 'voice.vocals': 'voice', 'wind.flutes.ney': 'ney', 'pluck.oud': 'ud', 'strings.violin': 'violin', 'strings.viola': 'viola',
+  'voice.bass': 'bass-voice', 'voice.vocals': 'voice', 'voice.female': 'women', 'voice.male': 'men', 'wind.flutes.ney': 'ney', 'pluck.oud': 'ud', 'strings.violin': 'violin', 'strings.viola': 'viola',
   'strings.cello': 'cello', 'strings.contrabass': 'contrabass',
 };
 const NAME_RE = [
@@ -627,7 +627,7 @@ const NAME_RE = [
   [/bass\s*trombone|bas\s*trombon/, 'bass-trombone'], [/trombon/, 'trombone'], [/tuba/, 'tuba'], [/timpan/, 'timpani'],
   [/glockenspiel/, 'glockenspiel'], [/xylophon|ksilofon/, 'xylophone'], [/celest|çelesta/, 'celesta'], [/harp|\barp\b/, 'harp'], [/organ|\borg\b/, 'organ'],
   [/piano|piyano/, 'piano'], [/guitar|gitar/, 'guitar'], [/soprano/, 'soprano'], [/\balto\b(?!.*sax)/, 'alto-voice'], [/tenor/, 'tenor-voice'],
-  [/\bbass\b|\bbas\b/, 'bass-voice'], [/\bney\b/, 'ney'], [/kem[ae]n[çc]e|kemenche/, 'kemence'], [/voice|vocal|\bses\b|\bwomen\b|\bmen\b/, 'voice'],
+  [/\bbass\b|\bbas\b/, 'bass-voice'], [/\bney\b/, 'ney'], [/kem[ae]n[çc]e|kemenche/, 'kemence'], [/\bwomen\b|kadın/, 'women'], [/\bmen\b|erkek/, 'men'], [/voice|vocal|\bses\b/, 'voice'],
   [/tanbur|tambur/, 'tanbur'], [/\boud\b|\bud\b|\bud$/, 'ud'], [/kanun|qanun/, 'kanun'],
   [/violoncel|\bcello|viyolonsel/, 'cello'], [/contrabass|double\s*bass|kontrbas/, 'contrabass'], [/viol[ae]|viyola/, 'viola'], [/violin|keman/, 'violin'],
 ];

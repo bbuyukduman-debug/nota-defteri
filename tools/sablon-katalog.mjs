@@ -8,11 +8,11 @@ import { importMuseScore } from '../js/importmscx.js';
 import { instrument } from '../js/instruments.js';
 
 const root = process.argv[2] || 'Çok Partili Yazım Şablonları';
-// sıra ve kapsam (SATB Kapalı Partisyon: porte başına iki ses gerekir, henüz yok)
+// sıra ve kapsam (SATB Kapalı Partisyon: porte başına iki ses; S/A ve T/B birer parti)
 const LIST = [
   ['Genel', ['Sol Anahtarı', 'Fa Anahtarı', 'Birleşik Dizek']],
   ['Oda Müziği', ['Yaylı Dörtlüsü', 'Nefesli Dörtlüsü', 'Nefesli Beşlisi', 'Bakır Üflemeliler Dörtlüsü', 'Bakır Üflemeliler Beşlisi']],
-  ['Koral', ['SATB', 'SATB+Piyano']],
+  ['Koral', ['SATB', 'SATB Kapalı Partisyon', 'SATB+Piyano']],
   ['Orkestral', ['Yaylı Orkestrası', 'Klasik Orkestra', 'Senfoni Orkestrası']],
 ];
 const SINGLE = { 'Sol Anahtarı': 'treble', 'Fa Anahtarı': 'bass' };

@@ -107,23 +107,25 @@ const tkey = t => Math.round(t * 1e6);
 
 /** Portelerdeki dizilecek sembollere zaman ver: symId → zaman (anahtar değişikliğinin olayı yok: sonraki sembolün zamanı) */
 function slotTimes(doc, start) {
-  const { streams, views, measures } = scoreEvents(doc);
-  // missing[m][k]: k. portede m. ölçünün eksik süresi (ölçü işaretinin ya da en uzun portenin süresine göre)
+  // şeritler: her portenin 1. sesi, ikinci sesi olan portelerde ayrıca 2. ses (bkz. model.js scoreLanes)
+  const { lanes, lstreams: streams, lviews: views, measures } = scoreEvents(doc);
+  // missing[m][i]: i. şeritte m. ölçünün eksik süresi (ölçü işaretinin ya da en uzun portenin süresine göre);
+  // 2. seste yalnız notası olan ölçüler sayılır (2. ses her ölçüde olmak zorunda değil)
   const missing = [];
   streams.forEach((evs, k) => {
-    let m = 0, filled = 0;
+    let m = 0, filled = 0, any = false;
     for (const e of evs) {
-      if ((e.kind === 'note' || e.kind === 'rest') && !e.pad) filled += e.beats;
+      if ((e.kind === 'note' || e.kind === 'rest') && !e.pad) { filled += e.beats; any = true; }
       else if (e.kind === 'bar') {
         const ms = measures[m] || { beats: 0 };
-        (missing[m] = missing[m] || [])[k] = Math.max(ms.beats, ms.expected || 0) - filled;
-        m++; filled = 0;
+        (missing[m] = missing[m] || [])[k] = lanes[k].voice === 2 && !any ? 0 : Math.max(ms.beats, ms.expected || 0) - filled;
+        m++; filled = 0; any = false;
       }
     }
   });
   const time = new Map();
   streams.forEach(evs => { for (const e of evs) if (!e.pad) for (const s of e.syms) if (!time.has(s.id)) time.set(s.id, e.time); });
-  const rows = doc.staves.map((_, k) => rowSyms(views[k], 0, start).filter(s => SLOT.has(s.type)).sort((a, b) => a.x - b.x || RANK[a.type] - RANK[b.type]));
+  const rows = lanes.map((_, k) => rowSyms(views[k], 0, start).filter(s => SLOT.has(s.type)).sort((a, b) => a.x - b.x || RANK[a.type] - RANK[b.type]));
   rows.forEach(row => {
     let next = null;
     for (let i = row.length - 1; i >= 0; i--) {
@@ -132,7 +134,7 @@ function slotTimes(doc, start) {
       else time.set(s.id, next != null ? next : Infinity);
     }
   });
-  return { time, rows, missing };
+  return { time, rows, missing, lanes };
 }
 
 /**
@@ -141,7 +143,7 @@ function slotTimes(doc, start) {
  * Döndürür: bir şey kaydıysa true.
  */
 export function respaceSystem(doc, start, courtesy = new Map(), { slack = true } = {}) {
-  const { time, rows, missing } = slotTimes(doc, start);
+  const { time, rows, missing, lanes } = slotTimes(doc, start);
   const hiddenParts = new Set((doc.parts || []).filter(p => p.hidden).map(p => p.id));
   let mi = 0; // sıradaki ölçü çizgisinin kapattığı ölçü
   const byId = new Map(doc.symbols.map(s => [s.id, s]));
@@ -160,7 +162,7 @@ export function respaceSystem(doc, start, courtesy = new Map(), { slack = true }
   });
   const order = [...cols.values()].sort((a, b) => a.key - b.key);
   if (!order.length) return false;
-  const K = doc.staves.length;
+  const K = lanes.length;
   const ready = new Array(K).fill(start + LEAD); // portede sonraki sütunun en erken yeri
   const newX = new Map();
   let afterBar = null, notesSinceBar = false;
@@ -168,16 +170,18 @@ export function respaceSystem(doc, start, courtesy = new Map(), { slack = true }
     if (c.rank === 4) { // nota / sus sütunu
       let x = -Infinity;
       for (const { k, s } of c.members) x = Math.max(x, ready[k] + preOf(s, courtesy));
+      // porte başına iki ses: 2. sesin notası 1. sesinkine ikili ya da yakınsa çizimde sağa kayar (render.js), yer aç
+      const shifted = c.members.filter(({ k, s }) => s.voice === 2 && s.type === 'note' && c.members.some(o => lanes[o.k].staff === lanes[k].staff && o.s.voice !== 2 && o.s.type === 'note' && o.s.heads.some(h => s.heads.some(q => Math.abs(q.p - h.p) <= 1))));
       for (const { k, s } of c.members) {
         newX.set(s, x);
-        ready[k] = Math.max(ready[k], x + noteAdvance(s));
+        ready[k] = Math.max(ready[k], x + noteAdvance(s) + (shifted.length && lanes[k].staff === lanes[shifted[0].k].staff ? 1.2 : 0));
       }
       notesSinceBar = true;
       continue;
     }
     if (c.rank === 0 && slack) { // yazım payı: eksik portenin son notasından sonra boş yer
       const miss = missing[mi] || [];
-      for (let k = 0; k < K; k++) if (!hiddenParts.has((doc.staves[k] || {}).part)) ready[k] += slackWidth(miss[k] || 0);
+      for (let k = 0; k < K; k++) if (!hiddenParts.has((doc.staves[lanes[k].staff] || {}).part)) ready[k] += slackWidth(miss[k] || 0);
     }
     if (c.rank === 0) mi++;
     let cursor = Math.max(...ready);
@@ -203,7 +207,7 @@ export function respaceSystem(doc, start, courtesy = new Map(), { slack = true }
   // yüzen işaretler: portenin (ve ortak) sütunlarının eski → yeni yerlerine göre
   const anchorsOf = k => {
     const pts = [];
-    for (const v of rows[k]) { const s = byId.get(v.id); if (s && newX.has(s)) pts.push([v.x, newX.get(s)]); }
+    for (const v of rows.filter((_, i) => lanes[i].staff === k).flat()) { const s = byId.get(v.id); if (s && newX.has(s)) pts.push([v.x, newX.get(s)]); }
     pts.sort((a, b) => a[0] - b[0]);
     const out = [];
     for (const p of pts) if (!out.length || p[0] > out[out.length - 1][0] + 1e-6) out.push(p);
@@ -224,7 +228,7 @@ export function respaceSystem(doc, start, courtesy = new Map(), { slack = true }
   for (const s of doc.symbols) {
     if (typeof s.x !== 'number' || s.type === 'slur' || isHeaderKeysig(s)) continue;
     if (s.type === 'timesig' && s.x < start && !newX.has(s)) continue;
-    const k = Math.min(K - 1, Math.max(0, s.staff || 0));
+    const k = Math.min(doc.staves.length - 1, Math.max(0, s.staff || 0));
     const nx = newX.has(s) ? newX.get(s) : Math.max(start, mapX(k, s.x));
     if (s.endX != null) s.endX = Math.max(nx + 1, mapX(k, s.endX));
     const d = nx - s.x;
