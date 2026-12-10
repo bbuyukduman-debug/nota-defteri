@@ -2942,8 +2942,12 @@ async function startPlayback(fromId = null) {
   finalizeGroup();
   if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
   if (loadingSounds) return;
-  // gerçek kayıtlı çalgılar (keman, kemençe): ilk çalışta indirilir, sonra önbellekten gelir
-  const missing = missingSets(timbreMap(doc));
+  // tekrarlar ve 1./2. sonlar açılmış sıra; partiler: göçüren çalgılar duyulan seste, sessiz/tek çalma
+  let events = soundEvents(doc, expandRepeats(doc), { mix: true });
+  if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }
+  // gerçek kayıtlı çalgılar (piyano, yaylılar, nefesliler, kemençe): ilk çalışta indirilir, sonra önbellekten gelir
+  const tmap = timbreMap(doc);
+  const missing = missingSets(Object.keys(tmap).length ? tmap : { _: 'piano' }); // partisiz eser piyanoyla çalar
   if (missing.length) {
     loadingSounds = true;
     ensureAudio();
@@ -2953,9 +2957,6 @@ async function startPlayback(fromId = null) {
     loadingSounds = false;
     if (ok.includes(false)) toast('Çalgı sesleri yüklenemedi, sentezle çalınıyor');
   }
-  // tekrarlar ve 1./2. sonlar açılmış sıra; partiler: göçüren çalgılar duyulan seste, sessiz/tek çalma
-  let events = soundEvents(doc, expandRepeats(doc), { mix: true });
-  if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }
   let loopBeats = 0;
   if (loop.start && !fromId) {
     // döngü: başlangıçtan sona kadar olan bölüm, kesintisiz tekrar

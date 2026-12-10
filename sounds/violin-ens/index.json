@@ -1,0 +1,86 @@
+{
+ "name": "Keman grubu (VSCO-2 CE, Violin Section susVib)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "G3.flac",
+   "midi": 55,
+   "cents": -0.1,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "A3.flac",
+   "midi": 57,
+   "cents": -0.3,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "B3.flac",
+   "midi": 59,
+   "cents": 0.2,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "D4.flac",
+   "midi": 62,
+   "cents": -0.2,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "Fs4.flac",
+   "midi": 66,
+   "cents": -0.6,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "A4.flac",
+   "midi": 69,
+   "cents": 0.4,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "C5.flac",
+   "midi": 72,
+   "cents": -0.5,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "E5.flac",
+   "midi": 76,
+   "cents": 0.2,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "G5.flac",
+   "midi": 79,
+   "cents": 0.1,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "B5.flac",
+   "midi": 83,
+   "cents": 0.6,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "D6.flac",
+   "midi": 86,
+   "cents": -1.5,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  }
+ ]
+}

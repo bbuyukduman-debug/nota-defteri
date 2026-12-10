@@ -1,0 +1,39 @@
+{
+ "name": "Glockenspiel (VSCO-2 CE, Glock medium)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": true,
+ "notes": [
+  {
+   "file": "G5.flac",
+   "midi": 79,
+   "cents": 5.8
+  },
+  {
+   "file": "C6.flac",
+   "midi": 84,
+   "cents": 11.1
+  },
+  {
+   "file": "G6.flac",
+   "midi": 91,
+   "cents": 11.6
+  },
+  {
+   "file": "C7.flac",
+   "midi": 96,
+   "cents": 15.2
+  },
+  {
+   "file": "G7.flac",
+   "midi": 103,
+   "cents": 15.7
+  },
+  {
+   "file": "C8.flac",
+   "midi": 108,
+   "cents": 25.2
+  }
+ ]
+}

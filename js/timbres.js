@@ -9,7 +9,8 @@ import { partProgram, playsParts, partOf } from './parts.js';
 export const TIMBRES = {
   piano: { name: 'Piyano', kind: 'piano' },
   organ: { name: 'Org', kind: 'organ' },
-  mallet: { name: 'Tokmaklı (çelesta, glockenspiel, ksilofon)', kind: 'mallet' },
+  mallet: { name: 'Tokmaklı (çelesta, ksilofon)', kind: 'mallet' },
+  glock: { name: 'Glockenspiel', kind: 'mallet' },
   timpani: { name: 'Timpani', kind: 'timpani' },
   guitar: { name: 'Gitar', kind: 'pluck' },
   harp: { name: 'Arp', kind: 'pluck' },
@@ -18,6 +19,7 @@ export const TIMBRES = {
   tanbur: { name: 'Tanbur', kind: 'pluck' },
   kanun: { name: 'Kanun', kind: 'pluck' },
   violin: { name: 'Keman', kind: 'bowed' },
+  'violin-ens': { name: 'Keman grubu', kind: 'bowed' },
   viola: { name: 'Viyola', kind: 'bowed' },
   cello: { name: 'Viyolonsel', kind: 'bowed' },
   contrabass: { name: 'Kontrbas', kind: 'bowed' },
@@ -29,7 +31,10 @@ export const TIMBRES = {
   clarinet: { name: 'Klarnet', kind: 'reed' },
   bassoon: { name: 'Fagot', kind: 'reed' },
   sax: { name: 'Saksafon', kind: 'reed' },
-  brass: { name: 'Bakır (trompet, trombon, tuba)', kind: 'brass' },
+  brass: { name: 'Bakır', kind: 'brass' },
+  trumpet: { name: 'Trompet', kind: 'brass' },
+  trombone: { name: 'Trombon', kind: 'brass' },
+  tuba: { name: 'Tuba', kind: 'brass' },
   horn: { name: 'Korno', kind: 'brass' },
   choir: { name: 'Koro (aa)', kind: 'choir' },
 };
@@ -39,7 +44,12 @@ export const TIMBRES = {
  * Kemençe için şimdilik keman kayıtları, kemençenin genizden gelen gövdesine benzeten süzgeçle (gerçek kemençe
  * kayıtları bulununca kendi setine geçer).
  */
-export const SAMPLE_SETS = { violin: 'violin', kemence: 'violin' };
+export const SAMPLE_SETS = {
+  piano: 'piano', harp: 'harp', glock: 'glock',
+  violin: 'violin', kemence: 'violin', 'violin-ens': 'violin-ens', strings: 'violin-ens', viola: 'viola', cello: 'cello', contrabass: 'contrabass',
+  flute: 'flute', oboe: 'oboe', clarinet: 'clarinet', bassoon: 'bassoon',
+  horn: 'horn', trumpet: 'trumpet', brass: 'trumpet', trombone: 'trombone', tuba: 'tuba',
+};
 /** Tınıların gerektirdiği örnek setleri (tekrarsız) */
 export function setsFor(timbres) {
   return [...new Set(Object.values(timbres || {}).map(t => SAMPLE_SETS[t]).filter(Boolean))];
@@ -52,6 +62,7 @@ const BY_INSTR = { ney: 'ney', ud: 'ud', tanbur: 'tanbur', kanun: 'kanun', kemen
 export function timbreOfProgram(p) {
   if (p <= 7) return 'piano';
   if (p === 15) return 'kanun'; // santur: en yakın tını
+  if (p === 9) return 'glock';
   if (p <= 15) return 'mallet';
   if (p <= 23) return 'organ';
   if (p <= 39) return 'guitar';
@@ -65,6 +76,9 @@ export function timbreOfProgram(p) {
   if (p <= 51 || p === 44) return 'strings';
   if (p <= 55) return 'choir';
   if (p === 60) return 'horn';
+  if (p === 56) return 'trumpet';
+  if (p === 57) return 'trombone';
+  if (p === 58) return 'tuba';
   if (p <= 63) return 'brass';
   if (p <= 67) return 'sax';
   if (p === 68 || p === 69) return 'oboe';
@@ -76,10 +90,14 @@ export function timbreOfProgram(p) {
 }
 
 /** Partinin tınısı: elle seçilmiş ses (part.program) önce, sonra Türk çalgıları, sonra çalgının GM sesi */
+// yaylılar topluluğu sesi (GM 48–51) seçilmiş yaylı partisi: kendi grubunun kaydıyla
+const SECTION = { violin: 'violin-ens', viola: 'viola', cello: 'cello', contrabass: 'contrabass' };
 export function timbreOf(part) {
   if (!part) return 'piano';
   if (part.program == null && BY_INSTR[part.instr]) return BY_INSTR[part.instr];
-  return timbreOfProgram(partProgram(part));
+  const t = timbreOfProgram(partProgram(part));
+  if (t === 'strings' && SECTION[part.instr]) return SECTION[part.instr];
+  return t;
 }
 
 /** Belgenin partilerine tını haritası (parti id → tını); partisiz çalınan eserde boş (piyano) */

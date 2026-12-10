@@ -29,16 +29,20 @@ check('obua', t('oboe'), 'oboe');
 check('klarnet', t('clarinet-bb'), 'clarinet');
 check('fagot', t('bassoon'), 'bassoon');
 check('korno', t('horn-f'), 'horn');
-check('trompet', t('trumpet-bb'), 'brass');
-check('tuba', t('tuba'), 'brass');
+check('trompet', t('trumpet-bb'), 'trumpet');
+check('tuba', t('tuba'), 'tuba');
 check('soprano koro', t('soprano'), 'choir');
 check('kapalı partisyon erkekler koro', t('men'), 'choir');
 check('timpani', t('timpani'), 'timpani');
 check('arp', t('harp'), 'harp');
 check('gitar', t('guitar'), 'guitar');
-check('glockenspiel', t('glockenspiel'), 'mallet');
+check('glockenspiel', t('glockenspiel'), 'glock');
+check('çelesta', t('celesta'), 'mallet');
+check('trombon', t('trombone'), 'trombone');
 check('org', t('organ'), 'organ');
-check('elle seçilen ses önce gelir (yaylı orkestrası kemanı = topluluk)', timbreOf({ instr: 'violin', program: 48 }), 'strings');
+check('yaylı orkestrası kemanı = keman grubu', timbreOf({ instr: 'violin', program: 48 }), 'violin-ens');
+check('yaylı orkestrası viyolonseli = viyolonsel grubu', timbreOf({ instr: 'cello', program: 48 }), 'cello');
+check('topluluk sesi seçilmiş başka çalgı = yaylılar', timbreOf({ instr: 'flute', program: 48 }), 'strings');
 check('elle seçilen ses Türk çalgısında da geçerli', timbreOf({ instr: 'ney', program: 0 }), 'piano');
 check('partisiz', timbreOf(null), 'piano');
 
@@ -53,7 +57,7 @@ const tpl = name => { const d = newDoc(); d.layout = 'scroll'; applyTemplate(d, 
   const y = timbreMap(tpl('Yaylı Dörtlüsü'));
   check('Yaylı Dörtlüsü', Object.values(y), ['violin', 'violin', 'viola', 'cello']);
   const o = timbreMap(tpl('Yaylı Orkestrası'));
-  check('Yaylı Orkestrası: topluluk sesi', Object.values(o), ['strings', 'strings', 'strings', 'strings', 'strings']);
+  check('Yaylı Orkestrası: grupların kayıtları', Object.values(o), ['violin-ens', 'violin-ens', 'viola', 'cello', 'contrabass']);
 }
 {
   const d = newDoc();
@@ -135,19 +139,23 @@ check('aynı ayarla aynı dalga (önbellek tutarlı)', pluckWave(sr, 120, 1000, 
 check('keman kayıtla çalar', SAMPLE_SETS.violin, 'violin');
 check('kemençe şimdilik keman kayıtlarıyla', SAMPLE_SETS.kemence, 'violin');
 check('ud sentezle (kayıt yok)', SAMPLE_SETS.ud, undefined);
-check('gereken setler tekrarsız', setsFor({ a: 'violin', b: 'kemence', c: 'ney' }), ['violin']);
-check('kayıtsız eserde set yok', setsFor({ a: 'piano' }), []);
+for (const [t, set] of Object.entries(SAMPLE_SETS)) check(`${t} tınısı tanımlı`, !!TIMBRES[t], true);
+check('her setin dosyası var', Object.values(SAMPLE_SETS).every(set => existsSync(new URL(`../sounds/${set}/index.json`, import.meta.url))), true);
+check('gereken setler tekrarsız', setsFor({ a: 'violin', b: 'kemence', c: 'ney', d: 'cello' }), ['violin', 'cello']);
+check('kayıtsız çalgılarda set yok', setsFor({ a: 'ney', b: 'choir' }), []);
 for (const set of new Set(Object.values(SAMPLE_SETS))) {
   const dir = new URL(`../sounds/${set}/`, import.meta.url);
   const idx = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'));
   check(`${set}: lisans yazılı`, typeof idx.license === 'string' && idx.license.length > 0, true);
   check(`${set}: notalar pesten tize`, idx.notes.every((n, i) => !i || n.midi > idx.notes[i - 1].midi), true);
-  // perde aralığı: komşu örnekler arası en çok 4 yarım ses (kaydırma en çok 2 yarım ses)
-  check(`${set}: örnekler sık`, idx.notes.every((n, i) => !i || n.midi - idx.notes[i - 1].midi <= 4), true);
+  // perde aralığı: komşu örnekler arası en çok 7 yarım ses (VSCO kornoda Do4–Re5 arası kayıt yok)
+  const maxGap = set === 'horn' ? 14 : 7;
+  check(`${set}: örnekler sık`, idx.notes.every((n, i) => !i || n.midi - idx.notes[i - 1].midi <= maxGap), true);
   for (const n of idx.notes) {
     const f = new URL(n.file, dir);
     check(`${set}/${n.file} var`, existsSync(f), true);
-    check(`${set}/${n.file} döngü geçerli`, n.loopStart > 0.3 && n.loopEnd - n.loopStart > 1, true);
+    check(`${set}/${n.file} döngü geçerli`, idx.oneshot ? n.loopStart === undefined : n.loopStart > 0.3 && n.loopEnd - n.loopStart > 1, true);
+    check(`${set}/${n.file} adreste sorun çıkarmaz`, /^[A-Za-z0-9]+\.flac$/.test(n.file), true);
     check(`${set}/${n.file} perde sapması ölçülmüş (±50 sent)`, typeof n.cents === 'number' && Math.abs(n.cents) < 50, true);
     check(`${set}/${n.file} boyutu makul`, existsSync(f) && statSync(f).size < 400 * 1024, true);
   }

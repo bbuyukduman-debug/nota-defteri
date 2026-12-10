@@ -1,0 +1,86 @@
+{
+ "name": "Trompet (VSCO-2 CE, Trumpet susvib)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "F3.flac",
+   "midi": 53,
+   "cents": -1.2,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "A3.flac",
+   "midi": 57,
+   "cents": 1.3,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "C4.flac",
+   "midi": 60,
+   "cents": 0.3,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "Ds4.flac",
+   "midi": 63,
+   "cents": -0.5,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "F4.flac",
+   "midi": 65,
+   "cents": 0.3,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "G4.flac",
+   "midi": 67,
+   "cents": -3.7,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "As4.flac",
+   "midi": 70,
+   "cents": -2.4,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "D5.flac",
+   "midi": 74,
+   "cents": -2.5,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "F5.flac",
+   "midi": 77,
+   "cents": 1.2,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "A5.flac",
+   "midi": 81,
+   "cents": 0.3,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  },
+  {
+   "file": "C6.flac",
+   "midi": 84,
+   "cents": -5.9,
+   "loopStart": 0.8,
+   "loopEnd": 2.4
+  }
+ ]
+}
