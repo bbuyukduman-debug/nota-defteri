@@ -393,8 +393,9 @@ export function loadSet(name, c = null, base = '') {
       bank.notes = await Promise.all(idx.notes.map(async n => {
         const ab = await (await fetch(dir + n.file)).arrayBuffer();
         const buf = await new Promise((ok, no) => cx.decodeAudioData(ab, ok, no));
-        return { midi: n.midi + (n.cents || 0) / 100, buf, loopStart: n.loopStart, loopEnd: Math.min(n.loopEnd, buf.duration) };
+        return { midi: n.midi + (n.cents || 0) / 100, buf, loopStart: n.loopStart, loopEnd: n.loopEnd && Math.min(n.loopEnd, buf.duration) };
       }));
+      bank.oneshot = !!idx.oneshot;
       return true;
     } catch (e) {
       console.warn('Nota Defteri: örnek seti yüklenemedi', name, e);
@@ -416,8 +417,32 @@ export function missingSets(timbres) {
 const nearest = (bank, midi) => bank.notes.reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a));
 const ATTACK_SKIP = 0.22; // legatoda sonraki notanın örneği yay atağından sonrasından başlar
 
+// tek vuruşlu kayıtlar (piyano, arp, glockenspiel): nota bitince sönme süresi (sn)
+const RING = { piano: 0.12, harp: 0.7, glock: 1.0 };
+
+/** Tek vuruşlu kayıt: döngü yok, kendi sönümüyle biter */
+function oneshot(c, out, bank, midi, start, dur, vel, glide, t) {
+  const s = nearest(bank, midi);
+  const src = c.createBufferSource();
+  src.buffer = s.buf;
+  const rate = Math.pow(2, (midi - s.midi) / 12);
+  src.playbackRate.setValueAtTime(rate, start);
+  if (glide) {
+    src.playbackRate.setValueAtTime(rate, start + dur * glide.from);
+    src.playbackRate.linearRampToValueAtTime(rate * Math.pow(2, (glide.to - midi) / 12), start + dur);
+  }
+  src.connect(out);
+  src.start(start);
+  const r = RING[t] ?? 0.3;
+  const end = start + dur;
+  out.gain.setValueAtTime(0.7 * Math.min(1.3, vel / 0.8), start);
+  out.gain.setTargetAtTime(0.0001, end, r);
+  return { srcs: [src], stop: Math.min(start + s.buf.duration / rate + 0.05, end + r * 6) };
+}
+
 /** Gerçek kayıtla nota (ve legato cümlesi): örnek döngüyle uzar, perde playbackRate ile tam (koma) oturur */
 function sampled(c, out, bank, midi, start, dur, vel, glide, t, path) {
+  if (bank.oneshot) return oneshot(c, out, bank, midi, start, dur, vel, glide, t);
   const end = start + dur;
   // kemençe: keman kaydını daha dar, genizden gelen gövdeye benzet
   let input = out;

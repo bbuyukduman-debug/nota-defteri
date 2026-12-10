@@ -1,0 +1,86 @@
+{
+ "name": "Trombon (VSCO-2 CE, Tenor Trombone sus)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "As1.flac",
+   "midi": 34,
+   "cents": 0.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Cs2.flac",
+   "midi": 37,
+   "cents": -0.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Ds2.flac",
+   "midi": 39,
+   "cents": 0.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F2.flac",
+   "midi": 41,
+   "cents": -0.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "As2.flac",
+   "midi": 46,
+   "cents": 0.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "D3.flac",
+   "midi": 50,
+   "cents": 0.2,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F3.flac",
+   "midi": 53,
+   "cents": 0.3,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "C4.flac",
+   "midi": 60,
+   "cents": -0.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Cs4.flac",
+   "midi": 61,
+   "cents": -0.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Ds4.flac",
+   "midi": 63,
+   "cents": 0.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F4.flac",
+   "midi": 65,
+   "cents": -0.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  }
+ ]
+}

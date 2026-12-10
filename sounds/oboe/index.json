@@ -1,0 +1,72 @@
+{
+ "name": "Obua (VSCO-2 CE, Oboe Vib)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "As3.flac",
+   "midi": 58,
+   "cents": 4.6,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  },
+  {
+   "file": "D4.flac",
+   "midi": 62,
+   "cents": 1.1,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  },
+  {
+   "file": "F4.flac",
+   "midi": 65,
+   "cents": 0.7,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  },
+  {
+   "file": "As4.flac",
+   "midi": 70,
+   "cents": -0.5,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  },
+  {
+   "file": "D5.flac",
+   "midi": 74,
+   "cents": 3.4,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  },
+  {
+   "file": "F5.flac",
+   "midi": 77,
+   "cents": 1.6,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  },
+  {
+   "file": "As5.flac",
+   "midi": 82,
+   "cents": 2.6,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  },
+  {
+   "file": "D6.flac",
+   "midi": 86,
+   "cents": -0.8,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  },
+  {
+   "file": "F6.flac",
+   "midi": 89,
+   "cents": -1.0,
+   "loopStart": 0.9,
+   "loopEnd": 2.6
+  }
+ ]
+}

@@ -1,0 +1,109 @@
+{
+ "name": "Piyano (VSCO-2 CE, Upright Piano, dyn2)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": true,
+ "notes": [
+  {
+   "file": "A0.flac",
+   "midi": 21,
+   "cents": 7.8
+  },
+  {
+   "file": "Cs1.flac",
+   "midi": 25,
+   "cents": 15.2
+  },
+  {
+   "file": "F1.flac",
+   "midi": 29,
+   "cents": 9.5
+  },
+  {
+   "file": "A1.flac",
+   "midi": 33,
+   "cents": -2.9
+  },
+  {
+   "file": "Cs2.flac",
+   "midi": 37,
+   "cents": -6.6
+  },
+  {
+   "file": "F2.flac",
+   "midi": 41,
+   "cents": 5.7
+  },
+  {
+   "file": "A2.flac",
+   "midi": 45,
+   "cents": -6.2
+  },
+  {
+   "file": "Cs3.flac",
+   "midi": 49,
+   "cents": -0.0
+  },
+  {
+   "file": "F3.flac",
+   "midi": 53,
+   "cents": 0.3
+  },
+  {
+   "file": "A3.flac",
+   "midi": 57,
+   "cents": 1.5
+  },
+  {
+   "file": "Cs4.flac",
+   "midi": 61,
+   "cents": 3.3
+  },
+  {
+   "file": "F4.flac",
+   "midi": 65,
+   "cents": 0.6
+  },
+  {
+   "file": "A4.flac",
+   "midi": 69,
+   "cents": 1.8
+  },
+  {
+   "file": "Cs5.flac",
+   "midi": 73,
+   "cents": 3.8
+  },
+  {
+   "file": "F5.flac",
+   "midi": 77,
+   "cents": 3.3
+  },
+  {
+   "file": "A5.flac",
+   "midi": 81,
+   "cents": 6.6
+  },
+  {
+   "file": "Cs6.flac",
+   "midi": 85,
+   "cents": 13.3
+  },
+  {
+   "file": "F6.flac",
+   "midi": 89,
+   "cents": 14.1
+  },
+  {
+   "file": "A6.flac",
+   "midi": 93,
+   "cents": 16.7
+  },
+  {
+   "file": "Cs7.flac",
+   "midi": 97,
+   "cents": 17.0
+  }
+ ]
+}

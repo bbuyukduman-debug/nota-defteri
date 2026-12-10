@@ -1,0 +1,72 @@
+{
+ "name": "Tuba (VSCO-2 CE, Tuba sus)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "F1.flac",
+   "midi": 29,
+   "cents": 1.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "As1.flac",
+   "midi": 34,
+   "cents": -1.6,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Ds2.flac",
+   "midi": 39,
+   "cents": 1.2,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F2.flac",
+   "midi": 41,
+   "cents": 3.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "As2.flac",
+   "midi": 46,
+   "cents": -1.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "D3.flac",
+   "midi": 50,
+   "cents": -4.3,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F3.flac",
+   "midi": 53,
+   "cents": -4.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "As3.flac",
+   "midi": 58,
+   "cents": 4.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "D4.flac",
+   "midi": 62,
+   "cents": -2.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  }
+ ]
+}
