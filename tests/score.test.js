@@ -1,7 +1,8 @@
 // Çok partili eserler: portelerin zaman çizgileri, ölçü eşitleme, tekrarlar, ölçü denetimi ve numaraları.
 import { newDoc, buildEvents, expandRepeats, scoreEvents, staffView } from '../js/model.js';
 import { addPart } from '../js/parts.js';
-import { checkMeasures, courtesyAccs } from '../js/measures.js';
+import { checkMeasures, courtesyAccs, autoBarlines } from '../js/measures.js';
+import { respaceSystem, EMPTY_MEASURE } from '../js/spacing.js';
 import { measureNumbers } from '../js/layout.js';
 
 let pass = 0, fail = 0;
@@ -95,6 +96,90 @@ function quartet() {
   check('eksik ilk ölçü 0 sayılır', measureNumbers(p).map(m => m.n), [1]);
   const c = quartet(); c.courtesy = true;
   check('hatırlatma arızası çok partili eserde çalışır', courtesyAccs(c).size, 0);
+}
+
+// --- ortak dizgi ---
+const xOf = (d, idOrPred) => d.symbols.find(typeof idOrPred === 'function' ? idOrPred : s => s.id === idOrPred).x;
+const timesX = d => { // [porte, zaman, x] notalar ve suslar için
+  const out = [];
+  for (const e of buildEvents(d)) if ((e.kind === 'note' || e.kind === 'rest') && !e.pad) out.push([e.staff, e.time, e.syms[0].x]);
+  return out;
+};
+{
+  const d = quartet();
+  // viyolanın notaları özensiz yerlerde (aynı ölçüde, sırası doğru)
+  d.symbols.find(s => s.staff === 1 && s.x === 24).x = 23.1;
+  d.symbols.find(s => s.staff === 1 && s.x === 28).x = 25.4;
+  respaceSystem(d, 8);
+  const tx = timesX(d);
+  const at = (st, t) => tx.find(r => r[0] === st && Math.abs(r[1] - t) < 1e-9)[2];
+  check('aynı vuruş aynı sütunda (4. vuruş)', at(1, 4), at(0, 4));
+  check('aynı vuruş aynı sütunda (6. vuruş)', at(1, 6), at(0, 6));
+  check('ilk ölçü sırası korunur', [0, 1, 2, 3].map(t => at(0, t)).every((x, i, a) => i === 0 || x > a[i - 1]), true);
+  const bars = d.symbols.filter(s => s.type === 'bar').map(s => s.x);
+  check('ölçü çizgisi notaların arasında', [at(0, 3) < bars[0], bars[0] < at(0, 4), at(0, 6) < bars[1]], [true, true, true]);
+  check('ikinci dizgide kayma yok', respaceSystem(d, 8), false);
+
+  // farklı ritim: kemanda dörtlükler, viyolada ikilikler
+  const r = quartet();
+  r.symbols = r.symbols.filter(s => !(s.staff === 0 && s.x >= 24 && s.x < 32));
+  r.symbols.push(N(0, 24, 0), N(0, 25, 1), N(0, 26, 2), N(0, 27, 3));
+  respaceSystem(r, 8);
+  const rx = timesX(r), rat = (st, t) => rx.find(q => q[0] === st && Math.abs(q[1] - t) < 1e-9)[2];
+  check('viyolanın ikinci ikiliği kemanın üçüncü dörtlüğüyle', rat(1, 6), rat(0, 6));
+  check('ikilik sütunlar arasında yer kaplar', rat(0, 5) > rat(1, 4) && rat(0, 5) < rat(1, 6), true);
+
+  // arızalı nota sütunu bütün porteler için sağa iter
+  const a = quartet();
+  const va = a.symbols.find(s => s.staff === 1 && s.x === 24);
+  respaceSystem(a, 8);
+  const plain = xOf(a, va.id);
+  va.heads[0].acc = 'sharp';
+  respaceSystem(a, 8);
+  const ax = timesX(a), aat = (st, t) => ax.find(q => q[0] === st && Math.abs(q[1] - t) < 1e-9)[2];
+  check('arıza payı sütunu iter, keman da hizalı kalır', [xOf(a, va.id) > plain, aat(0, 4) === aat(1, 4)], [true, true]);
+
+  // bütün portelerde boş ölçü yazılabilecek genişlikte
+  const e = quartet();
+  e.symbols.push(B(40));
+  respaceSystem(e, 8);
+  const eb = e.symbols.filter(s => s.type === 'bar').map(s => s.x).sort((p, q) => p - q);
+  check('boş ölçü en az EMPTY_MEASURE', eb[2] - eb[1] >= EMPTY_MEASURE - 1e-9, true);
+
+  // porteye ait yüzen işaret kendi portesinin notalarıyla kayar
+  const f = quartet();
+  f.symbols.push({ id: 'dyn', type: 'text', staff: 1, x: 24, place: 'below', text: 'p' });
+  respaceSystem(f, 8);
+  check('viyolanın nüansı viyolanın notasıyla', xOf(f, 'dyn'), xOf(f, s => s.staff === 1 && s.type === 'note'));
+}
+
+// --- otomatik ölçü çizgisi ---
+{
+  let nid = 0;
+  const newId = () => 'auto' + nid++;
+  const d = newDoc('scroll');
+  d.system = 'west';
+  addPart(d, 'viola');
+  d.symbols = [{ id: 'ts', type: 'timesig', staff: 0, x: 6, num: 4, den: 4 }];
+  for (let i = 0; i < 8; i++) d.symbols.push(N(0, 10 + i * 3, i % 4));
+  // viyola sonradan, kemanın 5. dörtlüğünün altına özensizce yazılmış iki ikilik (zamanları 0 ve 2)
+  d.symbols.push({ ...N(1, 12, 4, 'h'), id: 'v1' }, { ...N(1, 23, 4, 'h'), id: 'v2' });
+  autoBarlines(d, newId);
+  const bars = d.symbols.filter(s => s.type === 'bar').sort((a, b) => a.x - b.x);
+  check('iki otomatik çizgi (4. ve 8. vuruştan sonra), en üst portede', bars.map(b => [b.auto, b.staff]), [[true, 0], [true, 0]]);
+  const ok = buildEvents(d).filter(e => e.kind === 'note').every(e => (e.time < 4) === (e.syms[0].x < bars[0].x));
+  check('çizgiden önce yalnız ilk ölçünün notaları (bütün portelerde)', ok, true);
+  check('viyolanın ikinci ikiliği ilk ölçüde', d.symbols.find(s => s.id === 'v2').x < bars[0].x, true);
+  check('kemanın 5. dörtlüğü çizgiden sonra', xOf(d, s => s.staff === 0 && s.type === 'note' && buildEvents(d).find(e => e.syms[0] === s).time === 4) > bars[0].x, true);
+  check('yeniden hesaplamada değişiklik yok', autoBarlines(d, newId), false);
+  check('ölçüler doğru', checkMeasures(d).map(m => [m.staff, m.status]), [[0, 'ok'], [0, 'ok'], [1, 'ok']]);
+  // elle çizilen çizgi sayımı sıfırlar
+  const m = newDoc('scroll'); m.system = 'west'; addPart(m, 'viola');
+  m.symbols = [{ id: 'ts', type: 'timesig', staff: 0, x: 6, num: 2, den: 4 }, N(0, 10, 0), B(13), N(0, 15, 0), N(0, 18, 0), N(1, 15, 0, 'h')];
+  autoBarlines(m, newId);
+  check('elle çizgiden sonra sayım yeniden', m.symbols.filter(s => s.type === 'bar' && s.auto).length, 1);
+  respaceSystem(m, 8);
+  check('dizgiden sonra viyola ikiliği kemanın ilk dörtlüğüyle', xOf(m, s => s.staff === 1 && s.type === 'note'), xOf(m, s => s.staff === 0 && s.type === 'note' && s.x > xOf(m, s2 => s2.type === 'bar' && !s2.auto)));
 }
 
 console.log(`Çok partili zaman: ${pass} geçti, ${fail} kaldı`);

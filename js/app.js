@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc } from './model.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
@@ -25,7 +25,7 @@ import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './coll
 import * as Veri from './veritoplama.js';
 import { fillIcons, setButton } from './icons.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
-import { respaceRow, rowSignature } from './spacing.js';
+import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase } from './input.js';
 import { PALETTE_TABS, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
@@ -367,6 +367,11 @@ function fixSpacing(all = false) {
   const old = spaceSigs.get(doc);
   if (!old && !all) return false;
   const courtesy = courtesyAccs(doc);
+  if (isMultiDoc(doc)) { // çok partili: bütün porteler birlikte, aynı vuruş aynı sütunda
+    const starts = doc.staves.map((_, si) => zonesFor(doc, si).musicStart);
+    if (!all && doc.staves.every((_, si) => old[si] === rowSignature(doc, si, starts[si], courtesy))) return false;
+    return respaceSystem(doc, Math.max(...starts), courtesy);
+  }
   let moved = false;
   doc.staves.forEach((_, si) => {
     const start = zonesFor(doc, si).musicStart;
@@ -378,6 +383,10 @@ function fixSpacing(all = false) {
 // Nota alanı satır başı alanlarının (donanım genişledikçe) sağında kalsın: gerekirse satırın notalarını sağa kaydır.
 function normalizeLayout() {
   const courtesy = courtesyAccs(doc);
+  // çok partili eserde porteler aynı miktarda kayar (sütunlar bozulmasın): en çok gereken kadar
+  const multiDoc = isMultiDoc(doc);
+  const needs = [];
+  const shifts = [];
   doc.staves.forEach((_, si) => {
     const z = zonesFor(doc, si);
     const syms = doc.symbols.filter(s => s.staff === si);
@@ -389,7 +398,13 @@ function normalizeLayout() {
     const music = syms.filter(s => !isHeaderKeysig(s) && !(s.type === 'timesig' && si === 0 && s.x < z.musicStart));
     if (!music.length) return;
     const left = s => s.type === 'note' ? s.x - 0.62 - (courtesy.has(s.id) ? 2.3 : s.heads.some(h => h.acc) ? 1.5 : 0.2) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0) : s.type === 'slur' ? Infinity : s.x - 0.6;
-    const need = z.musicStart + 0.4 - Math.min(...music.map(left));
+    const need0 = z.musicStart + 0.4 - Math.min(...music.map(left));
+    needs.push(need0);
+    shifts.push([si, music, need0]);
+  });
+  const maxNeed = Math.max(0, ...needs);
+  for (const [si, music, need0] of shifts) {
+    const need = multiDoc ? maxNeed : need0;
     if (need > 0.01) {
       for (const s of music) {
         s.x += need;
@@ -398,7 +413,7 @@ function normalizeLayout() {
       }
       pendingAcc.forEach(p => { if (p.staff === si) p.x += need; });
     }
-  });
+  }
 }
 
 // Sağa kaydırılınca satır başı solda sabit: sayfa koordinatını satır başı koordinatına çevir

@@ -2,7 +2,7 @@
 // (yazdırmadaki dizgiyle aynı kural: 2,2 + 1,7·√vuruş aralık). Sıra, notaların yazıldığı yere göre korunur.
 // Yazılar, nüanslar, çatallar, volta ve dönüş işaretleri komşu notaların arasındaki yerleriyle birlikte kayar.
 
-import { isHeaderKeysig, beatsOf } from './model.js';
+import { isHeaderKeysig, beatsOf, isMultiDoc, isGlobal, scoreEvents } from './model.js';
 import { ACCS } from './accidentals.js';
 import { lyricChars } from './lyrics.js';
 
@@ -90,6 +90,124 @@ export function respaceRow(doc, si, start, courtesy = new Map()) {
     if (Math.abs(d) > 1e-6) moved = true;
     shiftInk(s, d);
     s.x = nx;
+  }
+  return moved;
+}
+
+// ---------- çok partili eserde ortak dizgi ----------
+// Bütün porteler birlikte dizilir: aynı vuruştaki notalar (ve ölçü çizgileri, ölçü/donanım/anahtar değişiklikleri)
+// porteler arasında aynı sütuna gelir. Sütunun yeri: o sütuna katılan portelerin hazır olduğu en sağ yer
+// (notanın arıza payı dahil). Ölçü çizgisi ve ölçü başı işaretleri bütün porteleri bekler.
+const RANK = { bar: 0, clef: 1, keysig: 2, timesig: 3, note: 4, rest: 4 };
+const tkey = t => Math.round(t * 1e6);
+
+/** Portelerdeki dizilecek sembollere zaman ver: symId → zaman (anahtar değişikliğinin olayı yok: sonraki sembolün zamanı) */
+function slotTimes(doc, start) {
+  const { streams, views } = scoreEvents(doc);
+  const time = new Map();
+  streams.forEach(evs => { for (const e of evs) if (!e.pad) for (const s of e.syms) if (!time.has(s.id)) time.set(s.id, e.time); });
+  const rows = doc.staves.map((_, k) => rowSyms(views[k], 0, start).filter(s => SLOT.has(s.type)).sort((a, b) => a.x - b.x || RANK[a.type] - RANK[b.type]));
+  rows.forEach(row => {
+    let next = null;
+    for (let i = row.length - 1; i >= 0; i--) {
+      const s = row[i];
+      if (time.has(s.id)) next = time.get(s.id);
+      else time.set(s.id, next != null ? next : Infinity);
+    }
+  });
+  return { time, rows };
+}
+
+/**
+ * Çok partili eseri sabit aralıkla yeniden diz (belgeyi değiştirir). start: nota alanının başı (bütün portelerde aynı).
+ * Döndürür: bir şey kaydıysa true.
+ */
+export function respaceSystem(doc, start, courtesy = new Map()) {
+  const { time, rows } = slotTimes(doc, start);
+  const byId = new Map(doc.symbols.map(s => [s.id, s]));
+  // sütunlar: (zaman, tür sırası); ortak işaretler en üst portenin satırında bir kez
+  const cols = new Map();
+  rows.forEach((row, k) => {
+    for (const v of row) {
+      if (k > 0 && isGlobal(v)) continue;
+      const s = byId.get(v.id);
+      if (!s) continue;
+      const t = time.get(v.id);
+      const key = (t === Infinity ? 9e15 : tkey(t)) * 10 + RANK[s.type];
+      if (!cols.has(key)) cols.set(key, { key, rank: RANK[s.type], t, members: [] });
+      cols.get(key).members.push({ k, s });
+    }
+  });
+  const order = [...cols.values()].sort((a, b) => a.key - b.key);
+  if (!order.length) return false;
+  const K = doc.staves.length;
+  const ready = new Array(K).fill(start + LEAD); // portede sonraki sütunun en erken yeri
+  const newX = new Map();
+  let afterBar = null, notesSinceBar = false;
+  for (const c of order) {
+    if (c.rank === 4) { // nota / sus sütunu
+      let x = -Infinity;
+      for (const { k, s } of c.members) x = Math.max(x, ready[k] + preOf(s, courtesy));
+      for (const { k, s } of c.members) {
+        newX.set(s, x);
+        ready[k] = Math.max(ready[k], x + noteAdvance(s));
+      }
+      notesSinceBar = true;
+      continue;
+    }
+    let cursor = Math.max(...ready);
+    if (c.rank === 0) { // ölçü çizgisi: bütün porteler
+      if (afterBar != null && !notesSinceBar) cursor = Math.max(cursor, afterBar + EMPTY_MEASURE);
+      cursor += 0.2;
+      const bar = c.members[0].s;
+      newX.set(bar, cursor);
+      afterBar = cursor; notesSinceBar = false;
+      ready.fill(cursor + (bar.kind === 'repStart' || bar.kind === 'repBoth' ? 1.6 : 0.8) + 0.6);
+      continue;
+    }
+    // ölçü işareti, anahtar ya da donanım değişikliği: bütün portelerde aynı sütun, en genişi kadar yer
+    let w = 0, off = 0;
+    for (const { s } of c.members) {
+      if (s.type === 'timesig') { off = Math.max(off, 1.0); w = Math.max(w, 2.8); }
+      else if (s.type === 'clef') { off = Math.max(off, 0.2); w = Math.max(w, 2.2); }
+      else w = Math.max(w, (s.accs || []).reduce((a, k) => a + (ACCS[k.acc] || { w: 1 }).w + 0.15, 0) + 0.7);
+    }
+    for (const { s } of c.members) newX.set(s, cursor + (s.type === 'timesig' ? 1.0 : s.type === 'clef' ? 0.2 : 0.1));
+    ready.fill(cursor + w);
+  }
+  // yüzen işaretler: portenin (ve ortak) sütunlarının eski → yeni yerlerine göre
+  const anchorsOf = k => {
+    const pts = [];
+    for (const v of rows[k]) { const s = byId.get(v.id); if (s && newX.has(s)) pts.push([v.x, newX.get(s)]); }
+    pts.sort((a, b) => a[0] - b[0]);
+    const out = [];
+    for (const p of pts) if (!out.length || p[0] > out[out.length - 1][0] + 1e-6) out.push(p);
+    return out;
+  };
+  const anchors = doc.staves.map((_, k) => anchorsOf(k));
+  const mapX = (k, x) => {
+    const a = anchors[k];
+    if (!a.length) return x;
+    if (x <= a[0][0]) return a[0][1] + (x - a[0][0]);
+    const last = a[a.length - 1];
+    if (x >= last[0]) return last[1] + (x - last[0]);
+    let i = 1; while (a[i][0] < x) i++;
+    const [o0, n0] = a[i - 1], [o1, n1] = a[i];
+    return n0 + (x - o0) / (o1 - o0) * (n1 - n0);
+  };
+  let moved = false;
+  for (const s of doc.symbols) {
+    if (typeof s.x !== 'number' || s.type === 'slur' || isHeaderKeysig(s)) continue;
+    if (s.type === 'timesig' && s.x < start && !newX.has(s)) continue;
+    const k = Math.min(K - 1, Math.max(0, s.staff || 0));
+    const nx = newX.has(s) ? newX.get(s) : Math.max(start, mapX(k, s.x));
+    if (s.endX != null) s.endX = Math.max(nx + 1, mapX(k, s.endX));
+    const d = nx - s.x;
+    if (Math.abs(d) > 1e-6) {
+      moved = true;
+      if (s.ink) s.ink = s.ink.map(st => st.map(([px, py]) => [px + d, py]));
+      s.x = nx;
+    }
   }
   return moved;
 }

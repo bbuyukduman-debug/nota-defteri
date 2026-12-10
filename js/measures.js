@@ -1,5 +1,5 @@
 // Ölçü süresi denetimi ve hatırlatma (courtesy) arızaları. Yalnız okur; belgeyi değiştirmez.
-import { buildEvents, isHeaderKeysig, SPANS, isMultiDoc, staffView } from './model.js';
+import { buildEvents, isHeaderKeysig, SPANS, isMultiDoc, staffView, scoreEvents } from './model.js';
 
 const EPS = 1e-6;
 
@@ -172,9 +172,9 @@ function leftOf(s) {
  * Döndürür: değişiklik olduysa true.
  */
 export function autoBarlines(doc, newId) {
-  if (isMultiDoc(doc)) return false; // çok partili eserde ortak dizgiyle birlikte (adım 3)
   // türü değiştirilmiş (çift, tekrar, bitiş) otomatik çizgi artık elle çizilmiş sayılır: yeri sabitlenir
   for (const s of doc.symbols) if (s.type === 'bar' && s.auto && s.kind !== 'single') delete s.auto;
+  if (isMultiDoc(doc)) return autoBarlinesMulti(doc, newId);
   const events = buildEvents(doc);
   // her olaydan sonraki ilk elle çizilmiş çizgiye kadar kalan vuruş
   const restToBar = new Array(events.length).fill(Infinity);
@@ -252,3 +252,88 @@ export function autoBarlines(doc, newId) {
   doc.symbols = doc.symbols.filter(s => !(s.type === 'bar' && s.auto && !keep.has(s)));
   return changed || doc.symbols.length !== before;
 }
+
+/**
+ * Çok partili eserde otomatik ölçü çizgileri: ölçü portelerden herhangi birinde dolunca (ölçüler ortak, elle çizilen
+ * çizgiler sayımı sıfırlar) çizgi konur. Elle çizilmiş çizgiye bir ölçüden az kalmışsa bölünmez (ölçü fazla kalır).
+ * Çizgi önceki bütün sembollerin sağına, sonrakilerin soluna düşer; yer yoksa her portede sonraki semboller kayar.
+ */
+function autoBarlinesMulti(doc, newId) {
+  const autos = doc.symbols.filter(s => s.type === 'bar' && s.auto).sort((a, b) => a.x - b.x);
+  const base = { ...doc, symbols: doc.symbols.filter(s => !(s.type === 'bar' && s.auto)) };
+  const { streams, measures } = scoreEvents(base);
+  const top = streams[0];
+  // elle çizilmiş çizgilerle ayrılan bölümler (ölçüler) içinde ölçü işaretinin süresi doldukça çizgi zamanı
+  const bounds = []; // otomatik çizgi zamanları
+  let expected = null;
+  const tsAt = top.filter(e => e.kind === 'timesig' && e.num && e.den).map(e => [e.time, e.num * 4 / e.den]);
+  const expAt = t => { let x = null; for (const [tt, v] of tsAt) if (tt <= t + EPS) x = v; return x; };
+  measures.forEach((m, i) => {
+    const s0 = m.start, closed = i < measures.length - 1; // son bölümün ardında elle çizgi yok
+    let t = s0;
+    for (let guard = 0; guard < 1000; guard++) {
+      expected = expAt(t);
+      if (expected == null || expected < EPS) break;
+      const nt = t + expected;
+      if (closed ? nt > s0 + m.beats - expected + EPS : nt > s0 + m.beats + EPS) break;
+      bounds.push(nt); t = nt;
+    }
+  });
+  const want = [];
+  if (bounds.length) {
+    // portelerin dizilen sembolleri zamanlarıyla (anahtar değişikliği sonraki sembolün zamanını alır)
+    const byId = new Map(doc.symbols.map(s => [s.id, s]));
+    const rows = streams.map((evs, k) => {
+      const out = [];
+      for (const e of evs) if (!e.pad && e.kind !== 'bar' && !(k > 0 && e.kind === 'timesig')) for (const v of e.syms) { const s = byId.get(v.id); if (s) out.push({ s, t: e.time }); }
+      for (const s of doc.symbols) if (s.type === 'clef' && s.staff === k) { const n = out.filter(o => o.s.x > s.x).sort((a, b) => a.s.x - b.s.x)[0]; out.push({ s, t: n ? n.t : Infinity }); }
+      return out;
+    });
+    for (const T of bounds) {
+      let before = -Infinity;
+      const firstAfter = [];
+      rows.forEach((row, k) => {
+        let fa = null;
+        for (const { s, t } of row) {
+          if (t < T - EPS) before = Math.max(before, rightOf(s));
+          else if (!fa || s.x < fa.x) fa = s;
+        }
+        firstAfter[k] = fa;
+      });
+      if (before === -Infinity) continue;
+      const lefts = firstAfter.filter(Boolean).map(leftOf);
+      const minLeft = lefts.length ? Math.min(...lefts) : Infinity;
+      let x = minLeft < Infinity ? Math.max(before + 0.5, (before + minLeft) / 2) : before + 0.6;
+      const prev = autos[want.length]; // yeri hâlâ uygunsa otomatik çizgi yerinde kalır
+      if (prev && prev.x >= before + 0.5 - EPS && prev.x <= minLeft - 0.9 + EPS) x = prev.x;
+      if (minLeft < x + 0.9) { // yer aç: her portede ölçünün ilk sembolünden başlayarak kaydır
+        const d = x + 0.9 - minLeft;
+        firstAfter.forEach((fa, k) => {
+          if (!fa) return;
+          const c = fa.x - 0.01;
+          for (const s of doc.symbols) {
+            if ((s.staff || 0) !== k || isHeaderKeysig(s) || s.type === 'slur' || (s.type === 'bar' && s.auto)) continue;
+            if (SPANS.has(s.type) && s.x < c && spanEndOf(s) >= c) { s.endX = spanEndOf(s) + d; continue; }
+            if (s.x < c) continue;
+            s.x += d;
+            if (s.endX != null) s.endX += d;
+            if (s.ink) s.ink = s.ink.map(st => st.map(([px, py]) => [px + d, py]));
+          }
+        });
+      }
+      want.push(x);
+    }
+  }
+  let changed = false;
+  const keep = new Set();
+  want.forEach((x, i) => {
+    let bar = autos[i];
+    if (!bar) { bar = { id: newId(), type: 'bar', staff: 0, x, kind: 'single', auto: true }; doc.symbols.push(bar); changed = true; }
+    else if (Math.abs(bar.x - x) > 0.01 || bar.staff !== 0) { bar.x = x; bar.staff = 0; changed = true; }
+    keep.add(bar);
+  });
+  const before = doc.symbols.length;
+  doc.symbols = doc.symbols.filter(s => !(s.type === 'bar' && s.auto && !keep.has(s)));
+  return changed || doc.symbols.length !== before;
+}
+const spanEndOf = s => (s.endX != null ? s.endX : s.x + 6);
