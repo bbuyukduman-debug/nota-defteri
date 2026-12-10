@@ -531,6 +531,9 @@ dialog#printDlg { width: min(480px, calc(100% - 24px)); }
 .printchoices { display: grid; gap: 6px; margin: 8px 0; }
 .printchoices button { text-align: left; padding: 10px 12px; }
 .printchoices small { display: block; opacity: .7; font-size: 12px; }
+#newChoices { grid-template-columns: 1fr 1fr; max-height: 60vh; overflow-y: auto; }
+#newChoices > button:first-child, #newChoices h3 { grid-column: 1 / -1; }
+#newChoices h3 { margin: 8px 0 0; font-size: 13px; font-weight: 600; opacity: .75; }
 #partsDlg h3 { margin: 10px 0 4px; font-size: 16px; }
 .partrows, .grouprows { display: grid; gap: 6px; margin: 6px 0; }
 .prow, .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
