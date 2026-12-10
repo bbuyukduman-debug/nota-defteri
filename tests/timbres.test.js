@@ -1,6 +1,6 @@
 // Çalgı tınıları (timbres.js): her çalgı bir tınıya düşer, telli çalgı dalgası komalarda da tam perdesindedir.
 import { INSTRUMENTS } from '../js/instruments.js';
-import { TIMBRES, timbreOf, timbreOfProgram, timbreMap, timbreAtStaff, pluckWave, pluckFreq, pluckPeriod, PLUCK } from '../js/timbres.js';
+import { TIMBRES, legatoLines, isLegato, timbreOf, timbreOfProgram, timbreMap, timbreAtStaff, pluckWave, pluckFreq, pluckPeriod, PLUCK } from '../js/timbres.js';
 import { SCORE_TEMPLATES, applyTemplate } from '../js/scoretemplates.js';
 import { newDoc } from '../js/model.js';
 
@@ -91,6 +91,44 @@ for (const [name, midi] of [['ud', 57], ['ud', 57.42], ['tanbur', 50.85], ['kanu
 }
 check('pluckFreq b=0.5 için yaklaşık sr/(N+0.5)', Math.abs(cents(pluckFreq(sr, 100, 0.5), sr / 100.5)) < 0.5, true);
 check('aynı ayarla aynı dalga (önbellek tutarlı)', pluckWave(sr, 120, 1000, PLUCK.ud).data[777], pluckWave(sr, 120, 1000, PLUCK.ud).data[777]);
+
+// --- legato cümleleri ---
+{
+  const N = (part, start, dur, extra = {}) => ({ part, start, dur, midi: 60, vel: 0.8, glide: null, ...extra });
+  const shape = lines => lines.map(l => l.notes.map(n => n.start));
+  const tm = { k: 'kemence', u: 'ud', n: 'ney', v: 'violin', c: 'choir', p: 'piano' };
+  check('kemençe legato', isLegato('kemence'), true);
+  check('ney legato', isLegato('ney'), true);
+  check('ud legato değil', isLegato('ud'), false);
+  check('piyano legato değil', isLegato('piano'), false);
+  // dört dörtlük (0,5 sn), çalınış %95: tek cümle
+  const four = [0, 0.5, 1, 1.5].map(t => N('k', t, 0.475));
+  check('kemençe: art arda notalar tek cümle', shape(legatoLines(four, tm)), [[0, 0.5, 1, 1.5]]);
+  const l1 = legatoLines(four, tm)[0];
+  check('cümlenin sonu son notanın bitişi', Math.round(l1.end * 1000), 1975);
+  check('ud: her nota ayrı basılır', shape(legatoLines(four.map(n => ({ ...n, part: 'u' })), tm)), [[0], [0.5], [1], [1.5]]);
+  check('piyano (partisiz) ayrı basılır', shape(legatoLines(four.map(n => ({ ...n, part: undefined })), tm)), [[0], [0.5], [1], [1.5]]);
+  // staccato: yarı boy → boşluk büyük, ayrı
+  const stac = [0, 0.5, 1].map(t => N('k', t, 0.25));
+  check('staccato ayrı basılır', shape(legatoLines(stac, tm)), [[0], [0.5], [1]]);
+  // sus araya girince cümle biter
+  const rest = [N('n', 0, 0.475), N('n', 0.5, 0.475), N('n', 1.5, 0.475), N('n', 2, 0.475)];
+  check('sustan sonra yeni cümle', shape(legatoLines(rest, tm)), [[0, 0.5], [1.5, 2]]);
+  // akor ayrı basılır, sonrası yeniden bağlanır
+  const chord = [N('v', 0, 0.475), N('v', 0.5, 0.475, { midi: 64 }), N('v', 0.5, 0.475, { midi: 67 }), N('v', 1, 0.475), N('v', 1.5, 0.475)];
+  check('akor notaları ayrı', shape(legatoLines(chord, tm)), [[0], [0.5], [0.5], [1, 1.5]]);
+  // glissandolu nota ayrı (kendisi kayar)
+  const gl = [N('k', 0, 0.475), N('k', 0.5, 0.475, { glide: { to: 62, from: 0.1 } }), N('k', 1, 0.475)];
+  check('glissando ayrı', shape(legatoLines(gl, tm)), [[0], [0.5], [1]]);
+  // çarpma (kısa, asıl notaya biraz biner) cümleye girer
+  const grace = [N('k', 0, 0.475), N('k', 0.5, 0.066), N('k', 0.56, 0.4)];
+  check('çarpma legato cümleye girer', shape(legatoLines(grace, tm)), [[0, 0.5, 0.56]]);
+  // iki parti birbirine karışmaz
+  const two = [N('k', 0, 0.475), N('c', 0, 0.475), N('k', 0.5, 0.475), N('c', 0.5, 0.475)];
+  check('partiler ayrı cümleler', shape(legatoLines(two, tm)), [[0, 0.5], [0, 0.5]]);
+  // tenuto (tam boy) bağlanır
+  check('tenuto bağlanır', shape(legatoLines([N('k', 0, 0.5), N('k', 0.5, 0.5)], tm)), [[0, 0.5]]);
+}
 
 console.log(`Tınılar: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

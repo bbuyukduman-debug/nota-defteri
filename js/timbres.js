@@ -87,12 +87,16 @@ export function timbreAtStaff(doc, staff) {
 // Telli çalgılar: Karplus-Strong. t60: sesin 60 dB sönme süresi (saniye, La4'te; pesler daha uzun sürer),
 // bright: 0 (yumuşak) – 1 (parlak); pos: mızrabın telin neresine vurduğu (0–0.5); course: aynı perdede kaç tel (çift tel)
 export const PLUCK = {
-  guitar: { t60: 3, bright: 0.45, pos: 0.18, course: 1, gain: 0.9 },
-  harp: { t60: 3.5, bright: 0.3, pos: 0.5, course: 1, gain: 0.9 },
-  pizz: { t60: 0.35, bright: 0.35, pos: 0.25, course: 1, gain: 1.1 },
-  ud: { t60: 2.4, bright: 0.4, pos: 0.12, course: 2, gain: 0.9 },
-  tanbur: { t60: 4.5, bright: 0.75, pos: 0.08, course: 1, gain: 0.8 },
-  kanun: { t60: 4, bright: 0.85, pos: 0.15, course: 3, gain: 0.85 },
+  // body: gövde rezonansları [Hz, Q, dB]; lp: üst sınır (Hz); pick: mızrap/tırnak tıkırtısı
+  guitar: { t60: 3, bright: 0.45, pos: 0.18, course: 1, gain: 0.9, body: [[110, 1, 3], [2500, 1, 2]], lp: 7000, pick: 0.04 },
+  harp: { t60: 3.5, bright: 0.3, pos: 0.5, course: 1, gain: 0.9, body: [[200, 1, 2]], lp: 6000, pick: 0 },
+  pizz: { t60: 0.35, bright: 0.35, pos: 0.25, course: 1, gain: 1.1, body: [[300, 1, 3]], lp: 5000, pick: 0 },
+  // ud: perdesiz, kalın gövdeli, sıcak; mızrap sesi belirgin, tiz harmonikler çabuk söner
+  ud: { t60: 2.4, bright: 0.3, pos: 0.12, course: 2, gain: 1, body: [[130, 1, 5], [380, 1.2, 4], [1600, 1.5, -3]], lp: 3800, pick: 0.12 },
+  // tanbur: uzun ince sap, ince tel, uzun ve parlak tınlama
+  tanbur: { t60: 4.5, bright: 0.75, pos: 0.08, course: 1, gain: 0.85, body: [[260, 1, 2], [2400, 1.5, 4]], lp: 9000, pick: 0.08 },
+  // kanun: üç telli dizi, parlak; tırnak (mızrap) vuruşu
+  kanun: { t60: 4, bright: 0.85, pos: 0.15, course: 3, gain: 0.85, body: [[350, 1, 3], [2200, 1.5, 3]], lp: 7500, pick: 0.1 },
 };
 
 /** Basit, tekrarlanabilir rastgele sayı (testlerde aynı dalga çıksın) */
@@ -154,3 +158,40 @@ export function pluckFreq(sr, N, b) {
 
 /** Perde için gecikme uzunluğu (tamsayı; çalarken hız oranı freq/pluckFreq ile ince ayar) */
 export function pluckPeriod(sr, freq) { return Math.max(8, Math.floor(sr / freq)); }
+
+// ---------- legato ----------
+/** Yay, nefes ve sesle çalınan tınılar: art arda notalar yeniden basılmadan bağlanır */
+export const LEGATO_KINDS = new Set(['bowed', 'wind', 'reed', 'brass', 'choir']);
+export const isLegato = timbre => !!TIMBRES[timbre] && LEGATO_KINDS.has(TIMBRES[timbre].kind);
+
+/**
+ * Çalınacak sesleri legato cümlelerine ayırır. Legato tınılı partide, bir nota bir öncekinin bittiği yerde
+ * (çalınış boşluğu notanın %8'inden az) başlıyorsa aynı cümleye girer: tek ses, perde notadan notaya geçer.
+ * Staccato (kısa çalınan), akor, iki sesin aynı anda başlayan notaları ve glissandolu notalar ayrı basılır.
+ * notes: performNotes().notes; timbres: parti id → tını. Döndürür: [{ notes: [...], end }]
+ */
+export function legatoLines(notes, timbres = {}) {
+  const lines = [];
+  const byPart = new Map();
+  for (const n of notes) {
+    if (!byPart.has(n.part)) byPart.set(n.part, []);
+    byPart.get(n.part).push(n);
+  }
+  for (const [part, ns] of byPart) {
+    if (!isLegato(timbres[part] || 'piano')) { for (const n of ns) lines.push({ notes: [n], end: n.start + n.dur }); continue; }
+    const sorted = ns.slice().sort((a, b) => a.start - b.start);
+    const together = n => sorted.some(m => m !== n && Math.abs(m.start - n.start) < 0.005);
+    const open = [];
+    for (const n of sorted) {
+      if (n.glide || together(n)) { lines.push({ notes: [n], end: n.start + n.dur }); continue; }
+      const ln = open.find(l => {
+        const last = l.notes[l.notes.length - 1];
+        const span = n.start - last.start, gap = n.start - l.end;
+        return span > 0.005 && gap >= -0.03 && gap <= 0.02 + 0.08 * span;
+      });
+      if (ln) { ln.notes.push(n); ln.end = Math.max(ln.end, n.start + n.dur); }
+      else { const l = { notes: [n], end: n.start + n.dur }; open.push(l); lines.push(l); }
+    }
+  }
+  return lines;
+}

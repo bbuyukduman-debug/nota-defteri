@@ -1,7 +1,7 @@
 // Web Audio ile çevrimdışı ses: her parti çalgısının sentez tınısıyla çalar (timbres.js). İndirilen örnek yok.
 // Perdeler kesirli MIDI sayısıdır (koma sesleri), osilatörlerde ve tel dalgalarında tam Hz'e çevrilir.
 import { timeMap, performNotes } from './perform.js';
-import { TIMBRES, PLUCK, pluckWave, pluckPeriod } from './timbres.js';
+import { TIMBRES, PLUCK, pluckWave, pluckPeriod, legatoLines } from './timbres.js';
 export { timeMap };
 
 let ctx = null;
@@ -70,12 +70,25 @@ function noiseSource(c, start) {
   return src;
 }
 
-/** Osilatör: perde, glissando (glide: { to, from }) ve çarpan (harmonik) */
-function osc(c, type, midi, start, dur, glide, mul = 1, cents = 0) {
+/**
+ * Osilatör: perde, glissando (glide: { to, from }) ve çarpan (harmonik).
+ * path: legato cümlesinin sonraki notaları [{ t, midi, vel }]; perde her notada kısa bir geçişle (port sn) değişir,
+ * ses yeniden basılmaz.
+ */
+function osc(c, type, midi, start, dur, glide, mul = 1, cents = 0, path = null, port = 0.04) {
   const o = c.createOscillator();
   if (typeof type === 'string') o.type = type; else o.setPeriodicWave(type);
   const f0 = freq(midi) * mul;
   o.frequency.setValueAtTime(f0, start);
+  if (path) {
+    let prev = midi, prevT = start;
+    for (const s of path) {
+      const pt = Math.min(port, (s.t - prevT) * 0.4);
+      o.frequency.setValueAtTime(freq(prev) * mul, s.t - pt);
+      o.frequency.exponentialRampToValueAtTime(freq(s.midi) * mul, s.t);
+      prev = s.midi; prevT = s.t;
+    }
+  }
   if (glide) {
     o.frequency.setValueAtTime(f0, start + dur * glide.from);
     o.frequency.linearRampToValueAtTime(freq(glide.to) * mul, start + dur);
@@ -99,12 +112,16 @@ function vibrato(c, oscs, start, stop, rate, depth, delay) {
   return [lfo];
 }
 
-/** Gürlük zarfı: atak, isteğe bağlı düşüş (sus seviyesine), bitişte salıverme */
-function envelope(g, start, end, { a, peak, sus = 1, d = 0.3, r = 0.1 }) {
+/**
+ * Gürlük zarfı: atak, isteğe bağlı düşüş (sus seviyesine), bitişte salıverme.
+ * path (legato): her notada gürlük o notanın vuruş gücüne yumuşakça geçer (yeniden atak yok); vel: ilk notanın gücü
+ */
+function envelope(g, start, end, { a, peak, sus = 1, d = 0.3, r = 0.1, path = null, vel = 1 }) {
   const at = Math.min(a, Math.max(0.005, (end - start) * 0.5));
   g.setValueAtTime(0.0001, start);
   g.linearRampToValueAtTime(peak, start + at);
   if (sus < 1) g.setTargetAtTime(peak * sus, start + at, d);
+  if (path) for (const s of path) if (s.t > start + at) g.setTargetAtTime(peak * sus * Math.min(1.5, s.vel / Math.max(0.1, vel)), s.t, 0.06);
   g.setTargetAtTime(0.0001, end, r);
   return end + r * 7;
 }
@@ -191,6 +208,22 @@ function pluck(c, out, midi, start, dur, vel, glide, t) {
   }
   const rate = f / item.freq;
   const srcs = [];
+  // gövde: rezonanslar ve üst sınır
+  const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = p.lp; lp.Q.value = 0.5;
+  let node = lp;
+  for (const [fr, q, db] of p.body) {
+    const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = fr; pk.Q.value = q; pk.gain.value = db;
+    node.connect(pk); node = pk;
+  }
+  node.connect(out);
+  if (p.pick) { // mızrap: kısa, tiz gürültü vuruşu
+    const n = noiseSource(c, start);
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.frequency.value = 2600; bp.Q.value = 0.9;
+    const g = c.createGain();
+    g.gain.setValueAtTime(p.pick, start); g.gain.setTargetAtTime(0.0001, start, 0.006);
+    n.connect(bp).connect(g).connect(out);
+    srcs.push(n);
+  }
   const courses = p.course === 3 ? [-1.5, 0, 1.6] : p.course === 2 ? [-1.2, 1.2] : [0];
   courses.forEach((cents, i) => {
     const src = c.createBufferSource();
@@ -202,7 +235,7 @@ function pluck(c, out, midi, start, dur, vel, glide, t) {
       src.playbackRate.linearRampToValueAtTime(r0 * freq(glide.to) / f, start + dur);
     }
     const g = c.createGain(); g.gain.value = 1 / Math.sqrt(courses.length);
-    src.connect(g).connect(out);
+    src.connect(g).connect(lp);
     src.start(start + i * 0.0015);
     srcs.push(src);
   });
@@ -213,39 +246,54 @@ function pluck(c, out, midi, start, dur, vel, glide, t) {
   return { srcs, stop: Math.min(start + item.buf.duration + 0.05, end + r * 7) };
 }
 
-const BOWED = { // a: atak; lp: gövde süzgeci (f0 katı, üst sınır Hz); peak: gövde rezonansı; vib: [hız, sent, gecikme]
-  violin: { a: 0.07, lp: 9000, body: [2800, 3, 4], vib: [5.6, 12, 0.18], gain: 1 },
-  viola: { a: 0.08, lp: 6500, body: [1800, 2.5, 4], vib: [5.3, 11, 0.2], gain: 1 },
-  cello: { a: 0.1, lp: 4500, body: [900, 2, 5], vib: [5, 10, 0.22], gain: 1.1 },
-  contrabass: { a: 0.13, lp: 2600, body: [400, 2, 5], vib: [4.6, 7, 0.25], gain: 1.3 },
-  strings: { a: 0.16, lp: 6000, body: [1500, 1.5, 3], vib: [5.4, 6, 0.15], gain: 0.9, ens: true },
-  kemence: { a: 0.045, lp: 7000, body: [1600, 4, 9], vib: [6.4, 18, 0.12], gain: 0.9 },
+// a: atak; lp: üst sınır (Hz); body: gövde rezonansları [Hz, Q, dB]; vib: [hız, sent, gecikme]; bow: yay sürtünmesi;
+// port: legato geçiş süresi (sn)
+const BOWED = {
+  violin: { a: 0.08, lp: 9000, body: [[290, 1.5, 3], [1000, 1.2, 2], [2800, 2, 4]], vib: [5.6, 12, 0.18], bow: 0.025, port: 0.035, gain: 1 },
+  viola: { a: 0.09, lp: 6500, body: [[230, 1.5, 3], [1800, 2, 4]], vib: [5.3, 11, 0.2], bow: 0.022, port: 0.04, gain: 1 },
+  cello: { a: 0.1, lp: 4500, body: [[180, 1.5, 3], [900, 2, 4]], vib: [5, 10, 0.22], bow: 0.02, port: 0.045, gain: 1.1 },
+  contrabass: { a: 0.13, lp: 2600, body: [[100, 1.5, 3], [400, 2, 4]], vib: [4.6, 7, 0.25], bow: 0.015, port: 0.05, gain: 1.3 },
+  strings: { a: 0.16, lp: 6000, body: [[300, 1, 2], [1500, 1.5, 3]], vib: [5.4, 6, 0.15], bow: 0.012, port: 0.05, gain: 0.9, ens: true },
+  // kemençe: kemana yakın, sürekli yay; daha dar gövde (genizden ses), Türk mûsikîsindeki kaydırmalı geçişler biraz daha uzun
+  kemence: { a: 0.09, lp: 7500, body: [[450, 1.5, 3], [1350, 2, 5], [3000, 2, 3]], vib: [5.8, 13, 0.22], bow: 0.03, port: 0.06, gain: 0.95 },
 };
-function bowed(c, out, midi, start, dur, vel, glide, t) {
+function bowed(c, out, midi, start, dur, vel, glide, t, path) {
   const p = BOWED[t];
   const end = start + dur;
   const stop = end + 0.6;
   const det = p.ens ? [-8, 0, 7] : [0];
-  const srcs = det.map(d => osc(c, wave(c, 'bowed'), midi, start, dur, glide, 1, d));
+  const srcs = det.map(d => osc(c, wave(c, 'bowed'), midi, start, dur, glide, 1, d, path, p.port));
   const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(p.lp, freq(midi) * 14); lp.Q.value = 0.5;
-  const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = p.body[0]; pk.Q.value = p.body[1]; pk.gain.value = p.body[2];
+  let node = lp;
+  for (const [f, q, db] of p.body) {
+    const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = f; pk.Q.value = q; pk.gain.value = db;
+    node.connect(pk); node = pk;
+  }
+  node.connect(out);
   const mix = c.createGain(); mix.gain.value = 1 / Math.sqrt(det.length);
   srcs.forEach(o => o.connect(mix));
-  mix.connect(lp).connect(pk).connect(out);
-  srcs.push(...vibrato(c, srcs, start, stop, ...p.vib));
-  envelope(out.gain, start, end, { a: p.a, peak: 0.2 * vel * p.gain, sus: 0.85, d: 0.4, r: 0.12 });
+  mix.connect(lp);
+  // yay sürtünmesi: yüksek frekanslı hafif gürültü
+  const n = noiseSource(c, start);
+  const hp = c.createBiquadFilter(); hp.type = 'bandpass'; hp.frequency.value = 3500; hp.Q.value = 0.7;
+  const ng = c.createGain(); ng.gain.value = p.bow;
+  n.connect(hp).connect(ng).connect(out);
+  srcs.push(n);
+  srcs.push(...vibrato(c, srcs.slice(0, det.length), start, stop, ...p.vib));
+  envelope(out.gain, start, end, { a: p.a, peak: 0.2 * vel * p.gain, sus: 0.85, d: 0.4, r: 0.12, path, vel });
   return { srcs, stop };
 }
 
 const WIND = {
-  flute: { a: 0.05, breath: 0.05, chiff: 0.25, vib: [5.2, 10, 0.25], scoop: 0, gain: 0.75 },
-  ney: { a: 0.1, breath: 0.16, chiff: 0.5, vib: [4.8, 9, 0.35], scoop: -30, gain: 0.8 },
+  flute: { a: 0.05, breath: 0.05, air: 0.01, chiff: 0.25, vib: [5.2, 10, 0.25], scoop: 0, port: 0.03, gain: 0.75 },
+  // ney: nefesli, hafif boğuk; ses pesten gelip oturur, notalar arasında kaydırarak geçer
+  ney: { a: 0.12, breath: 0.2, air: 0.05, chiff: 0.35, vib: [4.6, 8, 0.4], scoop: -35, port: 0.055, gain: 0.8 },
 };
-function wind(c, out, midi, start, dur, vel, glide, t) {
+function wind(c, out, midi, start, dur, vel, glide, t, path) {
   const p = WIND[t];
   const end = start + dur, stop = end + 0.6;
   const f0 = freq(midi);
-  const o = osc(c, wave(c, t), midi, start, dur, glide);
+  const o = osc(c, wave(c, t), midi, start, dur, glide, 1, 0, path, p.port);
   if (p.scoop) { // ney: ses biraz pesten gelip perdesine oturur
     o.detune.setValueAtTime(p.scoop, start);
     o.detune.linearRampToValueAtTime(0, start + 0.09);
@@ -260,9 +308,13 @@ function wind(c, out, midi, start, dur, vel, glide, t) {
   ng.gain.linearRampToValueAtTime(p.chiff, start + 0.02);
   ng.gain.setTargetAtTime(p.breath, start + 0.02, 0.05);
   n.connect(bp).connect(ng).connect(out);
+  // hava sesi: geniş bantlı, tiz üfleme hışırtısı
+  const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 4000;
+  const ag = c.createGain(); ag.gain.value = p.air;
+  n.connect(hp).connect(ag).connect(out);
   srcs.push(n);
   srcs.push(...vibrato(c, [o], start, stop, ...p.vib));
-  envelope(out.gain, start, end, { a: p.a, peak: 0.24 * vel * p.gain, sus: 0.9, d: 0.5, r: 0.08 });
+  envelope(out.gain, start, end, { a: p.a, peak: 0.24 * vel * p.gain, sus: 0.9, d: 0.5, r: 0.08, path, vel });
   return { srcs, stop };
 }
 
@@ -272,22 +324,22 @@ const REED = {
   bassoon: { w: 'bassoon', a: 0.04, lp: 6, vib: [4.6, 4, 0.3], gain: 0.9 },
   sax: { w: 'sax', a: 0.03, lp: 9, vib: [5.5, 12, 0.3], gain: 0.8 },
 };
-function reed(c, out, midi, start, dur, vel, glide, t) {
+function reed(c, out, midi, start, dur, vel, glide, t, path) {
   const p = REED[t];
   const end = start + dur, stop = end + 0.6;
-  const o = osc(c, wave(c, p.w), midi, start, dur, glide);
+  const o = osc(c, wave(c, p.w), midi, start, dur, glide, 1, 0, path, 0.025);
   const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = Math.min(8000, freq(midi) * p.lp);
   o.connect(lp).connect(out);
   const srcs = [o, ...vibrato(c, [o], start, stop, ...p.vib)];
-  envelope(out.gain, start, end, { a: p.a, peak: 0.24 * vel * p.gain, sus: 0.9, d: 0.4, r: 0.06 });
+  envelope(out.gain, start, end, { a: p.a, peak: 0.24 * vel * p.gain, sus: 0.9, d: 0.4, r: 0.06, path, vel });
   return { srcs, stop };
 }
 
-function brass(c, out, midi, start, dur, vel, glide, t) {
+function brass(c, out, midi, start, dur, vel, glide, t, path) {
   const horn = t === 'horn';
   const end = start + dur, stop = end + 0.6;
   const f0 = freq(midi);
-  const o = osc(c, 'sawtooth', midi, start, dur, glide);
+  const o = osc(c, 'sawtooth', midi, start, dur, glide, 1, 0, path, 0.03);
   const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.Q.value = horn ? 0.4 : 1.2;
   // parlaklık nefesle açılır: süzgeç atakta yükselir, sonra oturur
   const open = Math.min(9000, f0 * (horn ? 3 : 4 + 4 * Math.min(1, vel)));
@@ -296,16 +348,16 @@ function brass(c, out, midi, start, dur, vel, glide, t) {
   lp.frequency.linearRampToValueAtTime(open, start + (horn ? 0.09 : 0.05));
   lp.frequency.setTargetAtTime(settle, start + 0.1, 0.2);
   o.connect(lp).connect(out);
-  envelope(out.gain, start, end, { a: horn ? 0.07 : 0.035, peak: 0.2 * vel * (horn ? 1.2 : 1), sus: 0.85, d: 0.3, r: 0.07 });
+  envelope(out.gain, start, end, { a: horn ? 0.07 : 0.035, peak: 0.2 * vel * (horn ? 1.2 : 1), sus: 0.85, d: 0.3, r: 0.07, path, vel });
   return { srcs: [o], stop };
 }
 
-function choir(c, out, midi, start, dur, vel, glide) {
+function choir(c, out, midi, start, dur, vel, glide, t, path) {
   const end = start + dur, stop = end + 0.8;
   const male = midi < 57;
   // "aa" ünlüsünün formantları (Hz, göreli kazanç, Q)
   const F = male ? [[700, 1, 6], [1150, 0.5, 8], [2600, 0.22, 10]] : [[850, 1, 6], [1250, 0.45, 8], [2950, 0.2, 10]];
-  const srcs = [-7, 6].map(d => osc(c, wave(c, 'voice'), midi, start, dur, glide, 1, d));
+  const srcs = [-7, 6].map(d => osc(c, wave(c, 'voice'), midi, start, dur, glide, 1, d, path, 0.05));
   const mix = c.createGain(); mix.gain.value = 0.7;
   srcs.forEach(o => o.connect(mix));
   for (const [fr, g, q] of F) {
@@ -318,7 +370,7 @@ function choir(c, out, midi, start, dur, vel, glide) {
   const bg = c.createGain(); bg.gain.value = 0.5;
   mix.connect(body).connect(bg).connect(out);
   srcs.push(...vibrato(c, srcs.slice(), start, stop, 5, 14, 0.3));
-  envelope(out.gain, start, end, { a: 0.12, peak: 0.22 * vel, sus: 0.9, d: 0.5, r: 0.15 });
+  envelope(out.gain, start, end, { a: 0.12, peak: 0.22 * vel, sus: 0.9, d: 0.5, r: 0.15, path, vel });
   return { srcs, stop };
 }
 
@@ -326,15 +378,16 @@ const BUILD = { piano, organ, mallet, timpani: mallet, pluck, bowed, wind, reed,
 
 /**
  * Bir nota: verilen bağlamda (canlı ya da OfflineAudioContext) dest'e bağlı ses kurar.
- * timbre: TIMBRES anahtarı (bilinmeyende piyano). Döndürür: { srcs, out }
+ * timbre: TIMBRES anahtarı (bilinmeyende piyano). path: legato cümlesinin sonraki notaları [{ t, midi, vel }]
+ * (yalnız legato tınılarda; dur bütün cümlenin süresidir). Döndürür: { srcs, out }
  */
-export function renderNote(c, dest, timbre, midi, start, dur, vel = 0.8, glide = null) {
+export function renderNote(c, dest, timbre, midi, start, dur, vel = 0.8, glide = null, path = null) {
   const t = TIMBRES[timbre] ? timbre : 'piano';
   const kind = t === 'timpani' ? 'timpani' : TIMBRES[t].kind;
   const out = c.createGain();
   out.gain.value = 0;
   out.connect(dest);
-  const v = BUILD[kind](c, out, midi, start, dur, vel, glide, t);
+  const v = BUILD[kind](c, out, midi, start, dur, vel, glide, t, path && path.length ? path : null);
   // kurucuların kendisi başlatmadığı kaynaklar burada başlar (başlamış olanlarda start hata verir, geçilir)
   for (const s of v.srcs) {
     try { s.start(start); } catch (e) { /* zaten başladı */ }
@@ -343,8 +396,8 @@ export function renderNote(c, dest, timbre, midi, start, dur, vel = 0.8, glide =
   return { srcs: v.srcs, out };
 }
 
-function voice(midi, start, dur, vel = 0.8, glide = null, timbre = 'piano', dest = master) {
-  const v = renderNote(ctx, dest, timbre, midi, start, dur, vel, glide);
+function voice(midi, start, dur, vel = 0.8, glide = null, timbre = 'piano', dest = master, path = null) {
+  const v = renderNote(ctx, dest, timbre, midi, start, dur, vel, glide, path);
   active.push(v);
   v.srcs[0].onended = () => { active = active.filter(a => a !== v); };
   return v;
@@ -377,7 +430,11 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
   // bir geçişi (offset saniye sonra) zamanla
   const schedule = offset => {
     const base = t0 + offset;
-    for (const n of perf.notes) voice(n.midi, base + n.start, n.dur, n.vel, n.glide, timbres[n.part] || 'piano', bus);
+    for (const ln of legatoLines(perf.notes, timbres)) {
+      const n = ln.notes[0], t = timbres[n.part] || 'piano';
+      const path = ln.notes.slice(1).map(m => ({ t: base + m.start, midi: m.midi, vel: m.vel }));
+      voice(n.midi, base + n.start, ln.end - n.start, n.vel, n.glide, t, bus, path);
+    }
     for (const t of perf.timeline) timeline.push({ start: base + t.start, end: base + t.end, ids: t.ids });
   };
   // döngü: geçiş bitmeden bir sonrakini kesintisiz zamanla
