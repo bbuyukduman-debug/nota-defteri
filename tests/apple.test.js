@@ -45,5 +45,20 @@ const durs = st => { const r = recognizeGroup(st, { notes: [], symbols: [], pd, 
   check('başın solundan çıkan sap: iki sekizlik', durs(st), ['8', '8']);
 }
 
+// dört aşağı saplı onaltılık: ikinci sap ~38° yatık ve tepesinde geri dönülmüş kanca var, son başın sapı ~1 aralık solda
+{
+  const st = [blob(10.3, 2.1), blob(12.6, 1.6), blob(14.4, 2.2), blob(16.7, 2.5),
+    line([10.1, 2.7], [10.5, 4.7]), path([[11.9, 3.0], [11.95, 2.3], [12.1, 2.7], [12.9, 3.6], [13.6, 4.6]]), line([14.0, 2.9], [14.4, 5.0]), line([15.35, 3.3], [15.45, 5.0]),
+    line([10.0, 5.3], [15.4, 4.3]), line([10.4, 6.0], [15.5, 5.0])];
+  check('yatık ve kancalı sap: dört onaltılık', durs(st), ['16', '16', '16', '16']);
+}
+// iki aşağı saplı sekizlik: ikinci başı nokta kadar küçük, sapının tepesinin sağ üstünde
+{
+  const st = [blob(101.5, 2.0), line([101.0, 2.6], [101.0, 4.7]), ring(103.55, 1.5, 0.18, 0.12, 2.5), line([102.5, 2.3], [102.6, 4.3]), line([100.8, 5.0], [103.3, 4.1])];
+  check('nokta kadar küçük baş: iki sekizlik', durs(st), ['8', '8']);
+}
+// başı olan notanın sağındaki nokta yine uzatma noktası (küçük baş sayılmaz)
+check('uzatma noktası korunur', durs([blob(10, 2.5), line([10.3, 2.4], [10.3, 0]), ring(10.9, 2.5, 0.08, 0.08, 2)]), ['q.']);
+
 console.log(`Apple kaydı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

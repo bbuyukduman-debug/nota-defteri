@@ -154,7 +154,7 @@ function classifyPart(pts, strokeIndex) {
 
 /** Uçlarındaki kısa kancalar (her uçta en çok 0,7 aralık ve yolun dörtte biri) atılınca düz, dikeye en çok 30° yatık
  *  ve en az 1,4 aralık boyunda kalan gövde; yoksa null */
-function hookedLine(pts) {
+function hookedLine(pts, maxDeg = 30) {
   const L = len(pts), cap = Math.min(0.7, 0.25 * L), cum = [0];
   for (let i = 1; i < pts.length; i++) cum.push(cum[i - 1] + Math.hypot(pts[i].x - pts[i - 1].x, pts[i].y - pts[i - 1].y));
   let best = null;
@@ -162,7 +162,7 @@ function hookedLine(pts) {
     for (let j = pts.length - 1; j > i && L - cum[j] <= cap; j--) {
       const a = pts[i], b = pts[j], segL = cum[j] - cum[i];
       const dx = Math.abs(b.x - a.x), dy = Math.abs(b.y - a.y);
-      if (segL <= 0 || dy < 1.4 || dx > Math.tan(30 * Math.PI / 180) * dy) continue;
+      if (segL <= 0 || dy < 1.4 || dx > Math.tan(maxDeg * Math.PI / 180) * dy) continue;
       if (Math.hypot(dx, dy) / segL < 0.95) continue;
       if (!best || segL > best.segL) best = { i, j, segL };
     }
@@ -1833,6 +1833,60 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     headStem.set(pick, stem); stems.push(stem); used.add(v);
   }
 
+  // üçüncü geçiş: kirişli grupta (en az iki sap eşleşmiş, hepsi aynı yönde) boşta kalan başlar ve sap adayları sayıca eşitse
+  // soldan sağa eşleşir. Sap adayı dikeyden 42°'ye kadar yatık da olabilir (ucunda kanca kalmışsa gövdesi alınır);
+  // baş sapın ucundan ~1,6 aralığa kadar kayık durabilir (Apple kaydı K-BHZ3 10.12: başlar sapların sağına kayıyor)
+  // Tek sap eşleşmişse de olur: bir kiriş çizgisi hem o sapın hem boştaki sap adayının ucundan geçiyorsa.
+  // Nokta kadar küçük yazılmış baş (nokta ya da minik kıvrım) da burada baş olur: boştaki sapın baş tarafındaki ucunda durmalı
+  // (yanında başı olan notanın uzatma noktası, başın üstü/altındaki staccato bu eşleşmeye girmez: onların sapı boşta değil)
+  const longLines = prims.filter(q => !used.has(q) && ['hline', 'diag', 'curve'].includes(q.kind) && q.box.w >= 1.2 && q.box.h < 0.7 * q.box.w);
+  if (stems.length >= 1 && stems.every(t => t.dir === stems[0].dir)) {
+    const dir = stems[0].dir;
+    const freeH = heads.filter(h => !headStem.has(h) && h.filled);
+    const body = p => {
+      if (used.has(p) || p.box.h < 1.2 || p.box.h > 3.9) return null;
+      if (vlines.includes(p) || shortCurves.includes(p)) return p.pts;
+      if (p.kind === 'diag' && p.box.h >= 1.4 && p.box.w <= Math.tan(42 * Math.PI / 180) * p.box.h) return p.pts;
+      if (p.kind === 'curve' && p.box.w <= p.box.h) {
+        // en üst ile en alt nokta arasındaki gövde (uçta geri dönülmüş kanca atılır)
+        let i = 0, j = 0;
+        p.pts.forEach((q, k) => { if (q.y < p.pts[i].y) i = k; if (q.y > p.pts[j].y) j = k; });
+        const b = p.pts.slice(Math.min(i, j), Math.max(i, j) + 1);
+        if (b.length < 5) return null;
+        const dx = Math.abs(b[b.length - 1].x - b[0].x), dy = Math.abs(b[b.length - 1].y - b[0].y);
+        return dy >= 1.2 && dx <= Math.tan(42 * Math.PI / 180) * dy && Math.hypot(dx, dy) / len(b) >= 0.93 ? b : null;
+      }
+      return null;
+    };
+    const freeV = prims.map(p => ({ p, b: body(p) })).filter(x => x.b).sort((a, b) => a.p.box.cx - b.p.box.cx);
+    const ends = b => { const top = b.reduce((m, q) => (q.y < m.y ? q : m)), bot = b.reduce((m, q) => (q.y > m.y ? q : m)); return dir === 'down' ? [top, bot] : [bot, top]; };
+    // tek sap varken: kiriş çizgisi o sapın ve her boştaki sap adayının uzak ucundan geçmeli
+    const beamed = x => longLines.some(q => q.box.minX - 0.6 <= Math.min(x, stems[0].tip.x) && q.box.maxX + 0.6 >= Math.max(x, stems[0].tip.x));
+    const okV = stems.length >= 2 || (freeV.length && freeV.every(v => beamed(ends(v.b)[1].x)));
+    // boştaki sap adayının baş tarafındaki ucunda duran minik leke
+    const tiny = okV ? prims.filter(q => !used.has(q) && !heads.includes(q) && (q.kind === 'dot' || (q.kind === 'curve' && q.f.maxDim <= 0.6)) &&
+      q.f.maxDim >= 0.25 && freeV.some(v => {
+        const [near] = ends(v.b);
+        return Math.abs(q.box.cx - near.x) <= 1.3 && (dir === 'down' ? q.box.maxY <= near.y + 0.2 && q.box.maxY >= near.y - 1.2 : q.box.minY >= near.y - 0.2 && q.box.minY <= near.y + 1.2);
+      })) : [];
+    const freeHs = freeH.concat(tiny).sort((a, b) => a.box.cx - b.box.cx);
+    if (okV && freeHs.length && freeHs.length === freeV.length) {
+      const pairs = freeHs.map((h, i) => {
+        const [near, far] = ends(freeV[i].b);
+        const ok = Math.abs(near.x - h.box.cx) <= 1.6 && (dir === 'down'
+          ? near.y >= h.box.minY - 0.6 && near.y <= h.box.maxY + 1.6 && far.y > h.box.maxY + 1.2
+          : near.y <= h.box.maxY + 0.6 && near.y >= h.box.minY - 1.6 && far.y < h.box.minY - 1.2);
+        return ok && { h, v: freeV[i].p, far };
+      });
+      if (pairs.every(Boolean)) for (const { h: h0, v, far } of pairs) {
+        let h = h0;
+        if (tiny.includes(h0)) { h = { ...h0, kind: 'head', filled: true }; heads.push(h); used.add(h0); }
+        const stem = { prim: v, dir, heads: [h], sx: far.x, tip: { x: far.x, y: far.y }, flags: 0, dots: 0 };
+        headStem.set(h, stem); stems.push(stem); used.add(v);
+      }
+    }
+  }
+
   // yukarı saplı notada sapın SAĞINDA, başın yukarısında kalan küçük kapalı kıvrım baş değil bayraktır
   // (sağdaki akor başı yalnız ikili aralıkta, öbür başın hemen yanında olur)
   const flagHeads = new Set();
@@ -1883,8 +1937,10 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     const [l, r] = lineEnds(p);
     return { l, r, y: x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x) };
   };
-  const beamCand = p => !used.has(p) && ['hline', 'diag', 'curve', 'restbar'].includes(p.kind) && p.box.w >= 0.45 &&
+  const beamShape = p => ['hline', 'diag', 'curve', 'restbar'].includes(p.kind) && p.box.w >= 0.45 &&
     !(p.kind === 'curve' && p.f.straight < 0.75 && !thinBand(p) && !hookedBeam(p)) && p.box.h < Math.max(0.9, 0.7 * p.box.w);
+  const beamLines = prims.filter(q => !used.has(q) && beamShape(q));
+  const beamCand = p => !used.has(p) && beamShape(p);
   // kalem kayıp sap olağandışı uzamışsa (başından ~5 aralıktan çok) ve kiriş çizgileri sapı olağan boyda kesiyorsa,
   // sapın ucu en dıştaki kirişin hizasıdır (Samsung kaydı 08.12: sap 10 aralık aşağı kaymış, kirişler ortada kalmıştı)
   for (const s of stems) {
@@ -1917,10 +1973,14 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       if (ins(s)) return true;
       const inner = stems.filter(ins).map(t => t.tip.x);
       if (!inner.length) return true;
-      const left = s.tip.x < lx, gap = left ? lx - s.tip.x : s.tip.x - rx;
+      const left = s.tip.x < lx;
+      // o sapa varan başka bir kiriş çizgisine göre bu çizginin ucu ne kadar içeride (yalnız bir ucu kısa çizilmiş ana kiriş değil)
+      const reach = beamLines.filter(q => q !== p && q.box.w >= 1.2 && (left ? q.box.minX <= s.tip.x + 0.4 : q.box.maxX >= s.tip.x - 0.4));
+      if (!reach.length) return true;
+      const shift = left ? lx - Math.min(...reach.map(q => q.box.minX)) : Math.max(...reach.map(q => q.box.maxX)) - rx;
       const near = left ? Math.min(...inner) : Math.max(...inner), far = left ? Math.max(...inner) : Math.min(...inner);
       const overshoot = left ? rx - far : far - lx;
-      return !(gap >= 0.5 * Math.abs(near - s.tip.x) && overshoot >= 0.5);
+      return !(shift >= 0.5 * Math.abs(near - s.tip.x) && overshoot >= 0.5);
     };
     const hitAt = out => stems.filter(s => s.tip.x >= L.l.x - m && s.tip.x <= L.r.x + m && beyondOk(s) && inBeamZone(s, L.y(Math.max(L.l.x, Math.min(L.r.x, s.tip.x))), out));
     let hit = hitAt(0.8);
