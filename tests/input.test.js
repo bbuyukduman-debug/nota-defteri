@@ -1,5 +1,5 @@
 // Kalem girişi: silgi ucu ve yan tuş (S Pen vb.) silgi sayılır; normal kalem ve parmak yazar.
-import { penButtonErase, BARREL_HOVER_MS } from '../js/input.js';
+import { penButtonErase, BARREL_HOVER_MS, freshEvents } from '../js/input.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -17,6 +17,15 @@ check('havadaki tuş yalnız değmede sayılır', penButtonErase(ev({ type: 'poi
 check('parmak yazar/kaydırır', penButtonErase(ev({ pointerType: 'touch', buttons: 2 })), false);
 check('fare sağ tuş siler', penButtonErase(ev({ pointerType: 'mouse', button: 2, buttons: 2 })), true);
 check('fare sol tuş yazar', penButtonErase(ev({ pointerType: 'mouse' })), false);
+
+// iPad Safari: getCoalescedEvents önceki olayın noktalarını yeniden gönderir; çizgi ileri geri titremesin
+const pt = (i) => ({ clientX: 100 + i * 1.5, clientY: 200 + i * 0.75, timeStamp: 1000 + i * 4 });
+const mv = (idx) => { const c = idx.map(pt), last = c[c.length - 1]; return { ...last, getCoalescedEvents: () => c }; };
+const run = (batches) => { const seen = {}; return batches.flatMap(b => freshEvents(mv(b), seen)).map(c => c.timeStamp); };
+check('Safari: tekrar gelen 4 nokta atlanır', run([[0, 1, 2, 3], [0, 1, 2, 3, 4, 5, 6, 7], [4, 5, 6, 7, 8, 9, 10, 11]]), [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11].map(i => 1000 + i * 4));
+check('Chrome: tekrarsız olaylar olduğu gibi', run([[0, 1], [2, 3, 4], [5]]), [0, 1, 2, 3, 4, 5].map(i => 1000 + i * 4));
+check('aynı zamanlı ama yeni yerdeki nokta alınır', (() => { const seen = {}; freshEvents({ ...pt(0) }, seen); return freshEvents({ clientX: 300, clientY: 300, timeStamp: 1000 }, seen).length; })(), 1);
+check('birleştirilmiş olay yoksa olayın kendisi', freshEvents({ ...pt(2), getCoalescedEvents: () => [] }, {}).length, 1);
 
 console.log(`input: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

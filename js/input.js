@@ -16,3 +16,32 @@ export function penButtonErase(e, barrelAt = 0, now = Date.now()) {
   if (e.pointerType === 'mouse' && (e.button === 2 || (e.buttons & 2))) return true;
   return false;
 }
+
+/** Bir çizgide son kaç noktanın tutulacağı (Safari'nin yeniden gönderdiği noktaları tanımak için) */
+export const SEEN_KEEP = 10;
+
+/**
+ * pointermove olayının çizgiye eklenecek yeni noktaları (birleştirilmiş olaylar dahil).
+ * iPad Safari, getCoalescedEvents ile önceki olayda gelen noktaları yeniden gönderiyor
+ * (veri toplama, 2026-12-10: noktaların %46'sı tekrar, çizgi ileri geri titriyordu).
+ * Zamanı daha önce gelenden eski olanlar ve son birkaç noktayla birebir aynı olanlar atlanır.
+ * seen: çizgiye özel durum ({ ts, recent }); ilk çağrıda boş bir nesne verin.
+ */
+export function freshEvents(e, seen) {
+  const list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
+  const evs = list.length ? list : [e];
+  if (!seen.recent) seen.recent = [];
+  const out = [];
+  let maxTs = seen.ts;
+  for (const ce of evs) {
+    const ts = ce.timeStamp;
+    if (seen.ts != null && ts < seen.ts) continue;
+    if (seen.recent.some(([x, y]) => x === ce.clientX && y === ce.clientY)) continue;
+    out.push(ce);
+    seen.recent.push([ce.clientX, ce.clientY]);
+    if (seen.recent.length > SEEN_KEEP) seen.recent.shift();
+    if (maxTs == null || ts > maxTs) maxTs = ts;
+  }
+  seen.ts = maxTs;
+  return out;
+}

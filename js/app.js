@@ -30,7 +30,7 @@ import { fillIcons, setButton } from './icons.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
-import { penButtonErase } from './input.js';
+import { penButtonErase, freshEvents } from './input.js';
 import { PALETTE_TABS, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
@@ -1034,9 +1034,8 @@ svg.addEventListener('pointermove', e => {
     render();
     return;
   }
-  const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
   let attr = current.el.getAttribute('points');
-  for (const ce of (evs.length ? evs : [e])) {
+  for (const ce of freshEvents(e, current.seen ||= {})) {
     const pt = eventPoint(ce, current.rect);
     const last = current.pts[current.pts.length - 1];
     if (Math.hypot(pt.x - last.x, pt.y - last.y) < 0.03) continue;

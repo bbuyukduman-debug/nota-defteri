@@ -4,6 +4,7 @@
 import { glyphSvg } from './accidentals.js';
 import { restSvg } from './render.js';
 import { kvGet, kvSet } from './kv.js';
+import { freshEvents } from './input.js';
 
 const KEY = 'nd.samples';
 const ROUNDS = 10; // önerilen tur sayısı (her tur her işareti bir kez sorar)
@@ -239,8 +240,7 @@ export function openCollect(env) {
   });
   svg.addEventListener('pointermove', e => {
     if (!cur || e.pointerId !== cur.id) return;
-    const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e];
-    for (const ev of (evs.length ? evs : [e])) {
+    for (const ev of freshEvents(e, cur.seen ||= {})) {
       const p = toLocal(ev), q = cur.pts[cur.pts.length - 1];
       if (Math.hypot(p.x - q.x, p.y - q.y) >= 0.03) cur.pts.push(p);
     }
