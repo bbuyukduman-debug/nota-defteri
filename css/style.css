@@ -527,6 +527,10 @@ dialog.askdlg[open] { animation: introin .16s ease-out; }
 
 /* partiler penceresi */
 dialog#partsDlg { width: min(640px, calc(100% - 24px)); }
+dialog#printDlg { width: min(480px, calc(100% - 24px)); }
+.printchoices { display: grid; gap: 6px; margin: 8px 0; }
+.printchoices button { text-align: left; padding: 10px 12px; }
+.printchoices small { display: block; opacity: .7; font-size: 12px; }
 #partsDlg h3 { margin: 10px 0 4px; font-size: 16px; }
 .partrows, .grouprows { display: grid; gap: 6px; margin: 6px 0; }
 .prow, .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
@@ -544,3 +548,5 @@ dialog#partsDlg { width: min(640px, calc(100% - 24px)); }
 .partadd { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; }
 .partadd select { flex: 1; }
 .partadd button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+#print .printsvg .pname { font: 1.45px Georgia, "Times New Roman", serif; fill: #000; }
+#print .printpart { position: absolute; left: 15mm; top: 7mm; font: italic 11pt Georgia, "Times New Roman", serif; color: #000; }

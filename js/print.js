@@ -9,7 +9,8 @@ import { renderSheet, zonesFor, SYS_H, STAFF_TOP, CLEF_END, VERSE_GAP } from './
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
 import { lyricChars, versesOf } from './lyrics.js';
-import { isHeaderKeysig, clefAt, moveKeyAccs, beatsOf } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, beatsOf, isMultiDoc, isGlobal } from './model.js';
+import { staffRows, partName } from './parts.js';
 
 const PAGE_H = 297;                        // A4 (mm)
 const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
@@ -329,6 +330,12 @@ export function balancePages(pages, usable, titleBlock, minGap) {
 }
 
 export function printDoc(doc, container) {
+  if (isMultiDoc(doc)) {
+    // çok partili: tek görünen parti kendi parti nüshası olarak, birden çoksa partisyon olarak dizilir
+    const vis = (doc.parts || []).filter(p => !p.hidden);
+    if (vis.length === 1 && doc.parts.length > 1) return printDoc(partDoc(doc, vis[0].id), container);
+    return printScore(doc, container);
+  }
   const pdoc = buildPrintDoc(doc);
   const res = renderSheet(pdoc, W, { showInk: false });
 
@@ -340,9 +347,14 @@ export function printDoc(doc, container) {
     const no = pdoc.measureNos[i];
     let svgBody = res.staffSvgs[i] + res.staffHeads[i];
     if (i > 0 && no) svgBody += `<g transform="translate(0 ${i * SYS_H + STAFF_TOP})"><text class="measno" x="0.6" y="-1.3">${no}</text></g>`;
-    return { svg: svgBody, y0: i * SYS_H + STAFF_TOP + top, h: bot - top, mm: (bot - top) * SPACE_MM };
+    return { svg: svgBody, y0: i * SYS_H + STAFF_TOP + top, h: bot - top, mm: (bot - top) * SPACE_MM, x0: 0, w: W };
   });
+  paginate(doc, lines, container);
+  return pdoc;
+}
 
+/** Satırları (ya da partisyon sistemlerini) A4 sayfalarına diz ve #print'e yaz */
+function paginate(doc, lines, container) {
   // sayfalara böl
   const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
   const titleBlock = doc.excerpt ? 0 : kunyeHeightMm(doc); // alıntı (resim) künyesiz
@@ -367,18 +379,176 @@ export function printDoc(doc, container) {
   const gaps = pages.map(gapOf);
   if (pages.length > 1) gaps[gaps.length - 1] = Math.min(gaps[gaps.length - 1], Math.max(...gaps.slice(0, -1)));
   else if (pages[0].lines.reduce((a, l) => a + l.mm, 0) / (usable - titleBlock) < 0.6) gaps[0] = Math.min(gaps[0], 8);
+  const partLabel = doc.partLabel ? `<div class="printpart">${escHtml(doc.partLabel)}</div>` : '';
   let html = '';
   pages.forEach((pg, pi) => {
     const gap = gaps[pi];
     html += `<section class="page">`;
-    if (pg.first && !doc.excerpt) html += kunyeHtml(doc, 'printhead kunye');
+    if (pg.first && !doc.excerpt) html += partLabel + kunyeHtml(doc, 'printhead kunye');
+    else if (partLabel && !doc.excerpt) html += partLabel; // parti nüshasında her sayfanın köşesinde partinin adı
     pg.lines.forEach((l, k) => {
-      html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="0 ${l.y0.toFixed(3)} ${W} ${l.h.toFixed(3)}" width="${PAGE_W_MM}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
+      html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="${f3(l.x0)} ${l.y0.toFixed(3)} ${f3(l.w)} ${l.h.toFixed(3)}" width="${PAGE_W_MM}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
     });
     if (pages.length > 1 && !doc.excerpt) html += `<footer class="printfoot">${pi + 1} / ${pages.length}</footer>`;
     html += `</section>`;
   });
   container.innerHTML = html;
-  return pdoc;
+}
+const f3 = n => String(Math.round(n * 1000) / 1000);
+const escHtml = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+
+// ---------- çok partili: parti nüshası ve partisyon ----------
+
+/**
+ * Çok partili eserden tek partinin nüshası: partinin porteleri ve partisyon işaretleri (ölçü çizgileri, ölçü,
+ * volta, dönüş, tempo ve prova yazıları). Partinin hiç notası olmayan ölçülerine ölçü susu konur.
+ */
+export function partDoc(doc, partId) {
+  const part = (doc.parts || []).find(p => p.id === partId) || (doc.parts || [])[0];
+  const ks = doc.staves.map((st, k) => (st.part === part.id ? k : -1)).filter(k => k >= 0);
+  const map = new Map(ks.map((k, i) => [k, i]));
+  const symbols = [];
+  for (const s of doc.symbols) {
+    if (map.has(s.staff)) symbols.push({ ...s, staff: map.get(s.staff) });
+    else if (s.staff === 0 && isGlobal(s)) symbols.push({ ...s, staff: 0 });
+  }
+  const out = {
+    ...doc, staves: ks.map(k => ({ ...doc.staves[k] })), parts: [{ ...part, hidden: false, mute: false, solo: false }], groups: [],
+    symbols, partLabel: partName(part) || '',
+  };
+  const start = Math.max(...doc.staves.map((_, k) => zonesFor(doc, k).musicStart));
+  fillEmptyMeasures(out, start);
+  return out;
 }
 
+/** Notası ve susu olmayan ölçülere (her portede) ölçü susu */
+function fillEmptyMeasures(d, start) {
+  const bars = d.symbols.filter(s => s.type === 'bar' && s.staff === 0).sort((a, b) => a.x - b.x);
+  let px = start, n = 0;
+  for (const b of bars) {
+    d.staves.forEach((_, k) => {
+      if (d.symbols.some(s => s.staff === k && (s.type === 'note' || s.type === 'rest' || s.type === 'mrepeat') && s.x > px && s.x < b.x)) return;
+      d.symbols.push({ id: `mr${k}.${n}`, type: 'rest', staff: k, x: (px + b.x) / 2, dur: 'w', dots: 0, mrest: true });
+    });
+    px = b.x; n++;
+  }
+}
+
+const NAME_EM = 0.78; // parti adı harf genişliği (aralık, yaklaşık)
+const NOTEISH = new Set(['note', 'rest', 'mrepeat']);
+
+/**
+ * Partisyonun sistemleri: eser (ekrandaki ortak dizgide bütün porteler hizalı) ölçü çizgilerinden sistemlere
+ * bölünür; her sistem kendi başına çizilecek çok porteli bir belgedir (doc.print + doc.score). Gizli partiler
+ * çizilmez. Wt: satır genişliği (aralık; parti adları dahil).
+ */
+export function buildScore(doc, Wt = W) {
+  const rows = staffRows(doc);
+  const shown = rows.staffAt;
+  const start0 = Math.max(...doc.staves.map((_, k) => zonesFor(doc, k).musicStart));
+  const bars = doc.symbols.filter(s => s.type === 'bar' && s.staff === 0).sort((a, b) => a.x - b.x);
+  const measures = [];
+  let px = start0;
+  for (const b of bars) { measures.push({ x0: px, x1: b.x, width: Math.max(2, b.x - px), bar: b }); px = b.x; }
+  const tailX = Math.max(px, ...doc.symbols.filter(s => NOTEISH.has(s.type) && s.x > px).map(s => s.x));
+  if (tailX > px) measures.push({ x0: px, x1: tailX + 2.5, width: tailX + 2.5 - px, bar: null });
+  measures.forEach((m, i) => { m.no = i + 1; });
+
+  // parti adları: ilk sistemde tam ad, sonrakilerde kısa ad (partinin ilk görünen portesinin hizasında)
+  const visParts = (doc.parts || []).filter(p => !p.hidden && doc.staves.some((st, k) => st.part === p.id && rows.row[k] >= 0));
+  if (doc.partLabel) visParts.length = 0; // parti nüshası (piyano gibi çok porteli): ad sayfa köşesinde, sistem başında değil
+  const nameW = abbr => {
+    const len = Math.max(0, ...visParts.map(p => (partName(p, abbr) || '').length));
+    return len ? Math.min(abbr ? 9 : 16, len * NAME_EM + 1.2) : 0;
+  };
+  const nameFirst = nameW(false), nameRest = nameW(true);
+  // satır başı: anahtar + en geniş donanım + (ilk sistemde) ölçü + nefes payı
+  const keyW = Math.max(0, ...doc.symbols.filter(s => s.type === 'keysig').map(s => s.accs.reduce((a, k) => a + (ACCS[k.acc] || { w: 1 }).w + 0.15, 0)));
+  const headTs = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < start0);
+  const head = ts => CLEF_END + 0.3 + keyW + (keyW ? 0.4 : 0) + (ts ? (Math.max(String(ts.num || '').length, String(ts.den || '').length) > 1 ? 3.7 : 2.6) : 0) + 1.4;
+  const availFirst = Wt - nameFirst - 0.6 - head(headTs), availRest = Wt - nameRest - 0.6 - head(null);
+  const lines = measures.length ? breakLines(measures, availFirst, availRest, true) : [];
+
+  const finalId = (() => { const b = bars[bars.length - 1]; return b && !measures.some(m => !m.bar && m.x0 >= b.x) ? b.id : null; })();
+  const systems = [];
+  lines.forEach((lm, li) => {
+    const first = li === 0, last = li === lines.length - 1;
+    const x0 = lm[0].x0, x1 = lm[lm.length - 1].x1;
+    const nW = first ? nameFirst : nameRest;
+    const inSys = s => s.x > x0 + 1e-6 && s.x <= x1 + 1e-6;
+    // her portede sistemin başında geçerli anahtar ve donanım (ölçünün ilk notasından önceki değişiklikler satır başına)
+    const lead = doc.staves.map((_, k) => {
+      const firstNote = doc.symbols.filter(s => s.staff === k && NOTEISH.has(s.type) && inSys(s)).reduce((a, s) => Math.min(a, s.x), x1);
+      return firstNote - 1e-3;
+    });
+    const staves = doc.staves.map((st, k) => ({ ...st, clef: clefAt(doc, k, lead[k]) }));
+    const symbols = [];
+    doc.staves.forEach((_, k) => {
+      const ks = keysigAt(doc, k, lead[k]);
+      if (ks) {
+        const accs = moveKeyAccs(ks.accs.filter(a => a.acc !== 'natural'), clefAt(doc, k, ks.x), staves[k].clef);
+        if (accs.length) symbols.push({ id: `hk${k}`, type: 'keysig', staff: k, x: CLEF_END + 0.4, accs });
+      }
+    });
+    if (first && headTs) symbols.push({ ...headTs, x: 1 });
+    const sub = { ...doc, print: true, score: true, staves, symbols, staffEnds: [], measureNos: [], stretch: [] };
+    const start = zonesFor(sub, 0).musicStart + 1.4;
+    const natural = lm.reduce((a, m) => a + m.width, 0);
+    let r = (Wt - nW - 0.6 - start) / Math.max(1, natural);
+    r = last ? Math.min(r, 1) : Math.min(r, MAX_STRETCH);
+    const X = x => start + (x - x0) * r;
+    const end = X(x1);
+    for (const s of doc.symbols) {
+      if (s.type === 'slur') continue;
+      if (!inSys(s) || isHeaderKeysig(s)) continue;
+      if ((s.type === 'clef' || s.type === 'keysig') && s.x < lead[s.staff]) continue; // satır başına alındı
+      if (s.type === 'timesig' && s.staff === 0 && s.x < start0) continue;
+      const c = JSON.parse(JSON.stringify(s));
+      delete c.ink;
+      c.x = X(s.x);
+      if (c.endX != null) c.endX = Math.min(X(s.endX), end - (s.type === 'volta' ? 0.4 : 0.8));
+      symbols.push(c);
+    }
+    // legato: iki ucu da sistemdeyse
+    const ids = new Set(symbols.map(q => q.id));
+    for (const s of doc.symbols) if (s.type === 'slur' && ids.has(s.from) && ids.has(s.to)) symbols.push({ ...s, x: X(Math.max(x0, s.x)) });
+    fillEmptyMeasures(sub, start); // (yalnız bu sistemin ölçüleri; yeni ölçü çizgisi konumlarıyla)
+    const lastBar = symbols.filter(q => q.type === 'bar' && q.staff === 0).sort((a, b) => b.x - a.x)[0];
+    if (lastBar && lm[lm.length - 1].bar) sub.staffEnds = doc.staves.map(() => lastBar.x + (lastBar.kind === 'final' || lastBar.kind === 'repEnd' || lastBar.id === finalId ? 0.05 : 0));
+    const names = [];
+    for (const p of visParts) {
+      const ks = doc.staves.map((st, k) => (st.part === p.id && rows.row[k] >= 0 ? rows.row[k] : -1)).filter(k => k >= 0);
+      const nm = partName(p, !first);
+      if (nm && nW) names.push({ text: nm, y: ((ks[0] + ks[ks.length - 1]) * SYS_H) / 2 + STAFF_TOP + 2 + 0.5 });
+    }
+    systems.push({ doc: sub, nameW: nW, names, no: lm[0].no, openEnd: !last || lastBar?.id !== finalId, shown });
+  });
+  return systems;
+}
+
+/** Partisyon: sistemler sayfa genişliğine; çok porteli sistem sayfaya sığmazsa bütün partisyon küçültülür */
+function printScore(doc, container) {
+  const n = staffRows(doc).staffAt.length;
+  const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - (doc.excerpt ? 0 : kunyeHeightMm(doc)) - 4;
+  const sysMm = ((n - 1) * SYS_H + 9) * SPACE_MM;
+  const scale = Math.max(0.4, Math.min(n >= 3 ? 0.8 : 1, usable / sysMm));
+  const Wt = W / scale;
+  const systems = buildScore(doc, Wt);
+  const lines = systems.map(sy => {
+    const res = renderSheet(sy.doc, Wt - sy.nameW, { showInk: false, openEnd: sy.openEnd });
+    let top = Infinity, bot = -Infinity;
+    for (const k of sy.shown) {
+      const oy = staffRows(sy.doc).row[k] * SYS_H + STAFF_TOP;
+      const verses = Math.max(0, ...sy.doc.symbols.filter(s => s.staff === k && s.type === 'note').flatMap(versesOf));
+      const e = lineExtent(res.layouts[k], verses);
+      top = Math.min(top, oy + e.top); bot = Math.max(bot, oy + e.bot);
+    }
+    let svg = res.svg + res.heads;
+    for (const nm of sy.names) svg += `<text class="pname" x="-0.9" y="${f3(nm.y)}" text-anchor="end">${escHtml(nm.text)}</text>`;
+    if (sy.no > 1) svg += `<text class="measno" x="0.6" y="${f3(staffRows(sy.doc).row[sy.shown[0]] * SYS_H + STAFF_TOP - 1.3)}">${sy.no}</text>`;
+    top = Math.min(top, STAFF_TOP - 3);
+    return { svg, y0: top, h: bot - top, mm: (bot - top) * SPACE_MM * scale, x0: -sy.nameW, w: Wt };
+  });
+  paginate(doc, lines, container);
+  return { systems };
+}

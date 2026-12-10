@@ -1,7 +1,7 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
 import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal } from './model.js';
-import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift } from './parts.js';
+import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
@@ -15,7 +15,7 @@ import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import * as Lib from './library.js';
-import { printDoc } from './print.js';
+import { printDoc, partDoc } from './print.js';
 import { makePdf, docImage } from './pdf.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics, lyricSeq, applyPlacements, keyStep, getLyric, setLyric, verseCount } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
@@ -289,7 +289,7 @@ async function printPiece(d) {
     const blob = await makePdf(d, $('print'), (i, n) => { if (n > 1) toast(`PDF hazırlanıyor… sayfa ${i + 1} / ${n}`); });
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = (d.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
+    a.download = ((d.title || 'nota') + (d.partLabel ? ' - ' + d.partLabel : '')).replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
@@ -3041,8 +3041,28 @@ function download(name, text, type) {
 }
 const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
 $('newDoc').onclick = () => { $('menu').close(); newPiece(); };
-$('pdfDoc').onclick = () => { $('menu').close(); printPiece(doc); };
-$('printDoc').onclick = () => { $('menu').close(); printWindow(doc); };
+$('pdfDoc').onclick = () => { $('menu').close(); askPrint('pdf'); };
+$('printDoc').onclick = () => { $('menu').close(); askPrint('print'); };
+/** Çok partili eserde PDF/yazdırma: partisyon, parti nüshası ya da (PDF) bütün partiler ayrı ayrı */
+function askPrint(kind) {
+  if (!isMultiDoc(doc)) { if (kind === 'pdf') printPiece(doc); else printWindow(doc); return; }
+  const parts = doc.parts.filter(p => !p.hidden);
+  const btn = (v, t, sm) => `<button type="button" data-print="${v}">${htmlEsc(t)}${sm ? `<small>${htmlEsc(sm)}</small>` : ''}</button>`;
+  $('printDlgTitle').textContent = kind === 'pdf' ? 'PDF indir' : 'Yazdır';
+  $('printChoices').innerHTML = btn('score', 'Partisyon', `${parts.length} parti, üst üste`) +
+    (kind === 'pdf' && parts.length > 1 ? btn('all', 'Bütün partiler', `her parti ayrı PDF (${parts.length} dosya)`) : '') +
+    parts.map(p => btn(p.id, partName(p) || 'Parti', 'parti nüshası')).join('');
+  $('printDlg').dataset.kind = kind;
+  $('printDlg').showModal();
+}
+$('printChoices').onclick = async e => {
+  const b = e.target.closest('button[data-print]');
+  if (!b) return;
+  const kind = $('printDlg').dataset.kind, v = b.dataset.print;
+  $('printDlg').close();
+  const targets = v === 'score' ? [doc] : v === 'all' ? doc.parts.filter(p => !p.hidden).map(p => partDoc(doc, p.id)) : [partDoc(doc, v)];
+  for (const t of targets) { if (kind === 'pdf') await printPiece(t); else printWindow(t); }
+};
 $('exportLog').onclick = () => {
   const log = recLog;
   if (!log.length) { toast('Tanıma kaydı boş'); return; }

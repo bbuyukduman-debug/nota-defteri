@@ -54,6 +54,13 @@ export function zonesFor(doc, si) {
       const ks = k === si ? own : doc.symbols.find(s => isHeaderKeysig(s) && s.staff === k);
       if (ks) used = Math.max(used, accsWidth(ks.accs));
     });
+    if (doc.print) {
+      // yazdırılan partisyon sistemi: sıkı satır başı; ölçü işareti yalnız ilk sistemde
+      const keyEnd = CLEF_END + 0.3 + used + (used ? 0.4 : 0);
+      const headTs = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < 2);
+      const tsW = !headTs ? 0 : Math.max(String(headTs.num || '').length, String(headTs.den || '').length) > 1 ? 3.7 : 2.6;
+      return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd: keyEnd + tsW, musicStart: keyEnd + tsW, items, inherited: false, keysigId: own ? own.id : null, hasTime: !!headTs };
+    }
     const keyEnd = CLEF_END + Math.max(KEY_MIN, 0.4 + used + 1.6);
     const timeEnd = keyEnd + TIME_W;
     return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited: false, keysigId: own ? own.id : null, hasTime: true };
@@ -923,7 +930,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     }
     if (!doc.print) h += `<line class="headedge" x1="${f(hEnd + 0.1)}" y1="-1.5" x2="${f(hEnd + 0.1)}" y2="5.5"/>`;
     // parti adı: partinin ilk portesinin üstünde, satır başında; sağa kaydırılınca kısa adı
-    if (multiDoc && (si === 0 || (doc.staves[si - 1] || {}).part !== staff.part)) {
+    if (multiDoc && !doc.print && (si === 0 || (doc.staves[si - 1] || {}).part !== staff.part)) {
       const scrolled = at != null && at > z.musicStart + 0.5;
       const name = partName(partOf(doc, si), scrolled);
       if (name) h += `<text class="partname" x="0.6" y="-2.1">${esc(name)}</text>`;

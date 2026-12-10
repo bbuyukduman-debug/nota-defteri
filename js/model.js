@@ -559,7 +559,9 @@ export function expandRepeats(doc, events) {
 // kısa kalan ya da henüz yazılmamış portelerin ölçüsü sessiz dolgu ile tamamlanır.
 
 /** Birden çok portesi olan kaydırmalı eser (satırlı düzende ve yazdırma belgesinde porteler satırdır; tam partisyon yazdırması adım 9) */
-export const isMultiDoc = doc => !!doc && doc.layout === 'scroll' && !doc.print && (doc.staves || []).length > 1;
+/** Çok partili eser (tek porte düzeni, birden çok porte). Yazdırma belgeleri sayılmaz; yalnız partisyon dizgisinin
+ * bir sistemi (doc.score) üst üste portelerle çizilir. */
+export const isMultiDoc = doc => !!doc && doc.layout === 'scroll' && (!doc.print || !!doc.score) && (doc.staves || []).length > 1;
 const GLOBAL_TYPES = new Set(['bar', 'timesig', 'volta', 'nav']);
 const GLOBAL_TEXT = new Set(['tempo', 'rit', 'atempo']);
 /** Sembol partisyona mı ait (ölçü çizgisi, ölçü işareti, volta, dönüş, prova harfi, tempo yazısı)? */
