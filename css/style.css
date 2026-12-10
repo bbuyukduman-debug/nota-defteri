@@ -233,6 +233,22 @@ dialog::backdrop { background: rgba(20,16,10,.42); }
 }
 @media (max-width: 640px) { .tb-title { display: none; } }
 
+/* logo (yazı işareti): gündüz koyu, gece açık hâli */
+.logo img { display: block; width: auto; }
+.logo .l-night { display: none; }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) .logo .l-day { display: none; }
+  :root:not([data-theme="light"]) .logo .l-night { display: block; }
+}
+:root[data-theme="dark"] .logo .l-day { display: none; }
+:root[data-theme="dark"] .logo .l-night { display: block; }
+.tb-logo { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; pointer-events: none; }
+.tb-logo img { height: 34px; }
+.tb-title { flex: 0 1 auto; }
+@media (max-width: 760px) { .tb-logo { display: none; } }
+.menu.side .sphead h2 { display: flex; align-items: center; gap: 8px; }
+.menu.side .sphead .logo img { height: 28px; }
+
 /* güfte paneli */
 #lyricText { width: 100%; font: 20px Georgia, "Times New Roman", serif; padding: 10px; border-radius: 8px; border: 1px solid var(--line); background: var(--paper); color: var(--ink); resize: vertical; }
 .lyricpreview { display: flex; flex-wrap: wrap; gap: 4px; min-height: 30px; }
