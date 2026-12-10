@@ -165,7 +165,7 @@ check('xml okuyucu: varlıklar', parseXML('<a b="x&amp;y">1 &lt; 2</a>').childre
   const r = importMusicXML(xml, 60), e = r.doc;
   check('geri: uyarısız, tek porte düzeni', [r.warnings, e.layout], [[], 'scroll']);
   check('geri: partiler', e.parts.map(p => [p.instr, p.name, p.abbr, p.transpose ? p.transpose.chromatic : 0, p.program]),
-    [['violin', 'Keman', 'Kmn.', 0, 40], ['clarinet-bb', 'Klarnet (Si♭)', 'Kl.', -2, 71], ['piano', 'Piyano', 'Pya.', 0, 0], ['viola', 'Viyola', 'Vla.', 0, 41], ['tenor-voice', 'Tenor', 'T.', -12, 52]]);
+    [['violin', 'Keman', 'Kmn.', 0, 40], ['clarinet-bb', 'Si♭ Klarnet', 'Kl.', -2, 71], ['piano', 'Piyano', 'Pya.', 0, 0], ['viola', 'Viyola', 'Vla.', 0, 41], ['tenor-voice', 'Tenor', 'T.', -12, 52]]);
   check('geri: porteler ve anahtarlar', e.staves.map(s => s.clef + '/' + s.part), ['treble/p1', 'treble/p2', 'treble/p3', 'bass/p3', 'alto/p4', 'treble/p5']);
   check('geri: gruplar', e.groups, d.groups);
   const notes = k => e.symbols.filter(s => s.type === 'note' && s.staff === k).map(s => s.heads.map(h => h.p + (h.acc || '')).join());
@@ -178,6 +178,6 @@ check('xml okuyucu: varlıklar', parseXML('<a b="x&amp;y">1 &lt; 2</a>').childre
 }
 check('çalgı tanıma', [guessInstrument({ sound: 'wind.reed.clarinet.bflat' }), guessInstrument({ name: 'Violoncello' }), guessInstrument({ name: 'Contrabasses' }),
   guessInstrument({ name: 'Viyola' }), guessInstrument({ name: 'Horns in F' }), guessInstrument({ name: 'English Horn' }), guessInstrument({ name: 'Kemençe' }), guessInstrument({ name: 'Bilinmez', staves: 2 })],
-  ['clarinet-bb', 'cello', 'contrabass', 'viola', 'horn-f', 'english-horn', 'kemence', 'piano']);
+  ['clarinet-bb', 'cello', 'contrabasses', 'viola', 'horn-f', 'english-horn', 'kemence', 'piano']);
 console.log(`\nİçe aktarma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

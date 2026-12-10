@@ -6,7 +6,7 @@ let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
 const count = (s, re) => (s.match(re) || []).length;
 
-check('kartlar: katalog sırasıyla', NEW_ITEMS.map(it => it.name), SCORE_TEMPLATES.map(t => t.name));
+check('kartlar: katalog sırasıyla, Genel\'in ardından Özel', NEW_ITEMS.map(it => it.name), [...SCORE_TEMPLATES.slice(0, 3).map(t => t.name), 'Özel', ...SCORE_TEMPLATES.slice(3).map(t => t.name)]);
 for (const aspect of [0.6, 1.4, 2.4]) {
   for (const t of SCORE_TEMPLATES) {
     let p;

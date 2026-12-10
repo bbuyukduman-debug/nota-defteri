@@ -2,7 +2,7 @@
 // Belge biçimi model.js ensureParts açıklamasındadır. Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma çağıranın işidir.
 
 import { ensureParts, isMultiDoc, isGlobal, isHeaderKeysig, clefAt, keyMapOf, keyAccsFromMap, keyPos, moveKeyAccs } from './model.js';
-import { instrument } from './instruments.js';
+import { instrument, drumKey } from './instruments.js';
 
 /** Birden çok portesi olan kaydırmalı eser (satırlı düzende porteler satırdır, çok partililik yoktur) */
 export const isMulti = isMultiDoc;
@@ -83,6 +83,13 @@ function fixGroups(doc, removedId) {
   });
 }
 
+/** Çalgının bir portesi: anahtar, parti; 5 çizgiden az çizgili vurmalılarda çizgi sayısı (lines) */
+export function staffOf(ins, clef, partId) {
+  const st = { clef, part: partId };
+  if (ins.lines && ins.lines !== 5) st.lines = ins.lines;
+  return st;
+}
+
 /**
  * Çalgı ekle. at: yeni partinin partiler arasındaki sırası (yoksa sona). Çalgının her anahtarı için bir porte açılır.
  * opts: { name, abbr, at }. Döndürür: yeni parti.
@@ -98,7 +105,7 @@ export function addPart(doc, instrId, opts = {}) {
   const k0 = after ? partStaves(doc, after.id)[0] : doc.staves.length;
   const n = ins.clefs.length;
   for (const s of doc.symbols) if (s.staff >= k0) s.staff += n;
-  doc.staves.splice(k0, 0, ...ins.clefs.map(clef => ({ clef, part: part.id })));
+  doc.staves.splice(k0, 0, ...ins.clefs.map(clef => staffOf(ins, clef, part.id)));
   doc.parts.splice(at, 0, part);
   rehomeGlobals(doc);
   return part;
@@ -260,6 +267,13 @@ export const playsParts = hasParts;
 export function soundShift(doc, staff) {
   return hasParts(doc) ? partTranspose(partOf(doc, staff || 0)).chromatic : 0;
 }
+/** Notanın duyulan perdesi (yazarken geri bildirim): göçürme; perdesiz vurmalıda porte yerinin davul tuşu */
+export function soundingMidi(doc, staff, p) {
+  if (!hasParts(doc)) return p.midi;
+  const part = partOf(doc, staff || 0);
+  if (part && instrument(part.instr).unpitched) return drumKey(part.instr, p.d);
+  return p.midi + partTranspose(part).chromatic;
+}
 /** Partinin çalgı sesi (General MIDI program numarası, 0'dan) */
 export function partProgram(part) {
   if (!part) return 0;
@@ -288,6 +302,12 @@ export function soundEvents(doc, events, opts = {}) {
     if (ev.harm && opts.mix && partSilent(doc, part)) delete out.harm; // sessiz partinin akorları da çalmaz
     if (ev.kind !== 'note') return out;
     if (opts.mix && partSilent(doc, part)) { out.kind = 'rest'; out.pitches = []; delete out.graces; out.muted = true; return out; }
+    if (instrument(part.instr).unpitched) { // perdesiz vurmalı: porte yerinin davul sesi (10. MIDI kanalı)
+      out.drum = true;
+      out.pitches = ev.pitches.map(p => { const q = { ...p, midi: drumKey(part.instr, p.d) }; delete q.orn; delete q.gliss; return q; });
+      delete out.graces;
+      return out;
+    }
     if (!c) return out;
     out.pitches = ev.pitches.map(p => {
       const q = { ...p, midi: p.midi + c };

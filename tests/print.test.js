@@ -116,7 +116,7 @@ check('el yazısı izi yazdırılmaz', p.symbols.some(s => s.ink), false);
   check('her nota bir kez', sys.reduce((a, sy) => a + sy.doc.symbols.filter(s => s.type === 'note').length, 0), d.symbols.filter(s => s.type === 'note').length);
   check('sistemler sayfa genişliğine sığar', sys.every(sy => sy.doc.symbols.every(s => s.x <= 102.5 - sy.nameW)), true);
   check('sistemler ölçü çizgisiyle iki yana yaslı (son sistem dışında)', sys.slice(0, -1).every(sy => Math.abs(Math.max(...bars(sy).map(b => b.x)) - (102 - sy.nameW - 0.6)) < 0.05), true);
-  check('ilk sistemde tam ad, sonrakilerde kısa ad', [sys[0].names.map(n => n.text), sys[1].names.map(n => n.text)], [['Keman', 'Klarnet (Si♭)', 'Viyola', 'Piyano'], ['Kmn.', 'Kl.', 'Vla.', 'Pya.']]);
+  check('ilk sistemde tam ad, sonrakilerde kısa ad', [sys[0].names.map(n => n.text), sys[1].names.map(n => n.text)], [['Keman', 'Si♭ Klarnet', 'Viyola', 'Piyano'], ['Kmn.', 'Kl.', 'Vla.', 'Pya.']]);
   check('ölçü işareti yalnız ilk sistemde', sys.map(sy => sy.doc.symbols.filter(s => s.type === 'timesig').length), sys.map((_, i) => (i ? 0 : 1)));
   check('her sistemde her partinin kendi donanımı', sys.every(sy => [0, 1].every(k => sy.doc.symbols.some(s => s.type === 'keysig' && s.staff === k && s.x < 5))), true);
   check('klarnetin donanımı iki diyez', sys[1].doc.symbols.find(s => s.type === 'keysig' && s.staff === 1).accs.length, 2);
@@ -132,7 +132,7 @@ check('el yazısı izi yazdırılmaz', p.symbols.some(s => s.ink), false);
   d.parts[1].hidden = false;
   // parti nüshası
   const pk = partDoc(d, 'p2');
-  check('parti nüshası: tek porte, partinin adı', [pk.staves.length, pk.partLabel, pk.parts.length], [1, 'Klarnet (Si♭)', 1]);
+  check('parti nüshası: tek porte, partinin adı', [pk.staves.length, pk.partLabel, pk.parts.length], [1, 'Si♭ Klarnet', 1]);
   check('parti nüshası: ölçü çizgileri, ölçü ve yazı gelir', ['bar', 'timesig', 'text'].map(t => pk.symbols.some(s => s.type === t && s.staff === 0)), [true, true, true]);
   check('parti nüshası: kendi donanımı, başkasının notası yok', [pk.symbols.find(s => s.type === 'keysig').accs.length, pk.symbols.filter(s => s.type === 'note').length], [2, 80 - 6 * 4 + 0]);
   check('parti nüshası: boş ölçülere ölçü susu', pk.symbols.filter(s => s.mrest).length, 6);
@@ -148,7 +148,7 @@ check('el yazısı izi yazdırılmaz', p.symbols.some(s => s.ink), false);
   check('partisyon sayfaları: parti adları ve ayraçlar', [/class="pname"/.test(c.innerHTML), /class="brackets"/.test(c.innerHTML), /class="page"/.test(c.innerHTML)], [true, true, true]);
   const c2 = {};
   printDoc(pk, c2);
-  check('parti nüshasında partinin adı köşede', c2.innerHTML.includes('<div class="printpart">Klarnet (Si♭)</div>'), true);
+  check('parti nüshasında partinin adı köşede', c2.innerHTML.includes('<div class="printpart">Si♭ Klarnet</div>'), true);
   // tek görünen parti: partisyon değil parti nüshası
   d.parts.forEach((p, i) => { p.hidden = i !== 2; });
   const c3 = {};

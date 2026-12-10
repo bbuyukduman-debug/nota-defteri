@@ -61,7 +61,17 @@ function clefXml(clef, no = 0) {
   if (clef === 'bass') return `<clef${n}><sign>F</sign><line>4</line></clef>`;
   if (clef === 'alto') return `<clef${n}><sign>C</sign><line>3</line></clef>`;
   if (clef === 'tenor') return `<clef${n}><sign>C</sign><line>4</line></clef>`;
+  if (clef === 'perc') return `<clef${n}><sign>percussion</sign></clef>`;
   return `<clef${n}><sign>G</sign><line>2</line></clef>`;
+}
+/**
+ * Perdesiz vurmalı partinin notaları: <pitch> → <unpitched> (porte yeri display-step/octave; arıza yok).
+ * Tek çizgili portede MuseScore gibi çizgi Mi4'tür.
+ */
+function unpitchedXml(x, oneLine) {
+  return x.replace(/<pitch><step>([A-G])<\/step>(?:<alter>[^<]*<\/alter>)?<octave>(-?\d+)<\/octave><\/pitch>/g,
+    (m, st, oc) => `<unpitched><display-step>${oneLine ? 'E' : st}</display-step><display-octave>${oneLine ? 4 : oc}</display-octave></unpitched>`)
+    .replace(/<accidental[^>]*>[^<]*<\/accidental>/g, '');
 }
 /** Göçürme → <transpose> (oktavlar octave-change ile) */
 function transposeXml(t) {
@@ -435,7 +445,9 @@ function multiXML(doc) {
     const name = partName(p) || 'Melodi', abbr = partName(p, true);
     list += `<score-part id="${pid(i)}"><part-name>${esc(name)}</part-name>${abbr ? `<part-abbreviation>${esc(abbr)}</part-abbreviation>` : ''}` +
       `<score-instrument id="${pid(i)}-I1"><instrument-name>${esc(ins.name)}</instrument-name></score-instrument>` +
-      `<midi-instrument id="${pid(i)}-I1"><midi-channel>${(i % 15) + (i % 15 >= 9 ? 2 : 1)}</midi-channel><midi-program>${partProgram(p) + 1}</midi-program></midi-instrument></score-part>`;
+      (ins.unpitched
+        ? `<midi-instrument id="${pid(i)}-I1"><midi-channel>10</midi-channel><midi-program>1</midi-program>${ins.drum ? `<midi-unpitched>${ins.drum + 1}</midi-unpitched>` : ''}</midi-instrument></score-part>`
+        : `<midi-instrument id="${pid(i)}-I1"><midi-channel>${(i % 15) + (i % 15 >= 9 ? 2 : 1)}</midi-channel><midi-program>${partProgram(p) + 1}</midi-program></midi-instrument></score-part>`);
     (doc.groups || []).forEach((g, gi) => { if (idx(g.last) === i) list += `<part-group type="stop" number="${gi + 1}"/>`; });
   });
   list += '</part-list>';
@@ -459,13 +471,15 @@ function multiXML(doc) {
       return r;
     });
     const M = Math.max(...per.map(r => r.length));
+    const pxStart = xml.length;
     xml += `  <part id="${pid(i)}">\n`;
     for (let mi = 0; mi < M; mi++) {
       const r0 = per[0][mi] || { left: '', right: '', key: '', time: '', tempo: '', navStart: '', navEnd: '', body: '', dur: 0 };
       xml += `    <measure number="${mi + 1}">\n` + r0.left;
       if (mi === 0) {
         xml += `      <attributes><divisions>${DIV}</divisions>${r0.key}${r0.time}${multi ? `<staves>${ks.length}</staves>` : ''}` +
-          per.filter(r => r.lane.voice === 1).map(r => clefXml(r[0] ? r[0].clef0 : 'treble', multi ? r.lane.j + 1 : 0)).join('') + transposeXml(partTranspose(p)) + '</attributes>\n' + r0.tempo;
+          per.filter(r => r.lane.voice === 1).map(r => clefXml(r[0] ? r[0].clef0 : 'treble', multi ? r.lane.j + 1 : 0)).join('') +
+          ks.map((k, j) => doc.staves[k].lines && doc.staves[k].lines !== 5 ? `<staff-details${multi ? ` number="${j + 1}"` : ''}><staff-lines>${doc.staves[k].lines}</staff-lines></staff-details>` : '').join('') + transposeXml(partTranspose(p)) + '</attributes>\n' + r0.tempo;
       } else if (r0.key || r0.time) xml += `      <attributes>${r0.key}${r0.time}</attributes>\n`;
       xml += r0.navStart;
       per.forEach((r, j) => {
@@ -479,6 +493,7 @@ function multiXML(doc) {
       xml += r0.navEnd + r0.right + '    </measure>\n';
     }
     xml += '  </part>\n';
+    if (instrument(p.instr).unpitched) xml = xml.slice(0, pxStart) + unpitchedXml(xml.slice(pxStart), doc.staves[ks[0]].lines === 1);
   });
   return xml + '</score-partwise>\n';
 }

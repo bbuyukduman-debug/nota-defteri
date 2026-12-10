@@ -94,7 +94,7 @@ check('sessiz ve tek düğmeleri', ['mute', 'solo'].every(a => app.includes(`dat
 }
 check('çalarken eş zamanlı bütün notalar işaretlenir', /timeline\.filter\(t => now >= t\.start && now < t\.end\)\.flatMap/.test(readFileSync(new URL('../js/audio.js', import.meta.url), 'utf8')), true);
 check('çalma parti karışımıyla', app.includes('let events = soundEvents(doc, expandRepeats(doc), { mix: true });'), true);
-check('yazarken duyulan ses göçürülür', /function soundingPitches\(id\)[\s\S]{0,200}soundShift\(doc, s\.staff\)/.test(app) && !/preview\(pitchesForNote/.test(app), true);
+check('yazarken duyulan ses göçürülür', /function soundingPitches\(id\)[\s\S]{0,200}soundingMidi\(doc, s \? s\.staff : 0, p\)/.test(app) && !/preview\(pitchesForNote/.test(app), true);
 check('çok partili yazdırma penceresi', [html.includes('<dialog id="printDlg">'), html.includes('id="printChoices"'), /function askPrint\(kind\)/.test(app), /\$\('pdfDoc'\)\.onclick = \(\) => \{ \$\('menu'\)\.close\(\); askPrint\('pdf'\)/.test(app), app.includes("partDoc(src, v)"), app.includes("const src = printCopy(doc);")], [true, true, true, true, true, true]);
 check('yardımda partisyon ve parti nüshası', html.includes('ne basılacağını sorar') && html.includes('Bütün partiler'), true);
 check('yardımda çok partili MusicXML/MuseScore', html.includes('her parti ayrı bölüm olur') && html.includes('çok partili eser olarak açılır'), true);

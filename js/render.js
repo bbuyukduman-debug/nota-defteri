@@ -24,7 +24,15 @@ const BEAM_COUNT = { '8': 1, '16': 2, '32': 3 };
 export const CLEF_END = 3.4;
 const KEY_MIN = 4.0;
 const TIME_W = 3.4;
-const CLEF_BASE = { treble: 30, bass: 18, alto: 24, tenor: 22 };
+const CLEF_BASE = { treble: 30, bass: 18, alto: 24, tenor: 22, perc: 30 };
+/** Portenin çizgilerinin y'leri: olağan 5 çizgi; vurmalılarda 1 (orta çizgi), 2 ya da 3 çizgi de olabilir */
+export function staffLineYs(staff) {
+  const n = (staff && staff.lines) || 5;
+  if (n === 1) return [2];
+  if (n === 2) return [1, 3];
+  if (n === 3) return [1, 2, 3];
+  return [0, 1, 2, 3, 4];
+}
 /** Çok partili eserde porte başında çizilen partisyon işaretleri: ölçü çizgisi ve ölçü işareti her portede görünür */
 const SHOWN_ON_ALL = new Set(['bar', 'timesig']);
 /** Portede çizilecek semboller: kendi sembolleri; çok partili eserde alt portelere en üstteki ölçü çizgileri ve ölçü işaretleri de */
@@ -840,6 +848,8 @@ function smoothPath(pts) {
 // Do anahtarının ortası: alto orta çizgide (y=2), tenor dördüncü çizgide (y=1)
 const C_CLEF_Y = { alto: 2, tenor: 1 };
 function clefSvg(clef, x) {
+  // vurmalı anahtarı: orta çizginin çevresinde iki kalın dikey çubuk
+  if (clef === 'perc') return `<rect x="${f(x + 0.45)}" y="1" width="0.4" height="2" fill="currentColor"/><rect x="${f(x + 1.25)}" y="1" width="0.4" height="2" fill="currentColor"/>`;
   if (C_CLEF_Y[clef] != null) {
     const cy = C_CLEF_Y[clef];
     const lobe = s => smoothPath([[0.85, 0], [1.12, s * 0.45], [1.7, s * 0.6], [2.05, s * 1.2], [1.85, s * 1.8], [1.35, s * 1.98], [1.02, s * 1.7]].map(([a, b]) => [x + a, cy + b]));
@@ -987,7 +997,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     let g = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
     // çizgiler
     const lineEnd = doc.staffEnds && doc.staffEnds[si] ? doc.staffEnds[si] : widthSpaces - 0.5; // yazdırmada son satır bitiş çizgisinde biter
-    for (let l = 0; l < 5; l++) g += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(lineEnd)}" y2="${l}"/>`;
+    for (const l of staffLineYs(staff)) g += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(lineEnd)}" y2="${l}"/>`;
 
     const lay = layoutStaff(doc, si, courtesy);
     lay.zones = z;
@@ -1019,7 +1029,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     // son satırın altına taşan güfte kıtaları da satır başının arkasında kalsın
     const headH = SYS_H + (si === lastRow && nVerses >= 2 ? (nVerses - 1) * VERSE_GAP + 0.6 : 0);
     if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(hEnd + 0.1)}" height="${f(headH)}"/>`;
-    for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(hEnd + 0.1)}" y2="${l}"/>`;
+    for (const l of staffLineYs(staff)) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(hEnd + 0.1)}" y2="${l}"/>`;
     if (!doc.print) h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
     h += `<g class="clef" data-staff="${si}">${clefSvg(hClef, 0.9)}</g>`;
     if (!doc.print && !moved) for (const x of z.hasTime ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {

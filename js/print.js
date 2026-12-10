@@ -199,7 +199,8 @@ export function buildPrintDoc(doc) {
           else break;
         }
       }
-      out.staves.push({ clef: lineClef });
+      const nl = (doc.staves[0] || {}).lines; // vurmalı partinin çizgi sayısı (tek partili çıktı)
+      out.staves.push(nl ? { clef: lineClef, lines: nl } : { clef: lineClef });
       if (leadKey) {
         const accs = moveKeyAccs(leadKey.accs.filter(a => a.acc !== 'natural'), clefAt(doc, leadKey.staff, leadKey.x), lineClef);
         out.symbols.push({ id: id(), type: 'keysig', staff: li, x: CLEF_END + 0.4, accs });
