@@ -11,13 +11,31 @@
   <link rel="icon" href="icons/favicon-48.png" type="image/png" sizes="48x48">
   <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
   <link rel="stylesheet" href="css/style.css">
+  <!-- logo kuralları sayfanın içinde: önbellekten eski stil dosyası gelse de iki hâl birden görünmesin -->
+  <style>
+    /* logo (yazı işareti): gündüz koyu, gece açık hâli */
+    .logo img { display: block; width: auto; }
+    .logo .l-night { display: none; }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) .logo .l-day { display: none; }
+      :root:not([data-theme="light"]) .logo .l-night { display: block !important; }
+    }
+    :root[data-theme="dark"] .logo .l-day { display: none; }
+    :root[data-theme="dark"] .logo .l-night { display: block !important; }
+    .tb-logo { flex: 1 1 0; min-width: 0; display: flex; justify-content: center; pointer-events: none; }
+    .tb-logo img { height: 34px; }
+    .tb-title { flex: 0 1 auto; }
+    @media (max-width: 760px) { .tb-logo { display: none; } }
+    .menu.side .sphead h2 { display: flex; align-items: center; gap: 8px; }
+    .menu.side .sphead .logo img { height: 28px; }
+  </style>
 </head>
 <body>
   <header class="toolbar">
     <div class="tb-left">
       <button id="libBtn" class="tb-icon libbtn" title="Defter: tüm eserler" aria-label="Defter"><i data-icon="defter"></i></button>
       <div class="tb-title"><input id="title" class="title" value="Adsız" aria-label="Eser adı"><span id="tbSub" class="tb-sub" title="Künye"></span></div>
-      <div class="tb-logo logo" aria-hidden="true"><img class="l-day" src="icons/nota-defteri-isaret-gunduz.png" alt="" height="34"><img class="l-night" src="icons/nota-defteri-isaret-gece.png" alt="" height="34"></div>
+      <div class="tb-logo logo" aria-hidden="true"><img class="l-day" src="icons/nota-defteri-isaret-gunduz.png" alt="" height="34"><img class="l-night" style="display:none" src="icons/nota-defteri-isaret-gece.png" alt="" height="34"></div>
     </div>
     <div class="tb-tools" role="radiogroup" aria-label="Araç">
       <button data-mode="pen" class="active" title="Kalem: yaz"><i data-icon="pen"></i><span>Kalem</span></button>
@@ -164,7 +182,7 @@
   <!-- menü -->
   <dialog id="menu" class="sidepanel">
     <form method="dialog" class="menu side">
-      <div class="sphead"><h2><span class="logo" aria-hidden="true"><img class="l-day" src="icons/nota-defteri-isaret-gunduz.png" alt="" height="28"><img class="l-night" src="icons/nota-defteri-isaret-gece.png" alt="" height="28"></span>Nota Defteri</h2><button value="close" class="tb-icon" title="Kapat" aria-label="Kapat"><i data-icon="close"></i></button></div>
+      <div class="sphead"><h2><span class="logo" aria-hidden="true"><img class="l-day" src="icons/nota-defteri-isaret-gunduz.png" alt="" height="28"><img class="l-night" style="display:none" src="icons/nota-defteri-isaret-gece.png" alt="" height="28"></span>Nota Defteri</h2><button value="close" class="tb-icon" title="Kapat" aria-label="Kapat"><i data-icon="close"></i></button></div>
       <div class="quick">
         <button type="button" data-mode="teach" id="teachModeBtn" title="Öğret: el yazını tanıt"><i data-icon="teach"></i><span>Öğret</span></button>
         <button type="button" id="themeBtn" title="Gece / gündüz"><i data-icon="moon"></i><span>Gece</span></button>
