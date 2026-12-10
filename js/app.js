@@ -10,7 +10,8 @@ import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttem
 import { CATEGORIES, LIB_ITEMS, libRef, libMatches, libTemplates } from './writelib.js';
 import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, removeLast as dbRemoveLast } from './sampledb.js';
 import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
-import { SCORE_TEMPLATES, TEMPLATE_CATS, applyTemplate } from './scoretemplates.js';
+import { applyTemplate } from './scoretemplates.js';
+import { initNewScreen } from './newscreen.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { ensureAudio, preview, playEvents } from './audio.js';
 import { toMusicXML } from './musicxml.js';
@@ -3099,18 +3100,8 @@ function download(name, text, type) {
 const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
 $('newDoc').onclick = () => { $('menu').close(); openNewDlg(); };
 // Yeni eser: boş eser ya da şablondan (scoretemplates.js)
-function openNewDlg() {
-  const btn = (v, t, sm) => `<button type="button" data-tpl="${v}">${htmlEsc(t)}${sm ? `<small>${htmlEsc(sm)}</small>` : ''}</button>`;
-  $('newChoices').innerHTML = btn('', 'Boş eser', 'tek porte') + TEMPLATE_CATS.map(c => `<h3>${htmlEsc(c)}</h3>` +
-    SCORE_TEMPLATES.map((t, i) => t.cat !== c ? '' : btn(i, t.name, t.parts.length > 1 ? `${t.parts.length} parti` : `${t.staves.length} porte`)).join('')).join('');
-  $('newDlg').showModal();
-}
-$('newChoices').onclick = e => {
-  const b = e.target.closest('button[data-tpl]');
-  if (!b) return;
-  $('newDlg').close();
-  newPiece(b.dataset.tpl === '' ? null : SCORE_TEMPLATES[+b.dataset.tpl]);
-};
+const openNewDlg = initNewScreen($('newDlg'), tpl => newPiece(tpl), store);
+$('newClose').onclick = () => $('newDlg').close();
 $('pdfDoc').onclick = () => { $('menu').close(); askPrint('pdf'); };
 $('printDoc').onclick = () => { $('menu').close(); askPrint('print'); };
 /** Çok partili eserde PDF/yazdırma: partisyon, parti nüshası ya da (PDF) bütün partiler ayrı ayrı */
