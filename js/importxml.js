@@ -5,7 +5,7 @@
 
 import { parseCredits } from './kunye.js';
 import { newDoc, CLEFS, ARTICS, keyPos, isGlobal, isHeaderKeysig, ensureParts } from './model.js';
-import { ACCS } from './accidentals.js';
+import { ACCS, ORN_AUX } from './accidentals.js';
 import { setLyric } from './lyrics.js';
 import { zonesFor, CLEF_END, dropRedundantStems } from './render.js';
 import { toSingleStaff } from './layout.js';
@@ -487,6 +487,18 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
           else if (kids(nota, 'slide').some(g => g.attrs.type === 'start')) sym.gliss = 'port';
           const orn = kid(nota, 'ornaments');
           if (orn) for (const o of orn.children) if (ORN[o.name]) sym.orn = ORN[o.name];
+          // süsleme arızası: placement="above" üst, "below" alt yardımcı ses (yerleşim yoksa süslemenin tek yardımcısı)
+          if (orn && sym.orn) {
+            const oa = {};
+            for (const m of kids(orn, 'accidental-mark')) {
+              const a = (m.attrs.smufl && SMUFL[m.attrs.smufl]) || MXL_ACC[m.text.trim()] || null;
+              if (!a) continue;
+              const pl = m.attrs.placement, aux = ORN_AUX[sym.orn];
+              const slot = aux.length === 1 ? aux[0] : pl === 'below' ? 'down' : 'up';
+              oa[slot] = a;
+            }
+            if (Object.keys(oa).length) sym.ornAcc = oa;
+          }
           // artikülasyon: staccatissimo staccato, strong-accent aksan, detached-legato (portato) staccato + tenuto sayılır
           const art = kid(nota, 'articulations'), got = new Set(sym.artic || []);
           if (art) for (const a of art.children) for (const k of ARTIC_XML[a.name] || []) got.add(k);

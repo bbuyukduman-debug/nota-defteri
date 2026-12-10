@@ -6,7 +6,7 @@ import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tup
 import { partName, partTranspose, partProgram, partStaves } from './parts.js';
 import { instrument } from './instruments.js';
 const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
-import { ACCS, accCents } from './accidentals.js';
+import { ACCS, accCents, ornAccs } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
 import { getLyric, verseCount } from './lyrics.js';
 
@@ -21,6 +21,13 @@ const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', 
 const round = n => Math.round(n * 10000) / 10000;
 
 function alterOf(acc, system) { return acc ? round(accCents(acc, system) / 100) : 0; }
+
+/** Süsleme arızası: <accidental-mark placement="above|below"> (üst / alt yardımcı ses) */
+function accidentalMarkXml(acc, place, system) {
+  const pl = ` placement="${place}"`;
+  if ((system === 'west' && ['flat', 'sharp', 'natural'].includes(acc)) || acc === 'natural') return `<accidental-mark${pl}>${acc}</accidental-mark>`;
+  return `<accidental-mark${pl} smufl="${ACCS[acc].smufl}">other</accidental-mark>`;
+}
 
 function accidentalXml(acc, system, courtesy = false) {
   if (!acc) return '';
@@ -345,7 +352,10 @@ function staffMeasures(doc, events, o = {}) {
           if (glissStop.get(first.id)) nota += glissEl(glissStop.get(first.id), 'stop');
           if (first.gliss) nota += glissEl(first.gliss, 'start');
           if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
-          if (first.orn && ORN_XML[first.orn]) nota += `<ornaments>${ORN_XML[first.orn]}</ornaments>`;
+          if (first.orn && ORN_XML[first.orn]) {
+            const oa = ornAccs(first);
+            nota += `<ornaments>${ORN_XML[first.orn]}${oa.up ? accidentalMarkXml(oa.up, 'above', system) : ''}${oa.down ? accidentalMarkXml(oa.down, 'below', system) : ''}</ornaments>`;
+          }
           const art = (first.artic || []).filter(a => a !== 'fermata' && a !== 'downbow' && a !== 'upbow');
           if (art.length) nota += `<articulations>${art.map(a => `<${a}/>`).join('')}</articulations>`;
           const bow = (first.artic || []).filter(a => a === 'downbow' || a === 'upbow');

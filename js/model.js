@@ -1,7 +1,7 @@
 // Belge modeli, perde hesabı, çalma sırası.
 // Donanım ve ölçü menüden seçilmez; porteye elle yazılır ve 'keysig' / 'timesig' sembolleri olarak saklanır.
 
-import { pitchMidi, ACCS, accShort } from './accidentals.js';
+import { pitchMidi, ACCS, accShort, ornAccs } from './accidentals.js';
 
 export const CLEFS = {
   treble: { base: 30, label: 'Sol' }, // alt çizgi = Mi4 (4*7+2)
@@ -328,8 +328,10 @@ export function buildEvents(doc) {
           if (n.orn) {
             // süsleme komşu sesleri: dizideki (donanım/ölçü arızalı) üst ve alt perde
             pe.orn = n.orn;
-            pe.up = midiFor(d + 1, accFor(d + 1, null));
-            pe.down = midiFor(d - 1, accFor(d - 1, null));
+            // süslemeye yazılmış arıza (işaretin üstünde/altında) yalnız o yardımcı sesi değiştirir, ölçüye yayılmaz
+            const oa = ornAccs(n);
+            pe.up = midiFor(d + 1, oa.up || accFor(d + 1, null));
+            pe.down = midiFor(d - 1, oa.down || accFor(d - 1, null));
           }
           ev.pitches.push(pe);
         }

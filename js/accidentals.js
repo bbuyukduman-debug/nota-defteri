@@ -63,3 +63,22 @@ export function glyphSvg(acc, x, y, extra = '') {
   return `<path ${extra} transform="translate(${r(x)} ${r(y)}) scale(0.004 -0.004)" d="${GLYPHS[a.glyph]}" fill="currentColor"/>`;
 }
 const r = n => Math.round(n * 1000) / 1000;
+
+// ---------- süsleme arızaları ----------
+// Tril, mordan ve grupettonun yardımcı sesinin perdesi, işaretin üstüne (üst komşu) ya da altına (alt komşu) yazılan
+// küçük arızayla belirtilir. Tril ve mordan üst komşuya, ters mordan alt komşuya gider; grupettoda ikisi de vardır.
+/** Süslemenin yardımcı sesleri: 'up' = üst komşu, 'down' = alt komşu */
+export const ORN_AUX = { trill: ['up'], mordent: ['up'], mordentLower: ['down'], turn: ['up', 'down'] };
+/** Süsleme arızasının boyu (normal arızaya göre) */
+export const ORN_ACC_K = 0.62;
+/** Arıza glifinin perde çizgisinden yukarı ve aşağı taşması (porte aralığı, normal boyda) */
+export function accExtent(acc) {
+  return ['flat', 'b1', 'b4', 'b8'].includes(acc) ? { above: 1.95, below: 0.8 } : { above: 1.45, below: 1.4 };
+}
+/** Süslemenin geçerli arızaları: yalnız o süslemede bulunan yardımcı seslere ait olanlar */
+export function ornAccs(s) {
+  const out = {};
+  if (!s || !s.orn || !s.ornAcc) return out;
+  for (const k of ORN_AUX[s.orn] || []) if (s.ornAcc[k] && ACCS[s.ornAcc[k]]) out[k] = s.ornAcc[k];
+  return out;
+}

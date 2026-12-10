@@ -4,7 +4,7 @@
 
 import { PDollar } from './pdollar.js';
 import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW, DYN_CLASSES, DYN_TEXT, ARTIC_CLASSES } from './templates.js';
-import { accsFor, accLabel } from './accidentals.js';
+import { accsFor, accLabel, ORN_AUX } from './accidentals.js';
 
 export const HEAD_RX = 0.62;
 const REST_CLASSES = ['qrest', 'erest', 'srest', 'trest'];
@@ -393,6 +393,12 @@ export function recognizeGroup(strokes, ctx) {
   const up = recognizeAccUpgrade(strokes, gbox, ctx);
   if (up) return up;
 
+  // 2a) süslemenin üstüne/altına yazılan arıza: yardımcı sesin perdesi
+  {
+    const oa = recognizeOrnAccidental(strokes, gbox, ctx);
+    if (oa) return oa;
+  }
+
   // 2b) çatal (crescendo <, decrescendo >): portenin altında ya da üstünde, bir ucu kapalı iki uzun düz çizgi
   if (gbox.minY > 3.9 || gbox.maxY < 0.1) {
     const hp = recognizeHairpin(strokes, gbox);
@@ -428,6 +434,8 @@ export function recognizeGroup(strokes, ctx) {
   if (gbox.maxY < -0.3 || gbox.minY > 4.3) {
     // ters mordanın dikey çizgisi coda'nın ya da "1. son"un çizgisi sanılmasın
     if (lowerMordentLine(strokes)) { const orn = recognizeOrnament(strokes, gbox, ctx); if (orn) return orn; }
+    // süsleme + arızası tek grupta (bemol + mordan coda sanılmasın)
+    if (strokes.length >= 2) { const both = recognizeOrnamentWithAcc(strokes, ctx); if (both) return both; }
     const dyn = recognizeDynamic(strokes, gbox, ctx);
     if (dyn) return dyn;
     const nav = recognizeNav(strokes, gbox, ctx);
@@ -1265,6 +1273,11 @@ function lowerMordentLine(strokes) {
     b.cx > z.minX + 0.05 * z.w && b.cx < z.maxX - 0.05 * z.w && b.minY < z.minY + 0.15 && b.maxY > z.maxY - 0.15);
 }
 function recognizeOrnament(strokes, gbox, ctx) {
+  // işaretle birlikte yazılmış arıza (üstünde ya da altında): önce ayırmayı dene
+  if (strokes.length >= 2) { const both = recognizeOrnamentWithAcc(strokes, ctx); if (both) return both; }
+  return recognizeOrnamentOnly(strokes, gbox, ctx);
+}
+function recognizeOrnamentOnly(strokes, gbox, ctx) {
   const lower = lowerMordentLine(strokes);
   if (gbox.w > 3.4 || gbox.h > (lower ? 3.2 : 2.2) || gbox.w < 0.6) return null;
   let best = null, bd = Infinity;
@@ -1283,6 +1296,77 @@ function recognizeOrnament(strokes, gbox, ctx) {
   const res = ctx.pd.recognize(strokes, [...orns, ...DIGIT_CLASSES.slice(0, 3), 'qrest', 'erest', ...accClasses(ctx)]);
   if (!res || !ORN_CLASSES.includes(res.name) || res.score > PD_THRESHOLD * 0.95) return null;
   return { ops: [{ op: 'modify', id: best.id, changes: { orn: res.name } }], label: ORN_LABELS[res.name] };
+}
+
+// ---------- süsleme arızası ----------
+// Yardımcı sesin perdesi: işaretin üstüne yazılan arıza üst komşuya, altına yazılan alt komşuya gider. Tek yardımcı
+// sesli süslemede (tril, mordan → üst; ters mordan → alt) arıza nereye yazılırsa yazılsın o sese gider.
+const AUX_NAMES = { up: 'üst', down: 'alt' };
+function ornAccSlot(orn, place) {
+  const aux = ORN_AUX[orn] || ['up'];
+  return aux.length === 1 ? aux[0] : place === 'above' ? 'up' : 'down';
+}
+/** Arıza olarak yeterince açık mı (yapısal, öğretilmiş ya da iyi şablon eşleşmesi) */
+function confidentAccidental(strokes, ctx) {
+  const b = bbox(strokes.flat());
+  if (strokes.length > 6 || b.h < 0.5 || b.h > 3.2 || b.w > 2.0 || b.h < 0.8 * b.w) return null;
+  const hint = ctx.aeuHint;
+  // süsleme arızası küçük yazılır: normal arıza boyuna (≈2,8 aralık) büyütülerek tanınır (kısa çizgiler nokta sanılmasın)
+  const k = Math.max(1, 2.8 / b.h);
+  strokes = strokes.map(st => st.map(p => ({ x: b.cx + (p.x - b.cx) * k, y: b.cy + (p.y - b.cy) * k })));
+  const prims = strokes.flatMap((s, i) => decompose(s, i));
+  markFlatBowls(prims, ctx.system === 'aeu');
+  const acc = classifyAccidental(strokes, prims, ctx);
+  ctx.aeuHint = hint;
+  return acc && (acc.structural || acc.taught || acc.score < PD_THRESHOLD * 0.8) ? acc : null;
+}
+function ornAccResult(n, orn, slot, acc, ctx, withOrn) {
+  const changes = { ornAcc: { ...(withOrn ? {} : n.ornAcc || {}), [slot]: acc } };
+  if (withOrn) changes.orn = orn;
+  return { ops: [{ op: 'modify', id: n.id, changes }], label: `${ORN_LABELS[orn]}: ${AUX_NAMES[slot]} ses ${accLabel(acc, ctx.system)}` };
+}
+/** Var olan süslemenin üstüne/altına sonradan yazılan arıza */
+function recognizeOrnAccidental(strokes, gbox, ctx) {
+  const cands = (ctx.notes || []).filter(n => n.orn && n.ornBox);
+  if (!cands.length || strokes.length > 6 || gbox.h < 0.5 || gbox.h > 3.2 || gbox.w > 2.0) return null;
+  let best = null, bd = Infinity;
+  for (const n of cands) {
+    const b = n.ornBox, dx = Math.abs(gbox.cx - (b.minX + b.maxX) / 2);
+    if (dx > Math.max(1.2, (b.maxX - b.minX) / 2)) continue;
+    const top = Math.min(...n.heads.map(h => h.y)) - 0.3; // başların üstü (sap yukarıysa arıza sapın yanına düşer)
+    let place = null, gap = 0;
+    if (gbox.maxY <= b.minY + 0.35 && gbox.maxY >= b.minY - 2.0) { place = 'above'; gap = b.minY - gbox.maxY; }
+    else if (gbox.minY >= b.maxY - 0.35 && gbox.minY <= b.maxY + 1.2 && gbox.maxY < top) { place = 'below'; gap = gbox.minY - b.maxY; }
+    if (!place) continue;
+    const d = dx + 0.5 * Math.max(0, gap);
+    if (d < bd) { bd = d; best = { n, place }; }
+  }
+  if (!best) return null;
+  const acc = confidentAccidental(strokes, ctx);
+  if (!acc) return null;
+  return ornAccResult(best.n, best.n.orn, ornAccSlot(best.n.orn, best.place), acc.name, ctx, false);
+}
+/** Süsleme ve arızası tek grupta: hamleleri dikeyde ayrılan iki kümeye böl (üstte arıza + altta işaret ya da tersi) */
+function recognizeOrnamentWithAcc(strokes, ctx) {
+  if (strokes.length > 7) return null;
+  const items = strokes.map(st => ({ st, b: bbox(st) })).sort((a, b) => a.b.cy - b.b.cy);
+  for (let k = 1; k < items.length; k++) {
+    const hi = items.slice(0, k).map(i => i.st), lo = items.slice(k).map(i => i.st);
+    const hb = bbox(hi.flat()), lb = bbox(lo.flat());
+    if (hb.maxY > lb.minY + 0.1) continue; // dikeyde ayrık değil
+    for (const [ornSt, accSt, place] of [[lo, hi, 'above'], [hi, lo, 'below']]) {
+      const ob = bbox(ornSt.flat()), ab = bbox(accSt.flat());
+      if (Math.abs(ab.cx - ob.cx) > Math.max(1.2, ob.w / 2)) continue;
+      const orn = recognizeOrnamentOnly(ornSt, ob, ctx);
+      const op = orn && orn.ops[0];
+      if (!op || op.op !== 'modify' || !op.changes.orn) continue;
+      const acc = confidentAccidental(accSt, ctx);
+      if (!acc) continue;
+      const n = (ctx.notes || []).find(x => x.id === op.id);
+      return ornAccResult(n || { id: op.id }, op.changes.orn, ornAccSlot(op.changes.orn, place), acc.name, ctx, true);
+    }
+  }
+  return null;
 }
 
 // ---------- bağ ve legato yayı ----------

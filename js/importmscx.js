@@ -320,7 +320,19 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
         const st = txt(o, 'subtype') || '';
         const ox = st === 'ornamentTrill' ? '<trill-mark/>' : st === 'ornamentShortTrill' || st === 'ornamentPrallMordent' ? '<inverted-mordent/>' :
           st === 'ornamentMordent' ? '<mordent/>' : st === 'ornamentTurn' ? '<turn/>' : '';
-        if (ox) chordNota += `<ornaments>${ox}</ornaments>`;
+        if (!ox) continue;
+        // MuseScore 4.2+: süslemenin arızaları <accidentalAbove>/<accidentalBelow> içinde (ya da doğrudan <Accidental>)
+        let marks = '';
+        const accName = a => txt(a, 'subtype') || a.text.trim();
+        const markOf = (a, place) => {
+          const code = msAcc(accName(a), warn);
+          if (!code) return;
+          marks += code === 'natural' ? `<accidental-mark placement="${place}">natural</accidental-mark>` : `<accidental-mark placement="${place}" smufl="${ACCS[code].smufl}">other</accidental-mark>`;
+        };
+        for (const [tag, place] of [['accidentalAbove', 'above'], ['accidentalBelow', 'below']])
+          for (const w of kids(o, tag)) { const a = kid(w, 'Accidental') || w; markOf(a, place); }
+        for (const a of kids(o, 'Accidental')) markOf(a, /below/i.test(txt(a, 'placement') || '') ? 'below' : 'above');
+        chordNota += `<ornaments>${ox}${marks}</ornaments>`;
       }
       // artikülasyon: articStaccatoAbove, articTenutoBelow, articAccentAbove, articMarcato…, eski sürümlerde fermata da
       const arts = new Set();
