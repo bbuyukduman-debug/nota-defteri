@@ -126,10 +126,11 @@ export function clefAt(doc, staff, x) {
   for (const s of doc.symbols) if (s.type === 'clef' && s.staff === staff && s.x <= x && s.x > bx) { bx = s.x; c = s.clef; }
   return c;
 }
-/** Satırda x noktasında geçerli donanım sembolü (yoksa üst satırlardan gelen son donanım) */
+/** Satırda x noktasında geçerli donanım sembolü (yoksa üst satırlardan gelen son donanım; çok partili eserde porteler ayrı partidir, yalnız kendisi) */
 export function keysigAt(doc, staff, x) {
   let best = null;
-  for (const s of doc.symbols) if (s.type === 'keysig' && (s.staff < staff || (s.staff === staff && s.x <= x))) {
+  const multi = isMultiDoc(doc);
+  for (const s of doc.symbols) if (s.type === 'keysig' && ((!multi && s.staff < staff) || (s.staff === staff && s.x <= x))) {
     if (!best || s.staff > best.staff || (s.staff === best.staff && s.x > best.x)) best = s;
   }
   return best;

@@ -132,6 +132,7 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 :is(#svg, .printsvg) .headedge { stroke: transparent; stroke-width: 0.06; }
 #svg.scrolled .headedge { stroke: var(--staff); opacity: .35; }
 :is(#svg, .printsvg) .zonelabel { font-family: system-ui, sans-serif; font-size: 0.8px; fill: var(--staff); opacity: .6; }
+:is(#svg, .printsvg) .partname { font-family: system-ui, sans-serif; font-size: 1.05px; font-weight: 600; fill: currentColor; }
 :is(#svg, .printsvg) .inherited { opacity: .6; }
 :is(#svg, .printsvg) .tupletnum, :is(#svg, .printsvg) .voltanum { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.5px; fill: currentColor; }
 :is(#svg, .printsvg) .voltanum { font-size: 1.3px; }

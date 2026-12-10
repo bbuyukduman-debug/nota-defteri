@@ -5,7 +5,8 @@ import { ACCS, glyphSvg } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W, SEGNO_GLYPH } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
 import { getLyric, verseCount, verseStarts } from './lyrics.js';
-import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS, isMultiDoc } from './model.js';
+import { partOf, partName } from './parts.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -22,7 +23,15 @@ const BEAM_COUNT = { '8': 1, '16': 2, '32': 3 };
 export const CLEF_END = 3.4;
 const KEY_MIN = 4.0;
 const TIME_W = 3.4;
-const CLEF_BASE = { treble: 30, bass: 18 };
+const CLEF_BASE = { treble: 30, bass: 18, alto: 24, tenor: 22 };
+/** Çok partili eserde porte başında çizilen partisyon işaretleri: ölçü çizgisi ve ölçü işareti her portede görünür */
+const SHOWN_ON_ALL = new Set(['bar', 'timesig']);
+/** Portede çizilecek semboller: kendi sembolleri; çok partili eserde alt portelere en üstteki ölçü çizgileri ve ölçü işaretleri de */
+export function staffSymbols(doc, si) {
+  if (si === 0 || !isMultiDoc(doc)) return doc.symbols.filter(s => s.staff === si);
+  return doc.symbols.filter(s => s.staff === si || (s.staff === 0 && SHOWN_ON_ALL.has(s.type)));
+}
+const accsWidth = accs => accs.reduce((a, it) => a + (ACCS[it.acc] || { w: 1 }).w + 0.15, 0);
 
 /** Donanım arızalarını alanın içinde sırayla diz */
 function layoutAccs(accs, x0) {
@@ -36,6 +45,19 @@ export function zonesFor(doc, si) {
   const own = doc.symbols.find(s => isHeaderKeysig(s) && s.staff === si);
   let accs = own ? own.accs : [];
   let inherited = false;
+  if (isMultiDoc(doc)) {
+    // çok partili: her porte yalnız kendi donanımını gösterir (üstteki porte başka partidir); nota alanı bütün
+    // portelerde aynı yerden başlar (en geniş donanıma göre), ölçü alanı her portede
+    const items = layoutAccs(accs, CLEF_END + 0.4);
+    let used = 0;
+    doc.staves.forEach((_, k) => {
+      const ks = k === si ? own : doc.symbols.find(s => isHeaderKeysig(s) && s.staff === k);
+      if (ks) used = Math.max(used, accsWidth(ks.accs));
+    });
+    const keyEnd = CLEF_END + Math.max(KEY_MIN, 0.4 + used + 1.6);
+    const timeEnd = keyEnd + TIME_W;
+    return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited: false, keysigId: own ? own.id : null, hasTime: true };
+  }
   if (!own) {
     for (let k = si - 1; k >= 0; k--) {
       // üst satırdaki son donanım (satır ortasındaki değişiklik de sayılır)
@@ -58,7 +80,7 @@ export function zonesFor(doc, si) {
   // iki basamaklı ölçü (10/8, 12/8) daha geniş yer ister
   const tsW = headTs && Math.max(String(headTs.num || '').length, String(headTs.den || '').length) > 1 ? 3.7 : 2.6;
   const timeEnd = hasTime ? keyEnd + (doc.print ? tsW : TIME_W) : keyEnd;
-  return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited, keysigId: own ? own.id : null };
+  return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited, keysigId: own ? own.id : null, hasTime };
 }
 
 /** Eski arayüz uyumu: satır başının bittiği yer */
@@ -98,7 +120,7 @@ export function dropRedundantStems(doc) {
 /** Bir satırdaki tüm sembollerin geometrisi (kirişler dahil). */
 export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
   const geoms = new Map();
-  const syms = doc.symbols.filter(s => s.staff === staffIndex);
+  const syms = staffSymbols(doc, staffIndex);
   const notes = syms.filter(s => s.type === 'note');
 
   for (const n of notes) {
@@ -289,7 +311,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       geoms.set(s.id, { type: 'clef', sym: s });
     } else if (s.type === 'timesig') {
       const w = Math.max(String(s.num || '?').length, String(s.den || '?').length) * 1.25;
-      const z0 = staffIndex === 0 ? zonesFor(doc, 0) : null;
+      const z0 = staffIndex === 0 || isMultiDoc(doc) ? zonesFor(doc, staffIndex) : null;
       const cx = z0 && s.x < z0.musicStart ? (z0.timeStart + z0.timeEnd) / 2 : s.x;
       box = { minX: cx - w / 2 - 0.2, maxX: cx + w / 2 + 0.2, minY: -0.1, maxY: 4.1 };
       geoms.set(s.id, { type: 'timesig', sym: s });
@@ -696,7 +718,17 @@ function smoothPath(pts) {
   return d;
 }
 
+// Do anahtarının ortası: alto orta çizgide (y=2), tenor dördüncü çizgide (y=1)
+const C_CLEF_Y = { alto: 2, tenor: 1 };
 function clefSvg(clef, x) {
+  if (C_CLEF_Y[clef] != null) {
+    const cy = C_CLEF_Y[clef];
+    const lobe = s => smoothPath([[0.85, 0], [1.12, s * 0.45], [1.7, s * 0.6], [2.05, s * 1.2], [1.85, s * 1.8], [1.35, s * 1.98], [1.02, s * 1.7]].map(([a, b]) => [x + a, cy + b]));
+    return `<rect x="${f(x + 0.12)}" y="${f(cy - 2)}" width="0.38" height="4" fill="currentColor"/>` +
+      `<line x1="${f(x + 0.74)}" y1="${f(cy - 2)}" x2="${f(x + 0.74)}" y2="${f(cy + 2)}" stroke="currentColor" stroke-width="0.13"/>` +
+      `<path d="${lobe(-1)} ${lobe(1)}" stroke="currentColor" stroke-width="0.22" fill="none" stroke-linecap="round"/>` +
+      `<circle cx="${f(x + 1.2)}" cy="${f(cy - 1.62)}" r="0.24" fill="currentColor"/><circle cx="${f(x + 1.2)}" cy="${f(cy + 1.62)}" r="0.24" fill="currentColor"/>`;
+  }
   if (clef === 'bass') {
     const pts = [[0.05, 1.05], [0.35, 0.25], [1.1, 0.05], [1.75, 0.6], [1.75, 1.6], [1.1, 2.6], [0.0, 3.5]];
     return `<circle cx="${f(x + 0.32)}" cy="1.05" r="0.36" fill="currentColor"/>` +
@@ -718,6 +750,68 @@ function clefSvg(clef, x) {
 function parenSvg(xl, xr, y) {
   const arc = (x, s) => `<path d="M${f(x + s * 0.2)} ${f(y - 1.1)} Q${f(x - s * 0.15)} ${f(y - 0.1)} ${f(x + s * 0.2)} ${f(y + 0.9)}" fill="none" stroke="currentColor" stroke-width="0.09" stroke-linecap="round"/>`;
   return arc(xl, 1) + arc(xr, -1);
+}
+
+/** Ölçü çizgisinin y0–y1 arası parçası (porteler arasından geçen çizgi için; noktalar çizilmez) */
+function barLines(s, kind, y0, y1) {
+  const ln = (x, w) => `<line x1="${f(x)}" y1="${f(y0)}" x2="${f(x)}" y2="${f(y1)}" stroke="currentColor" stroke-width="${w}"/>`;
+  if (kind === 'double') return ln(s.x - 0.35, 0.12) + ln(s.x, 0.12);
+  if (kind === 'final') return ln(s.x - 0.5, 0.12) + ln(s.x, 0.45);
+  if (kind === 'repStart') return ln(s.x, 0.45) + ln(s.x + 0.5, 0.12);
+  if (kind === 'repEnd') return ln(s.x, 0.45) + ln(s.x - 0.5, 0.12);
+  if (kind === 'repBoth') return ln(s.x - 0.5, 0.12) + ln(s.x, 0.45) + ln(s.x + 0.5, 0.12);
+  return ln(s.x, 0.13);
+}
+
+/** Partinin grubu (köşeli/kıvrık ayraç ya da çizgi): doc.groups içinde partiyi kapsayanlar */
+function groupsOf(doc, partId) {
+  const idx = id => doc.parts.findIndex(p => p.id === id);
+  const i = idx(partId);
+  return (doc.groups || []).filter(g => idx(g.first) <= i && i <= idx(g.last));
+}
+/** joined[k]: k. portenin ölçü çizgileri k+1. porteye kesintisiz geçer mi (aynı parti ya da ölçü çizgili ortak grup) */
+export function joinedStaves(doc) {
+  return doc.staves.map((st, k) => {
+    const nx = doc.staves[k + 1];
+    if (!nx) return false;
+    if (nx.part === st.part) return true;
+    const a = groupsOf(doc, st.part), b = new Set(groupsOf(doc, nx.part));
+    return a.some(g => b.has(g) && g.bar !== false);
+  });
+}
+
+/** Kıvrık ayraç (y0–y1, sağ kenarı x) */
+function braceSvg(x, y0, y1) {
+  const m = (y0 + y1) / 2, w = 0.32;
+  const half = (a, b) => `M${f(x)} ${f(a)} C${f(x - w * 1.1)} ${f(a + (b - a) * 0.15)} ${f(x + w * 0.25)} ${f(a + (b - a) * 0.8)} ${f(x - w)} ${f(b)}` +
+    ` C${f(x + w * 0.05)} ${f(a + (b - a) * 0.8)} ${f(x - w * 1.35)} ${f(a + (b - a) * 0.12)} ${f(x)} ${f(a)}Z`;
+  return `<path d="${half(y0, m)} ${half(y1, m)}" fill="currentColor"/>`;
+}
+
+/** Partisyonun sol kenarı: bütün portelerden geçen başlangıç çizgisi, gruplar için köşeli ayraç, çok porteli partiler için kıvrık ayraç */
+function systemBracketsSvg(doc, joined) {
+  const top = k => k * SYS_H + STAFF_TOP, bot = k => k * SYS_H + STAFF_TOP + 4;
+  const last = doc.staves.length - 1;
+  let h = `<g class="brackets"><line x1="0.5" y1="${f(top(0))}" x2="0.5" y2="${f(bot(last))}" stroke="currentColor" stroke-width="0.13"/>`;
+  const stavesOf = id => doc.staves.map((st, k) => (st.part === id ? k : -1)).filter(k => k >= 0);
+  for (const g of doc.groups || []) {
+    const k0 = stavesOf(g.first)[0], kl = stavesOf(g.last);
+    if (k0 == null || !kl.length) continue;
+    const k1 = kl[kl.length - 1];
+    if (g.kind === 'brace') { h += braceSvg(0.45, top(k0), bot(k1)); continue; }
+    if (g.kind !== 'bracket') continue;
+    const y0 = top(k0) - 0.5, y1 = bot(k1) + 0.5;
+    h += `<rect x="0.0" y="${f(y0)}" width="0.32" height="${f(y1 - y0)}" fill="currentColor"/>` +
+      `<path d="M0 ${f(y0 + 0.02)} Q0.9 ${f(y0)} 1.5 ${f(y0 - 0.75)} Q1.0 ${f(y0 + 0.3)} 0 ${f(y0 + 0.45)}Z" fill="currentColor"/>` +
+      `<path d="M0 ${f(y1 - 0.02)} Q0.9 ${f(y1)} 1.5 ${f(y1 + 0.75)} Q1.0 ${f(y1 - 0.3)} 0 ${f(y1 - 0.45)}Z" fill="currentColor"/>`;
+  }
+  // çok porteli parti (piyano, arp, org): kıvrık ayraç (kendi grubu yoksa)
+  for (const p of doc.parts || []) {
+    const ks = stavesOf(p.id);
+    if (ks.length < 2 || (doc.groups || []).some(g => g.kind === 'brace' && g.first === p.id && g.last === p.id)) continue;
+    h += braceSvg(0.45, top(ks[0]), bot(ks[ks.length - 1]));
+  }
+  return h + '</g>';
 }
 
 export function renderSheet(doc, widthSpaces, opts = {}) {
@@ -757,6 +851,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     }
   }
   const layouts = [], staffSvgs = [], staffHeads = [];
+  const multiDoc = isMultiDoc(doc);
+  const joined = multiDoc ? joinedStaves(doc) : [];
   let prevLast = null; // önceki satırın son notası (satırlar arası bağ için)
   doc.staves.forEach((staff, si) => {
     const oy = si * SYS_H + STAFF_TOP;
@@ -798,7 +894,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(hEnd + 0.1)}" y2="${l}"/>`;
     if (!doc.print) h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
     h += `<g class="clef" data-staff="${si}">${clefSvg(hClef, 0.9)}</g>`;
-    if (!doc.print && !moved) for (const x of si === 0 ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {
+    if (!doc.print && !moved) for (const x of z.hasTime ? [z.keyStart, z.keyEnd, z.timeEnd] : [z.keyStart, z.keyEnd]) {
       h += `<line class="headerline" x1="${f(x)}" y1="-1.5" x2="${f(x)}" y2="5.5"/>`;
     }
     // donanım (kendi ya da üst satırdan gelen)
@@ -807,8 +903,8 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     for (const a of hItems) kb += glyphSvg(a.acc, a.x, yFromPos(a.p));
     if (kb) h += `<g class="${kcls}"${hKeyId ? ` data-id="${hKeyId}"` : ''}>${kb}</g>`;
     else if (!doc.print && !moved) h += `<text class="zonelabel" x="${f((z.keyStart + z.keyEnd) / 2)}" y="-0.6" text-anchor="middle">donanım</text>`;
-    // ölçü (ilk satır)
-    if (si === 0 && !moved) {
+    // ölçü (ilk satır; çok partili eserde her porte, en üstteki işaret)
+    if (z.hasTime && !moved) {
       const ts = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < z.musicStart);
       if (ts) {
         const tx = (z.timeStart + z.timeEnd) / 2;
@@ -817,6 +913,12 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (!doc.print) h += `<text class="zonelabel" x="${f((z.timeStart + z.timeEnd) / 2)}" y="-0.6" text-anchor="middle">ölçü</text>`;
     }
     if (!doc.print) h += `<line class="headedge" x1="${f(hEnd + 0.1)}" y1="-1.5" x2="${f(hEnd + 0.1)}" y2="5.5"/>`;
+    // parti adı: partinin ilk portesinin üstünde, satır başında; sağa kaydırılınca kısa adı
+    if (multiDoc && (si === 0 || (doc.staves[si - 1] || {}).part !== staff.part)) {
+      const scrolled = at != null && at > z.musicStart + 0.5;
+      const name = partName(partOf(doc, si), scrolled);
+      if (name) h += `<text class="partname" x="0.6" y="-2.1">${esc(name)}</text>`;
+    }
     // ekranda kıta numaraları satır başında (kaydırınca solda sabit; her kıta satırının hizasında)
     if (vStarts && !doc.print) for (const v of verseList) {
       if (!doc.symbols.some(s => s.type === 'note' && s.staff === si && getLyric(s, v))) continue;
@@ -836,7 +938,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
 
     for (const [id, geo] of lay.geoms) {
       const s = geo.sym;
-      if ((geo.type === 'keysig' && isHeaderKeysig(s)) || (geo.type === 'timesig' && si === 0 && s.x < z.musicStart)) continue; // satır başında çizilir
+      if ((geo.type === 'keysig' && isHeaderKeysig(s)) || (geo.type === 'timesig' && (si === 0 || z.hasTime) && s.x < z.musicStart)) continue; // satır başında çizilir
       if (!isSel(id) && !symVis(geo)) continue; // görünür pencerenin dışında
       const cls = `sym${isSel(id) ? ' selected' : ''}`;
       let body = '';
@@ -896,7 +998,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         for (const a of geo.items) body += glyphSvg(a.acc, a.x, yFromPos(a.p));
       } else if (geo.type === 'clef') {
         // küçük anahtar: sol anahtarı Sol çizgisinde (y=3), fa anahtarı Fa çizgisinde (y=1) sabit kalır
-        const k = 0.75, ty = s.clef === 'bass' ? 1 - k : 3 - 3 * k;
+        const k = 0.75, cy = C_CLEF_Y[s.clef] != null ? C_CLEF_Y[s.clef] : s.clef === 'bass' ? 1 : 3, ty = cy - cy * k;
         body += `<g transform="translate(${f(s.x)} ${f(ty)}) scale(${k})">${clefSvg(s.clef, 0)}</g>`;
       } else if (geo.type === 'timesig') {
         body += `<text class="timesig" x="${f(s.x)}" y="1.85" text-anchor="middle">${s.num || '?'}</text>` +
@@ -1050,9 +1152,16 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       g += `<text class="mno" x="${f(mn.x + 0.3)}" y="-1.4">${mn.n}</text>`;
     }
 
+    // çok partili: grup içinde ve çok porteli partide ölçü çizgisi alttaki porteye kesintisiz geçer
+    if (joined[si]) for (const geo of lay.geoms.values()) {
+      if (geo.type !== 'bar' || !symVis(geo)) continue;
+      g += `<g class="sym${isSel(geo.sym.id) ? ' selected' : ''}" data-id="${geo.sym.id}">${barLines(geo.sym, geo.sym.id === finalBar ? 'final' : geo.sym.kind, 4, SYS_H)}</g>`;
+    }
+
     g += '</g>';
     out += g;
     staffSvgs[si] = g;
   });
+  if (multiDoc) heads += systemBracketsSvg(doc, joined);
   return { svg: out, heads, layouts, staffSvgs, staffHeads };
 }

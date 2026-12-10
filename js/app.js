@@ -439,7 +439,12 @@ function viewWindow() { const vw = sheet.clientWidth / S(), x0 = scrollOffset();
 // tek porte: satır başının gösterdiği yer (görünen ilk nota alanı) ve oradaki anahtar/donanım
 let headSig = null, headRaf = 0;
 function headerX() { const z = zonesFor(doc, 0); return scrollOffset() + z.musicStart; }
-function headSigAt(x) { const k = keysigAt(doc, 0, x); return clefAt(doc, 0, x) + '|' + (k ? k.id + JSON.stringify(k.accs) : ''); }
+function headSigAt(x) {
+  // çok partili eserde bütün portelerin anahtarı/donanımı ve parti adlarının kısalıp kısalmadığı
+  const sig = si => { const k = keysigAt(doc, si, x); return clefAt(doc, si, x) + '|' + (k ? k.id + JSON.stringify(k.accs) : ''); };
+  if (!isMultiDoc(doc)) return sig(0);
+  return doc.staves.map((_, si) => sig(si)).join('/') + (x > zonesFor(doc, 0).musicStart + 0.5 ? '>' : '');
+}
 // tek porte: yazılan grup görünümün sağ dörtte birine düştüyse görünüm kendiliğinden sağa kayar
 function followWriting(strokes) {
   const xs = strokes.flat().map(p => p.x);
@@ -517,7 +522,7 @@ function render() {
   headSig = scroll ? headSigAt(headerX()) : null;
   drawnView = viewWindow();
   const res = renderSheet(doc, widthSpaces(), { view: drawnView, selected, showInk: settings.showInk, checkMeasures: !special, guide: settings.autoBars && !special, multi,
-    headerAt: scroll ? [headerX()] : null, measureNos: scroll ? measureNumbers(doc) : null });
+    headerAt: scroll ? doc.staves.map(() => headerX()) : null, measureNos: scroll ? measureNumbers(doc) : null });
   document.body.classList.toggle('scrollmode', scroll);
   $('addStaff').parentElement.hidden = scroll;
   $('toScroll').hidden = isScroll(doc);
@@ -1340,7 +1345,9 @@ function handleSelectTap(pt) {
   if (!hit && lp.x < CLEF_END && lp.y > -1.5 && lp.y < 5.5) {
     pushUndo();
     const st = doc.staves[staff];
-    st.clef = st.clef === 'treble' ? 'bass' : 'treble';
+    // çok partili eserde viyola ve viyolonsel için Do anahtarları da
+    const cyc = isMultiDoc(doc) ? ['treble', 'bass', 'alto', 'tenor'] : ['treble', 'bass'];
+    st.clef = cyc[(cyc.indexOf(st.clef) + 1) % cyc.length] || 'treble';
     changed();
     toast(`${CLEFS[st.clef].label} anahtarı`);
     return;
