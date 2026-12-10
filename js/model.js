@@ -36,7 +36,8 @@ export function newDoc(layout = 'lines') {
 
 /**
  * Partiler (yalnızca kaydırmalı düzende; satırlı düzende doc.staves satırlardır, parti yoktur):
- * doc.parts = [{ id, instr, name, abbr, transpose?: {chromatic, diatonic}, program? }] partisyon sırasıyla;
+ * doc.parts = [{ id, instr, name, abbr, transpose?: {chromatic, diatonic}, program?, hidden? }] partisyon sırasıyla
+ * (hidden: ekranda çizilmez, yine çalınır);
  * doc.staves = partisyonun porteleri yukarıdan aşağı, her biri { clef, part: partId } (piyano gibi çalgıların
  * partisi art arda birden çok porte); sembolün staff alanı bu listedeki sıradır.
  * doc.groups = [{ kind: 'bracket' | 'brace' | 'line', first: partId, last: partId, bar: true|false }]: köşeli ayraç,

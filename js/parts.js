@@ -113,6 +113,7 @@ export function removePart(doc, partId) {
   reorderStaves(doc, doc.staves.map((_, k) => k).filter(k => !gone.has(k)));
   doc.parts.splice(i, 1);
   fixGroups(doc, partId);
+  if (doc.parts.every(p => p.hidden)) for (const p of doc.parts) delete p.hidden; // görünen parti kalmadı
   return true;
 }
 
@@ -194,4 +195,59 @@ export function copyKeysig(doc, ks, newId) {
     }
   });
   return out;
+}
+
+// ---------- görünürlük: gizli partiler ekranda çizilmez (çalınır; susturmak çalmanın işidir) ----------
+/**
+ * Portelerin ekrandaki satırları: row[k] = k. portenin satırı (gizliyse -1), staffAt[r] = r. satırdaki porte.
+ * Gizli parti yoksa (ya da tek partili eserse) satır = porte.
+ */
+export function staffRows(doc) {
+  const hid = new Set(isMulti(doc) ? (doc.parts || []).filter(p => p.hidden).map(p => p.id) : []);
+  const row = [], staffAt = [];
+  (doc.staves || []).forEach((st, k) => { if (hid.has(st.part)) row.push(-1); else { row.push(staffAt.length); staffAt.push(k); } });
+  if (!staffAt.length) return { row: (doc.staves || []).map((_, k) => k), staffAt: (doc.staves || []).map((_, k) => k) };
+  return { row, staffAt };
+}
+/** Partiyi gizle/göster. Son görünen parti gizlenmez. Döndürür: değiştiyse true */
+export function setHidden(doc, partId, on) {
+  const p = (doc.parts || []).find(q => q.id === partId);
+  if (!p || !!p.hidden === !!on) return false;
+  if (on && doc.parts.filter(q => !q.hidden && q !== p).length === 0) return false;
+  if (on) p.hidden = true; else delete p.hidden;
+  return true;
+}
+/** Yalnız bu parti görünsün (bütün partiler zaten görünürken); yalnız o görünüyorsa hepsi geri gelir. Döndürür: yeni durum ('focus' | 'all') */
+export function focusPart(doc, partId) {
+  const only = doc.parts.every(q => (q.id === partId) !== !!q.hidden);
+  for (const q of doc.parts) { if (!only && q.id !== partId) q.hidden = true; else delete q.hidden; }
+  return only ? 'all' : 'focus';
+}
+
+// ---------- gruplar ----------
+export const GROUP_KINDS = [
+  { id: 'bracket', name: 'Köşeli ayraç' },
+  { id: 'brace', name: 'Kıvrık ayraç' },
+  { id: 'line', name: 'Yalnız ölçü çizgisi' },
+];
+/** Grup ekle: { kind, first, last, bar }; sıra ters verilmişse düzeltilir. Döndürür: grup ya da (geçersizse) null */
+export function addGroup(doc, g) {
+  ensureParts(doc);
+  const grp = { kind: g.kind || 'bracket', first: g.first, last: g.last || g.first, bar: g.bar !== false };
+  doc.groups = (doc.groups || []).concat([grp]);
+  fixGroups(doc);
+  return doc.groups.includes(grp) ? grp : null;
+}
+/** Grubu güncelle (alanlar) ve kimlikleri/sırayı düzelt */
+export function updateGroup(doc, i, fields) {
+  const g = (doc.groups || [])[i];
+  if (!g) return false;
+  Object.assign(g, fields);
+  fixGroups(doc);
+  return true;
+}
+export function removeGroup(doc, i) {
+  if (!(doc.groups || [])[i]) return false;
+  doc.groups.splice(i, 1);
+  return true;
 }

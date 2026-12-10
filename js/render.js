@@ -6,7 +6,7 @@ import { ORN_GLYPHS, ORN_W, SEGNO_GLYPH } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
 import { getLyric, verseCount, verseStarts } from './lyrics.js';
 import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS, isMultiDoc } from './model.js';
-import { partOf, partName } from './parts.js';
+import { partOf, partName, staffRows } from './parts.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -771,8 +771,10 @@ function groupsOf(doc, partId) {
 }
 /** joined[k]: k. portenin ölçü çizgileri k+1. porteye kesintisiz geçer mi (aynı parti ya da ölçü çizgili ortak grup) */
 export function joinedStaves(doc) {
+  const rows = staffRows(doc); // gizli partiler atlanır: çizgi bir sonraki görünen porteye geçer
   return doc.staves.map((st, k) => {
-    const nx = doc.staves[k + 1];
+    const r = rows.row[k];
+    const nx = r < 0 ? null : doc.staves[rows.staffAt[r + 1]];
     if (!nx) return false;
     if (nx.part === st.part) return true;
     const a = groupsOf(doc, st.part), b = new Set(groupsOf(doc, nx.part));
@@ -790,14 +792,18 @@ function braceSvg(x, y0, y1) {
 
 /** Partisyonun sol kenarı: bütün portelerden geçen başlangıç çizgisi, gruplar için köşeli ayraç, çok porteli partiler için kıvrık ayraç */
 function systemBracketsSvg(doc, joined) {
-  const top = k => k * SYS_H + STAFF_TOP, bot = k => k * SYS_H + STAFF_TOP + 4;
-  const last = doc.staves.length - 1;
-  let h = `<g class="brackets"><line x1="0.5" y1="${f(top(0))}" x2="0.5" y2="${f(bot(last))}" stroke="currentColor" stroke-width="0.13"/>`;
-  const stavesOf = id => doc.staves.map((st, k) => (st.part === id ? k : -1)).filter(k => k >= 0);
+  // gizli partiler çizilmez: ayraçlar görünen portelerin satırlarına göre
+  const rows = staffRows(doc);
+  const top = k => rows.row[k] * SYS_H + STAFF_TOP, bot = k => rows.row[k] * SYS_H + STAFF_TOP + 4;
+  const last = rows.staffAt[rows.staffAt.length - 1];
+  let h = `<g class="brackets"><line x1="0.5" y1="${f(top(rows.staffAt[0]))}" x2="0.5" y2="${f(bot(last))}" stroke="currentColor" stroke-width="0.13"/>`;
+  const stavesOf = id => doc.staves.map((st, k) => (st.part === id && rows.row[k] >= 0 ? k : -1)).filter(k => k >= 0);
+  const pidx = id => doc.parts.findIndex(p => p.id === id);
   for (const g of doc.groups || []) {
-    const k0 = stavesOf(g.first)[0], kl = stavesOf(g.last);
-    if (k0 == null || !kl.length) continue;
-    const k1 = kl[kl.length - 1];
+    const a = pidx(g.first), b = pidx(g.last);
+    const ks = doc.staves.map((st, k) => k).filter(k => rows.row[k] >= 0 && pidx(doc.staves[k].part) >= a && pidx(doc.staves[k].part) <= b);
+    if (a < 0 || b < 0 || !ks.length) continue;
+    const k0 = ks[0], k1 = ks[ks.length - 1];
     if (g.kind === 'brace') { h += braceSvg(0.45, top(k0), bot(k1)); continue; }
     if (g.kind !== 'bracket') continue;
     const y0 = top(k0) - 0.5, y1 = bot(k1) + 0.5;
@@ -854,8 +860,10 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
   const multiDoc = isMultiDoc(doc);
   const joined = multiDoc ? joinedStaves(doc) : [];
   let prevLast = null; // önceki satırın son notası (satırlar arası bağ için)
+  const rows = staffRows(doc); // gizli partilerin porteleri çizilmez (geometrisi yine hesaplanır)
+  const lastRow = rows.staffAt[rows.staffAt.length - 1];
   doc.staves.forEach((staff, si) => {
-    const oy = si * SYS_H + STAFF_TOP;
+    const oy = Math.max(0, rows.row[si]) * SYS_H + STAFF_TOP;
     const z = zonesFor(doc, si);
     let g = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
     // çizgiler
@@ -865,6 +873,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     const lay = layoutStaff(doc, si, courtesy);
     lay.zones = z;
     layouts[si] = lay;
+    if (rows.row[si] < 0) { staffSvgs[si] = ''; staffHeads[si] = ''; return; }
     for (const sg of badSegs.filter(b => b.staff === si)) {
       const x0 = sg.fromBar != null ? sg.fromBar + 0.25 : Math.max(z.musicStart + 0.2, sg.x0 - 1.8);
       const x1 = sg.toBar != null ? sg.toBar - 0.25 : sg.x1 + 1.5;
@@ -889,7 +898,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     }
     let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
     // son satırın altına taşan güfte kıtaları da satır başının arkasında kalsın
-    const headH = SYS_H + (si === doc.staves.length - 1 && nVerses >= 2 ? (nVerses - 1) * VERSE_GAP + 0.6 : 0);
+    const headH = SYS_H + (si === lastRow && nVerses >= 2 ? (nVerses - 1) * VERSE_GAP + 0.6 : 0);
     if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(hEnd + 0.1)}" height="${f(headH)}"/>`;
     for (let l = 0; l < 5; l++) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(hEnd + 0.1)}" y2="${l}"/>`;
     if (!doc.print) h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
@@ -1148,7 +1157,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     }
     // ölçü numaraları (tek porte): her ölçünün üstünde, ölçü çizgisinin hemen sağında
     if (opts.measureNos) for (const mn of opts.measureNos) {
-      if (mn.staff !== si || (mn.first && mn.n === 1) || !vis(mn.x, mn.x + 2)) continue;
+      if ((mn.staff !== si && !(mn.staff === 0 && rows.row[0] < 0 && si === rows.staffAt[0])) || (mn.first && mn.n === 1) || !vis(mn.x, mn.x + 2)) continue;
       g += `<text class="mno" x="${f(mn.x + 0.3)}" y="-1.4">${mn.n}</text>`;
     }
 

@@ -174,6 +174,7 @@
         <h3>Bu eser</h3>
         <div class="mlist">
           <button type="button" id="kunyeBtn"><i data-icon="info"></i><span>Künye<small>başlık, usûl, beste, güfte</small></span></button>
+          <button type="button" id="partsBtn"><i data-icon="settings"></i><span>Partiler<small>çalgı ekle, sırala, gizle, grupla</small></span></button>
           <button type="button" id="pdfDoc"><i data-icon="pdf"></i><span>PDF indir<small>A4, İndirilenler klasörüne</small></span></button>
           <button type="button" id="printDoc"><i data-icon="print"></i><span>Yazdır</span></button>
           <button type="button" id="saveDoc"><i data-icon="export"></i><span>Yedekle (.json)<small>bu eserin dosyası</small></span></button>
@@ -276,6 +277,20 @@
       <p class="info" id="gcInfo"></p>
       <p class="hint">Bütün notalar aynı aralıkla taşınır; satır başı donanımı ve donanım değişiklikleri de yeni perdeye göre yeniden yazılır (ör. La'daki Hicaz Re'ye göçürülünce donanım Mi, Fa♯, Si olur). Kaynak perde olarak eserin son notası (karar) önerilir.</p>
       <div class="buttons"><button value="cancel">Vazgeç</button><button type="button" id="gcApply" class="primary">Göçür</button></div>
+    </form>
+  </dialog>
+
+  <!-- partiler (çok partili yazım; yalnız tek porte düzeninde) -->
+  <dialog id="partsDlg">
+    <form method="dialog" class="menu">
+      <h2>Partiler</h2>
+      <div id="partRows" class="partrows"></div>
+      <div class="partadd"><select id="partInstr" aria-label="Eklenecek çalgı"></select><button type="button" id="partAdd" class="primary">Çalgı ekle</button></div>
+      <h3>Gruplar</h3>
+      <div id="groupRows" class="grouprows"></div>
+      <div class="partadd"><button type="button" id="groupAdd">Grup ekle</button></div>
+      <p class="hint">Ad ve kısa ad partinin solunda yazılır (kısa ad, sağa kaydırınca). <b>Gizle</b>: parti ekranda görünmez ama çalınır. <b>Odakla</b>: yalnız o parti görünür; yeniden dokununca hepsi görünür. Grup: köşeli ya da kıvrık ayraç; "ölçü çizgisi" işaretliyse ölçü çizgileri grubun porteleri arasından kesintisiz geçer.</p>
+      <div class="buttons"><button value="close">Kapat</button></div>
     </form>
   </dialog>
 
@@ -390,6 +405,7 @@
         <li><b>Otomatik ölçü çizgisi:</b> ölçü işaretini (ör. 4/4, 9/8) yazdıktan sonra ölçü dolunca çizgi kendiliğinden konur; sıradaki notayı çizginin sağına yazın. Son ölçünün arkasında soluk kesikli bir kutu sonraki ölçünün yerini gösterir. Bir ölçünün içine nota ekler ya da silerseniz otomatik çizgiler yeniden yerleşir. Elle çizdiğiniz çizgi sabittir: otomatik çizginin üstüne çift, tekrar ya da bitiş çizgisi çizerseniz onun yerini alır; ölçünün ortasına çizerseniz eksik ölçü (anacrusis gibi) olur. Seç modunda türü değiştirilen çizgi de sabitlenir. Menüden kapatılabilir.</li>
         <li><b>Satır ortasında anahtar ve donanım değişikliği:</b> Seç modunda bir ölçü çizgisine dokunun. <i>Anahtar değiştir</i> çizginin ardına Fa (ya da Sol) anahtarı koyar; sonraki notalar seslerini koruyarak yeni anahtara göre yazılır (anahtarı silince eskisine dönerler). <i>Donanım değiştir</i> her perde için arızayı seçtiğiniz pencereyi açar; kalkan arızalar için natürel kendiliğinden yazılır. Değişiklik çalmaya, ölçü denetimine, transpozeye, yazdırmaya ve MusicXML'e yansır; sonraki satır başları yeni donanımı gösterir.</li>
         <li><b>Tek porte:</b> yeni eserler tek bir portede açılır; yazdıkça sağa doğru uzar. Yazdığınız grup ekranın sağ dörtte birine gelince görünüm kendiliğinden kayar; parmakla da kaydırabilirsiniz. Sol baştaki anahtar ve donanım, görünen yerde geçerli olanı gösterir. Her ölçünün üstünde ölçü numarası yazar. Sol alttaki <i>Başa</i> ve <i>Sona</i> düğmeleri eserin başına ve sonuna götürür. Tablet yatayken en rahat yazılır (tam ekranda yatay kilitlenir). Satır satır yazılmış eski eserler olduğu gibi kalır; menüden <i>Tek porteye çevir</i> ile çevrilebilir (geri alınabilir). İçe aktarılan MusicXML ve MuseScore dosyaları da tek portede açılır. Yazdırırken (PDF) ölçüler sayfaya satır satır dizilir.</li>
+        <li><b>Partiler (çok partili yazım):</b> ⋮ Menü → Bu eser → <i>Partiler</i> penceresinden çalgı eklenir (ailesine göre: üflemeliler, vurmalılar, tuşlular, sesler, Türk mûsikîsi çalgıları, yaylılar). Her parti kendi portesinde (piyano, arp, org iki portede, kıvrık ayraçla) üst üste yazılır; adı portenin solunda görünür. Pencerede partinin adı ve kısa adı değiştirilir, ▲ ▼ ile sırası değişir, <i>Sil</i> ile kaldırılır (son parti silinmez). <i>Gizle</i> partiyi ekrandan kaldırır (yine çalınır); <i>Odakla</i> yalnız o partiyi gösterir, yeniden dokununca hepsi görünür. <i>Grup ekle</i> ile ardışık partiler köşeli ya da kıvrık ayraçla gruplanır; "ölçü çizgisi" işaretliyse ölçü çizgileri grubun porteleri arasından kesintisiz geçer. Ölçü çizgisi, ölçü işareti, tekrar ve dönüş işaretleri, tempo bütün partisyona aittir: hangi porteye yazılırsa yazılsın en üst portede saklanır. Donanım bir kez yazılır, bütün partilere kopyalanır (göçüren çalgılara göçürülerek). Göçüren çalgılar (ör. Si♭ klarnet) yazıldığı gibi saklanır.</li>
         <li><b>Uygulama olarak kurma:</b> Android Chrome'da sağ üstteki ⋮ menüsünden <i>Ana ekrana ekle</i> (ya da <i>Uygulamayı yükle</i>) seçin. Ana ekrandaki simgeden açılınca uygulama tam ekran ve internetsiz çalışır. iPad'de Safari'de <i>Paylaş &gt; Ana Ekrana Ekle</i>.</li>
         <li><b>Künye:</b> Menü &gt; <i>Künye</i> ile başlık, alt başlık, usûl, bestekâr ve güftekâr yazılır. Başlık ve alt başlık ortada, usûl solda, beste ve güfte sağda görünür; boş bırakılan yazılmaz. Künye ekranda notanın üstünde durur (dokununca düzenlenir; menüden gizlenebilir), yazdırmada ve PDF'te ilk sayfanın başına basılır, MusicXML'e aktarılır. MusicXML ve MuseScore dosyalarındaki künye de içe alınır.</li>
         <li><b>PDF:</b> Menü &gt; <i>PDF indir</i> eseri A4 sayfalara dizer ve PDF dosyası olarak İndirilenler klasörüne kaydeder (internet gerekmez; ana ekrana eklenmiş uygulamada da çalışır). Kütüphanedeki her eserin <i>PDF</i> düğmesi de aynısını yapar. <i>Yazdır</i> tarayıcının yazdırma penceresini açar (bilgisayarda yazıcıya göndermek için).</li>

@@ -69,5 +69,18 @@ check('diğer işaretler yardımda', html.includes('<b>Diğer işaretler:</b>') 
   check('söz araçları seçili kıtaya yazar', ['applyPlacements(doc, items, curVerse)', "keyStep(doc, sozKey.cur, keep, m[0], curVerse)", "keyStep(doc, sozKey.cur, '', 'saz', curVerse)", "tokenize($('lyricText').value), curVerse)"].every(t => app.includes(t)), true);
   check('söz oturumu bütün kıtaları geri alır', app.includes('if (o.v) s.verses = o.v; else delete s.verses;'), true);
 }
+// partiler penceresi: menüde Künye'nin ardında; çalgı listesi, sıralama, gizle/odakla, gruplar; yardımda
+{
+  const pd = html.slice(html.indexOf('<dialog id="partsDlg">'), html.indexOf('</dialog>', html.indexOf('<dialog id="partsDlg">')));
+  check('Partiler düğmesi Künye’nin ardında', html.indexOf('id="partsBtn"') > html.indexOf('id="kunyeBtn"') && html.indexOf('id="partsBtn"') < html.indexOf('id="pdfDoc"'), true);
+  check('Partiler penceresinin öğeleri', ['partRows', 'partInstr', 'partAdd', 'groupRows', 'groupAdd'].every(id => pd.includes(`id="${id}"`)), true);
+  check('çalgılar aileye göre', app.includes('<optgroup label=') && app.includes('FAMILIES.map(fm =>'), true);
+  check('parti satırı düğmeleri', ['up', 'down', 'hide', 'focus', 'del'].every(a => app.includes(`data-pact="${a}"`)) && ['name', 'abbr'].every(f => app.includes(`data-pf="${f}"`)), true);
+  check('grup satırı alanları', ['kind', 'first', 'last', 'bar'].every(f => app.includes(`data-gf="${f}"`)), true);
+  check('parti işlemleri geri alınabilir', /function partEdit\(fn\) \{ pushUndo\(\);/.test(app) && ['addPart(doc, id)', 'movePart(doc, id,', 'removePart(doc, id)', 'setHidden(doc, id,', 'focusPart(doc, id)', 'addGroup(doc,', 'updateGroup(doc,', 'removeGroup(doc,'].every(t => app.includes(t)), true);
+  check('dolu parti silinmeden önce sorulur', /act === 'del'[\s\S]{0,400}await ask\(/.test(app), true);
+  check('gizli porteler satırlara göre yerleşir', app.includes('function rowY(k)') && app.includes('function staffOfY(y) { const at = rowsNow().staffAt;') && !/\bstaff \* SYS_H/.test(app), true);
+  check('yardımda Partiler', html.includes('<li><b>Partiler (çok partili yazım):</b>'), true);
+}
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

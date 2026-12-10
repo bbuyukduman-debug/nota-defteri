@@ -1,7 +1,8 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
 import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal } from './model.js';
-import { rehomeGlobals, copyKeysig } from './parts.js';
+import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS } from './parts.js';
+import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
@@ -516,7 +517,8 @@ function render() {
   const w = sheetWidthPx();
   // ikinci ve sonraki güfte kıtaları son satırın altına taşar: sayfa o kadar uzar
   const nv = verseCount(doc);
-  const h = (doc.staves.length * SYS_H + (nv >= 2 ? (nv - 1) * VERSE_GAP + 0.6 : 0)) * s;
+  viewRows = null;
+  const h = (rowsNow().staffAt.length * SYS_H + (nv >= 2 ? (nv - 1) * VERSE_GAP + 0.6 : 0)) * s;
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
   scaleG.setAttribute('transform', `scale(${s})`);
@@ -529,16 +531,17 @@ function render() {
   document.body.classList.toggle('scrollmode', scroll);
   $('addStaff').parentElement.hidden = scroll;
   $('toScroll').hidden = isScroll(doc);
+  $('partsBtn').hidden = !isScroll(doc);
   layouts = res.layouts;
   // ilk portenin üstüne taşan işaretler (senyö, coda, 1./2. son, yay, yazı) künyenin ya da araç çubuğunun altında
   // kalmasın: gerektiği kadar üst boşluk (dokunma koordinatları porte resminin ekrandaki yerinden hesaplanır)
   svg.style.marginTop = (p => (p > 0 ? Math.round(p * s) + 'px' : ''))(topOverflow(layouts[0]));
   let extra = '';
   for (const pa of pendingAcc) {
-    extra += `<g style="color:var(--pending)" transform="translate(0 ${pa.staff * SYS_H + STAFF_TOP})">${accidentalSvg(pa.acc, pa.x - 0.5, pa.y)}</g>`;
+    extra += `<g style="color:var(--pending)" transform="translate(0 ${rowY(pa.staff) + STAFF_TOP})">${accidentalSvg(pa.acc, pa.x - 0.5, pa.y)}</g>`;
   }
   for (const pg of pendingGrace) {
-    extra += `<g style="color:var(--pending)" fill="currentColor" stroke="currentColor" transform="translate(0 ${pg.staff * SYS_H + STAFF_TOP})">` + pg.graces.map((g, i) => {
+    extra += `<g style="color:var(--pending)" fill="currentColor" stroke="currentColor" transform="translate(0 ${rowY(pg.staff) + STAFF_TOP})">` + pg.graces.map((g, i) => {
       const x = pg.x + i * 0.9, y = (8 - g.p) / 2;
       return `<ellipse cx="${x}" cy="${y}" rx="0.42" ry="0.3" transform="rotate(-20 ${x} ${y})" stroke="none"/><line x1="${x + 0.38}" x2="${x + 0.38}" y1="${y - 0.1}" y2="${y - 2.4}" stroke-width="0.1"/>` +
         `<line x1="${x - 0.1}" x2="${x + 0.9}" y1="${y - 0.9}" y2="${y - 1.6}" stroke-width="0.1"/>`;
@@ -588,6 +591,94 @@ $('kunyeApply').onclick = () => {
   $('kunyeDlg').close();
 };
 
+// ---------- partiler (çok partili yazım: Menü → Bu eser → Partiler) ----------
+// Her değişiklik hemen uygulanır ve geri alınabilir; pencere açık kalır.
+const htmlEsc = v => String(v).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+{
+  const sel = $('partInstr');
+  sel.innerHTML = FAMILIES.map(fm => {
+    const list = INSTRUMENTS.filter(i => i.family === fm.id && i.id !== 'melodi');
+    return list.length ? `<optgroup label="${htmlEsc(fm.name)}">${list.map(i => `<option value="${i.id}">${htmlEsc(i.name)}</option>`).join('')}</optgroup>` : '';
+  }).join('');
+  sel.value = 'violin';
+}
+function partEdit(fn) { pushUndo(); if (fn() === false) { undoStack.pop(); updateUndoButtons(); return; } changed(); fillParts(); }
+function fillParts() {
+  const parts = doc.parts || [];
+  const opts = parts.map(p => `<option value="${p.id}">${htmlEsc(p.name || instrument(p.instr).name)}</option>`).join('');
+  const onlyShown = id => parts.every(q => (q.id === id) !== !!q.hidden);
+  $('partRows').innerHTML = parts.map((p, i) => `<div class="prow${p.hidden ? ' hid' : ''}" data-part="${p.id}">
+    <span class="pinstr">${htmlEsc(instrument(p.instr).name)}</span>
+    <input data-pf="name" lang="tr" autocomplete="off" placeholder="ad" value="${htmlEsc(p.name || '')}" aria-label="Ad">
+    <input data-pf="abbr" class="abbr" lang="tr" autocomplete="off" placeholder="kısa ad" value="${htmlEsc(p.abbr || '')}" aria-label="Kısa ad">
+    <span class="pbtns"><button type="button" data-pact="up" title="Yukarı"${i === 0 ? ' disabled' : ''}>▲</button><button type="button" data-pact="down" title="Aşağı"${i === parts.length - 1 ? ' disabled' : ''}>▼</button>
+    <button type="button" data-pact="hide" aria-pressed="${!!p.hidden}"${parts.length < 2 ? ' disabled' : ''}>${p.hidden ? 'Göster' : 'Gizle'}</button>
+    <button type="button" data-pact="focus"${parts.length < 2 ? ' disabled' : ''}>${parts.length > 1 && onlyShown(p.id) ? 'Hepsi' : 'Odakla'}</button>
+    <button type="button" data-pact="del" class="danger"${parts.length < 2 ? ' disabled' : ''}>Sil</button></span></div>`).join('');
+  $('groupRows').innerHTML = (doc.groups || []).map((g, i) => `<div class="grow" data-group="${i}">
+    <select data-gf="kind" aria-label="Ayraç">${GROUP_KINDS.map(k => `<option value="${k.id}"${k.id === g.kind ? ' selected' : ''}>${k.name}</option>`).join('')}</select>
+    <select data-gf="first" aria-label="İlk parti">${opts}</select> – <select data-gf="last" aria-label="Son parti">${opts}</select>
+    <label class="check"><input type="checkbox" data-gf="bar"${g.bar !== false ? ' checked' : ''}> ölçü çizgisi</label>
+    <button type="button" data-gact="del" class="danger">Sil</button></div>`).join('') || '<p class="hint">Grup yok.</p>';
+  (doc.groups || []).forEach((g, i) => {
+    const row = $('groupRows').querySelector(`[data-group="${i}"]`);
+    row.querySelector('[data-gf="first"]').value = g.first;
+    row.querySelector('[data-gf="last"]').value = g.last;
+  });
+  $('groupAdd').disabled = parts.length < 2;
+}
+function openParts() {
+  if (!isScroll(doc)) { toast('Partiler tek porte düzeninde: önce Tek porteye çevir'); return; }
+  $('menu').close();
+  fillParts();
+  $('partsDlg').showModal();
+}
+$('partsBtn').onclick = openParts;
+$('partAdd').onclick = () => {
+  const id = $('partInstr').value;
+  partEdit(() => { addPart(doc, id); });
+  toast(instrument(id).name + ' eklendi');
+};
+$('partRows').addEventListener('change', e => {
+  const f = e.target.dataset.pf, row = e.target.closest('[data-part]');
+  if (!f || !row) return;
+  const p = doc.parts.find(q => q.id === row.dataset.part);
+  if (!p) return;
+  const v = e.target.value.trim();
+  if ((p[f] || '') === v) return;
+  partEdit(() => { p[f] = v; });
+});
+$('partRows').addEventListener('click', async e => {
+  const b = e.target.closest('[data-pact]'), row = e.target.closest('[data-part]');
+  if (!b || !row) return;
+  const id = row.dataset.part, i = doc.parts.findIndex(q => q.id === id), p = doc.parts[i];
+  if (!p) return;
+  const act = b.dataset.pact;
+  if (act === 'up' || act === 'down') partEdit(() => movePart(doc, id, i + (act === 'up' ? -1 : 1)));
+  else if (act === 'hide') partEdit(() => setHidden(doc, id, !p.hidden) || (toast('En az bir parti görünmeli'), false));
+  else if (act === 'focus') partEdit(() => { focusPart(doc, id); });
+  else if (act === 'del') {
+    const ks = new Set(partStaves(doc, id));
+    const n = doc.symbols.filter(s => ks.has(s.staff) && !isGlobal(s)).length;
+    if (n && !(await ask({ title: 'Parti silinsin mi?', text: `${p.name || instrument(p.instr).name}: ${n} işaret de silinecek (geri alınabilir).`, ok: 'Sil', danger: true }))) return;
+    partEdit(() => removePart(doc, id));
+  }
+});
+$('groupAdd').onclick = () => partEdit(() => {
+  const ps = doc.parts;
+  return !!addGroup(doc, { kind: 'bracket', first: ps[0].id, last: ps[ps.length - 1].id, bar: true });
+});
+$('groupRows').addEventListener('change', e => {
+  const f = e.target.dataset.gf, row = e.target.closest('[data-group]');
+  if (!f || !row) return;
+  const v = f === 'bar' ? e.target.checked : e.target.value;
+  partEdit(() => updateGroup(doc, +row.dataset.group, { [f]: v }));
+});
+$('groupRows').addEventListener('click', e => {
+  const b = e.target.closest('[data-gact="del"]'), row = e.target.closest('[data-group]');
+  if (b && row) partEdit(() => removeGroup(doc, +row.dataset.group));
+});
+
 /** Döngü bölümünü portenin üstünde renkli bantla göster */
 function loopBandSvg() {
   if (!loop.start) return '';
@@ -597,7 +688,7 @@ function loopBandSvg() {
   const byStaff = new Map();
   for (const s of syms) { if (!byStaff.has(s.staff)) byStaff.set(s.staff, []); byStaff.get(s.staff).push(s.x); }
   for (const [st, xs] of byStaff) {
-    const x0 = Math.min(...xs) - 0.9, x1 = Math.max(...xs) + 0.9, y = st * SYS_H + STAFF_TOP - 3.4;
+    const x0 = Math.min(...xs) - 0.9, x1 = Math.max(...xs) + 0.9, y = rowY(st) + STAFF_TOP - 3.4;
     out += `<rect class="loopband" x="${x0}" y="${y}" width="${x1 - x0}" height="0.45" rx="0.2"/>`;
   }
   return out;
@@ -612,8 +703,14 @@ function loopSymbols() {
   return seq.slice(i0, i1 + 1);
 }
 
-function staffOfY(y) { return Math.max(0, Math.min(doc.staves.length - 1, Math.floor(y / SYS_H))); }
-function toLocal(pt, staff) { return { x: pt.x, y: pt.y - staff * SYS_H - STAFF_TOP }; }
+// ekrandaki satırlar: çok partili eserde gizli partilerin porteleri çizilmez, alttakiler yukarı kayar
+let viewRows = null;
+function rowsNow() { if (!viewRows || viewRows.doc !== doc || viewRows.n !== doc.staves.length) viewRows = { doc, n: doc.staves.length, ...staffRows(doc) }; return viewRows; }
+/** Portenin satır başı y'si (aralık): gizli portede 0 */
+function rowY(k) { const r = rowsNow().row[k]; return Math.max(0, r == null ? k : r) * SYS_H; }
+const staffShown = k => rowsNow().row[k] !== -1;
+function staffOfY(y) { const at = rowsNow().staffAt; return at[Math.max(0, Math.min(at.length - 1, Math.floor(y / SYS_H)))]; }
+function toLocal(pt, staff) { return { x: pt.x, y: pt.y - rowY(staff) - STAFF_TOP }; }
 
 /** Satırdaki yazılı arızaların glif konumları (sapına çizgi çekip yükseltmek için) */
 function accMarksFor(staff, lay) {
@@ -1454,7 +1551,7 @@ function barSelBox() {
   const cut = barSel.cut;
   if (cut && cut.side === 'end') x1 = cut.x + 1.3;
   if (cut && cut.side === 'start') x0 = cut.x - 1.7;
-  return { staff, x0, x1, y: staff * SYS_H + STAFF_TOP - 1, h: 6, closed: !cut && isFinite(m1.x1), cut: !!cut };
+  return { staff, x0, x1, y: rowY(staff) + STAFF_TOP - 1, h: 6, closed: !cut && isFinite(m1.x1), cut: !!cut };
 }
 function inBarSel(pt) {
   const b = barSelBox();
@@ -1525,8 +1622,8 @@ function measDragEnd(c) {
 function selBox() {
   let b = null;
   layouts.forEach((lay, si) => {
-    if (!lay) return;
-    const oy = si * SYS_H + STAFF_TOP;
+    if (!lay || !staffShown(si)) return;
+    const oy = rowY(si) + STAFF_TOP;
     for (const [id, g] of lay.geoms) {
       if (!multi.has(id) || !g.box || g.sym.type === 'slur') continue;
       const r = { x0: g.box.minX, x1: g.box.maxX, y0: g.box.minY + oy, y1: g.box.maxY + oy };
@@ -1567,7 +1664,7 @@ function selMoveMove(c, pt) {
   c.drop = d;
   let line = '';
   if (c.clip) {
-    const gx = pasteSpot(c.rest, c.clip, d.staff, d.x, d.start), gy = d.staff * SYS_H + STAFF_TOP;
+    const gx = pasteSpot(c.rest, c.clip, d.staff, d.x, d.start), gy = rowY(d.staff) + STAFF_TOP;
     line = `<line class="bardrop" x1="${gx}" y1="${gy - 1.5}" x2="${gx}" y2="${gy + 5.5}"/>`;
   }
   c.el.innerHTML = `<rect class="barghost" x="${b.x0 + dx}" y="${b.y0 + dy}" width="${b.x1 - b.x0}" height="${b.y1 - b.y0}" rx="0.3"/>` + line;
@@ -1711,12 +1808,12 @@ function finishLasso(st) {
   const inside = lassoTest(st.pts);
   const ids = new Set();
   layouts.forEach((lay, si) => {
-    if (!lay) return;
+    if (!lay || !staffShown(si)) return;
     const z = lay.zones;
     for (const [id, g] of lay.geoms) {
       const s = g.sym, b = g.box;
       if (!b || !s || s.type === 'keysig' || (s.type === 'timesig' && si === 0 && z && s.x < z.musicStart)) continue;
-      const oy = si * SYS_H + STAFF_TOP;
+      const oy = rowY(si) + STAFF_TOP;
       // notada baş(lar), diğerlerinde kutunun ortası
       const pts = g.type === 'note' ? g.heads.map(h => ({ x: h.x, y: h.y + oy })) : [{ x: (b.minX + b.maxX) / 2, y: (b.minY + b.maxY) / 2 + oy }];
       if (pts.some(inside)) ids.add(id);
@@ -2242,7 +2339,7 @@ function noteScreen(id, staff, dy) {
   const s = doc.symbols.find(q => q.id === id);
   if (!s) return null;
   let rect = svg.getBoundingClientRect();
-  const sx = () => rect.left + s.x * S(), sy = () => rect.top + (staff * SYS_H + STAFF_TOP + dy) * S();
+  const sx = () => rect.left + s.x * S(), sy = () => rect.top + (rowY(staff) + STAFF_TOP + dy) * S();
   const vw = window.innerWidth, vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
   let dx = 0, dyy = 0;
   if (sx() < 40) dx = sx() - vw * 0.3; else if (sx() > vw - 40) dx = sx() - vw * 0.6;
@@ -2295,7 +2392,7 @@ function placeLyricBar() {
   const bar = $('lyricBar');
   const rect = svg.getBoundingClientRect();
   const h = bar.offsetHeight || 160;
-  let top = rect.top + (sozPen.staff * SYS_H + STAFF_TOP + 9.6 + (curVerse - 1) * VERSE_GAP) * S();
+  let top = rect.top + (rowY(sozPen.staff) + STAFF_TOP + 9.6 + (curVerse - 1) * VERSE_GAP) * S();
   const vh = window.visualViewport ? window.visualViewport.height : window.innerHeight;
   if (top + h > vh - 8) {
     const before = sheet.scrollTop;
@@ -2802,9 +2899,9 @@ function startPlayback(fromId = null) {
         const px = s.x * S();
         if (px < sheet.scrollLeft + 40 || px > sheet.scrollLeft + sheet.clientWidth - 40) sheet.scrollTo({ left: Math.max(0, px - sheet.clientWidth / 3), behavior: 'smooth' });
       }
-      if (s && s.staff !== lastStaff) {
+      if (s && s.staff !== lastStaff && staffShown(s.staff)) {
         lastStaff = s.staff;
-        const top = s.staff * SYS_H * S();
+        const top = rowY(s.staff) * S();
         if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
       }
     }
@@ -3847,7 +3944,7 @@ window.__nd = {
   draw(strokes, staff = 0) {
     const rect = svg.getBoundingClientRect();
     for (const s of strokes) {
-      const pts = s.map(p => ({ clientX: rect.left + p.x * S(), clientY: rect.top + (p.y + staff * SYS_H + STAFF_TOP) * S() }));
+      const pts = s.map(p => ({ clientX: rect.left + p.x * S(), clientY: rect.top + (p.y + rowY(staff) + STAFF_TOP) * S() }));
       const opts = { pointerId: 99, pointerType: 'pen', bubbles: true, buttons: 1, button: 0 };
       svg.dispatchEvent(new PointerEvent('pointerdown', { ...opts, ...pts[0] }));
       for (const p of pts.slice(1)) svg.dispatchEvent(new PointerEvent('pointermove', { ...opts, ...p }));

@@ -524,3 +524,23 @@ dialog.askdlg[open] { animation: introin .16s ease-out; }
   padding: 4px 10px; border-radius: 10px; background: var(--accent); color: #fff; font-size: 16px; opacity: .85; white-space: nowrap;
 }
 #palBtn.active { background: var(--chrome-3); color: var(--chrome-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--accent), 0 1px 2px rgba(0,0,0,.08); }
+
+/* partiler penceresi */
+dialog#partsDlg { width: min(640px, calc(100% - 24px)); }
+#partsDlg h3 { margin: 10px 0 4px; font-size: 16px; }
+.partrows, .grouprows { display: grid; gap: 6px; margin: 6px 0; }
+.prow, .grow { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 6px; border: 1px solid var(--line); border-radius: 8px; }
+.prow.hid { opacity: .6; }
+.prow .pinstr { min-width: 7em; font-weight: 600; }
+.prow input { flex: 1 1 8em; min-width: 6em; font-size: 1rem; padding: 4px 6px; }
+.prow input.abbr { flex: 0 1 5em; min-width: 4em; }
+.prow .pbtns { display: flex; flex-wrap: wrap; gap: 4px; margin-left: auto; }
+.prow button, .grow button, .partadd button { min-height: 38px; padding: 0 10px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
+.prow button[aria-pressed="true"], .prow button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+.prow button.danger, .grow button.danger { color: var(--danger, #c0392b); }
+.prow button:disabled { opacity: .4; }
+.grow select, .partadd select { font-size: 1rem; padding: 4px; }
+.grow label.check { margin: 0; }
+.partadd { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; }
+.partadd select { flex: 1; }
+.partadd button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }

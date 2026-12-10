@@ -2,7 +2,7 @@
 import { newDoc, migrate, keyPos, diatonic, CLEFS } from '../js/model.js';
 import { toSingleStaff } from '../js/layout.js';
 import { INSTRUMENTS, instrument, FAMILIES } from '../js/instruments.js';
-import { isMulti, isGlobal, partOf, partStaves, partName, partTranspose, addPart, removePart, movePart, copyKeysig, fifthsOf, mapOfFifths, rehomeGlobals } from '../js/parts.js';
+import { isMulti, isGlobal, partOf, partStaves, partName, partTranspose, addPart, removePart, movePart, copyKeysig, fifthsOf, mapOfFifths, rehomeGlobals, staffRows, setHidden, focusPart, addGroup, updateGroup, removeGroup } from '../js/parts.js';
 import { keyMapOf, keyAccsFromMap, clefAt } from '../js/model.js';
 
 let pass = 0, fail = 0;
@@ -128,6 +128,31 @@ check('beşli sayısından harita', [mapOfFifths(3), mapOfFifths(-2)], [{ 3: 'sh
   d.symbols.push({ id: 'bb', type: 'bar', staff: 3, x: 20, kind: 'single' }, { id: 'nn', type: 'note', staff: 3, x: 18, dur: 'q', heads: [{ p: 4 }] });
   rehomeGlobals(d);
   check('ölçü çizgisi partisyona: en üst portede, nota yerinde', [d.symbols.find(s => s.id === 'bb').staff, d.symbols.find(s => s.id === 'nn').staff], [0, 3]);
+}
+
+// --- görünürlük (gizle / odakla) ve gruplar ---
+{
+  const d = newDoc('scroll');
+  check('tek partili eserde satır = porte', staffRows(d), { row: [0], staffAt: [0] });
+  check('tek kalan parti gizlenmez', setHidden(d, 'p1', true), false);
+  addPart(d, 'piano'); addPart(d, 'cello'); // porteler: p1 | p2 p2 | p3
+  check('gizli yoksa satırlar porteler', staffRows(d).staffAt, [0, 1, 2, 3]);
+  check('piyano gizlenir', setHidden(d, 'p2', true), true);
+  check('gizli partinin porteleri satırsız, alttaki yukarı kayar', staffRows(d), { row: [0, -1, -1, 1], staffAt: [0, 3] });
+  check('aynı durumu yeniden yazmak değişiklik değil', setHidden(d, 'p2', true), false);
+  check('odakla: yalnız o parti görünür', [focusPart(d, 'p3'), d.parts.map(p => !!p.hidden)], ['focus', [true, true, false]]);
+  check('odaklanmış partiyi gizlemek olmaz', setHidden(d, 'p3', true), false);
+  check('yeniden odakla: hepsi görünür', [focusPart(d, 'p3'), d.parts.map(p => !!p.hidden)], ['all', [false, false, false]]);
+  focusPart(d, 'p1');
+  removePart(d, 'p1');
+  check('görünen tek parti silinince hepsi görünür', d.parts.map(p => !!p.hidden), [false, false]);
+  const g = addGroup(d, { kind: 'brace', first: 'p3', last: 'p2' });
+  check('grup ters sırada verilse de düzelir', [g.first, g.last, g.bar, d.groups.length], ['p2', 'p3', true, 1]);
+  check('grup güncellenir', [updateGroup(d, 0, { kind: 'line', bar: false }), d.groups[0].kind, d.groups[0].bar], [true, 'line', false]);
+  check('bilinmeyen partiyle grup kurulmaz', [addGroup(d, { first: 'yok', last: 'p2' }), d.groups.length], [null, 1]);
+  check('grup silinir', [removeGroup(d, 0), d.groups.length, removeGroup(d, 3)], [true, 0, false]);
+  const m = migrate(JSON.parse(JSON.stringify({ ...d, parts: d.parts.map((p, i) => (i ? { ...p, hidden: true } : p)) })));
+  check('gizli bilgisi kaydedilip açılınca korunur', m.parts.map(p => !!p.hidden), [false, true]);
 }
 
 console.log(`parts: ${pass} geçti, ${fail} kaldı`);
