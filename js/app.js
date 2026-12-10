@@ -30,7 +30,7 @@ import { fillIcons, setButton } from './icons.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
-import { penButtonErase, freshEvents } from './input.js';
+import { penButtonErase, freshEvents, seenFrom } from './input.js';
 import { PALETTE_TABS, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
@@ -970,7 +970,7 @@ svg.addEventListener('pointerdown', e => {
     el.setAttribute('class', 'lassoline');
     inkG.appendChild(el);
     el.setAttribute('points', `${pt.x},${pt.y}`);
-    current = { id: e.pointerId, pts: [pt], el, lasso: true, rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
+    current = { id: e.pointerId, pts: [pt], el, lasso: true, seen: seenFrom(e), rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
     const lp0 = current;
     lp0.hold = setTimeout(() => {
       if (current !== lp0 || pathLen(lp0.pts) > 0.4) return;
@@ -986,7 +986,7 @@ svg.addEventListener('pointerdown', e => {
   const el = document.createElementNS(NS, 'polyline');
   el.setAttribute('class', 'inkline' + (erasing ? ' erase' : mode === 'teach' ? ' teach' : ''));
   inkG.appendChild(el);
-  current = { id: e.pointerId, pts: [pt], el, erasing, rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
+  current = { id: e.pointerId, pts: [pt], el, erasing, seen: seenFrom(e), rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
   el.setAttribute('points', `${pt.x},${pt.y}`);
   if (erasing) { eraseBatch = eraseBatch || { ids: new Set() }; eraseAt(pt); }
 });

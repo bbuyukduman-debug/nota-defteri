@@ -25,7 +25,8 @@ export const SEEN_KEEP = 10;
  * iPad Safari, getCoalescedEvents ile önceki olayda gelen noktaları yeniden gönderiyor
  * (veri toplama, 2026-12-10: noktaların %46'sı tekrar, çizgi ileri geri titriyordu).
  * Zamanı daha önce gelenden eski olanlar ve son birkaç noktayla birebir aynı olanlar atlanır.
- * seen: çizgiye özel durum ({ ts, recent }); ilk çağrıda boş bir nesne verin.
+ * seen: çizgiye özel durum ({ ts, recent }); pointerdown'da seenFrom(e) ile başlatın
+ * (Safari değme noktasını da yeniden gönderebilir).
  */
 export function freshEvents(e, seen) {
   const list = (e.getCoalescedEvents && e.getCoalescedEvents()) || [];
@@ -45,3 +46,6 @@ export function freshEvents(e, seen) {
   seen.ts = maxTs;
   return out;
 }
+
+/** Çizginin ilk olayından (pointerdown) freshEvents durumu */
+export const seenFrom = e => ({ ts: e.timeStamp, recent: [[e.clientX, e.clientY]] });

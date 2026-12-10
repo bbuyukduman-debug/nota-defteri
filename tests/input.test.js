@@ -1,5 +1,5 @@
 // Kalem girişi: silgi ucu ve yan tuş (S Pen vb.) silgi sayılır; normal kalem ve parmak yazar.
-import { penButtonErase, BARREL_HOVER_MS, freshEvents } from '../js/input.js';
+import { penButtonErase, BARREL_HOVER_MS, freshEvents, seenFrom } from '../js/input.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -27,5 +27,6 @@ check('Chrome: tekrarsız olaylar olduğu gibi', run([[0, 1], [2, 3, 4], [5]]), 
 check('aynı zamanlı ama yeni yerdeki nokta alınır', (() => { const seen = {}; freshEvents({ ...pt(0) }, seen); return freshEvents({ clientX: 300, clientY: 300, timeStamp: 1000 }, seen).length; })(), 1);
 check('birleştirilmiş olay yoksa olayın kendisi', freshEvents({ ...pt(2), getCoalescedEvents: () => [] }, {}).length, 1);
 
+check('Safari değme noktasını yeniden gönderirse atlanır', (() => { const seen = seenFrom(pt(0)); return [mv([0, 1, 2]), mv([1, 2, 3, 4])].flatMap(b => freshEvents(b, seen)).map(c => c.timeStamp); })(), [1, 2, 3, 4].map(i => 1000 + i * 4));
 console.log(`input: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
