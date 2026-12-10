@@ -36,7 +36,7 @@ import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBound
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
-const BUILD = '110';
+const BUILD = '111';
 {
   const m = document.querySelector('meta[name="nd-build"]'), got = m ? m.content : '';
   if (got !== BUILD) {
@@ -218,10 +218,10 @@ function renderLibrary() {
   saveNow();
   const list = $('libList');
   const q = $('libSearch').value;
-  list.innerHTML = q.trim() ? '' : `<button type="button" id="libNew" class="libcard libaction primary"><i data-icon="plus"></i><b>Yeni eser</b><small>boş porte, kalemle yazın</small></button>
+  list.innerHTML = q.trim() ? '' : `<button type="button" id="libNew" class="libcard libaction primary"><i data-icon="plus"></i><b>Yeni eser</b><small>boş porte ya da şablondan</small></button>
     <button type="button" id="libImport" class="libcard libaction"><i data-icon="import"></i><b>Dosyadan ekle</b><small>.json · MuseScore · MusicXML</small></button>`;
   if (!q.trim()) {
-    $('libNew').onclick = () => { newPiece(); $('library').close(); };
+    $('libNew').onclick = () => { $('library').close(); openNewDlg(); };
     $('libImport').onclick = () => $('fileInput').click();
   }
   let shown = 0;
@@ -3042,13 +3042,14 @@ function download(name, text, type) {
   setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 1000);
 }
 const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
-$('newDoc').onclick = () => {
-  $('menu').close();
+$('newDoc').onclick = () => { $('menu').close(); openNewDlg(); };
+// Yeni eser: boş eser ya da şablondan (scoretemplates.js)
+function openNewDlg() {
   const btn = (v, t, sm) => `<button type="button" data-tpl="${v}">${htmlEsc(t)}${sm ? `<small>${htmlEsc(sm)}</small>` : ''}</button>`;
   $('newChoices').innerHTML = btn('', 'Boş eser', 'tek porte') + TEMPLATE_CATS.map(c => `<h3>${htmlEsc(c)}</h3>` +
     SCORE_TEMPLATES.map((t, i) => t.cat !== c ? '' : btn(i, t.name, t.parts.length > 1 ? `${t.parts.length} parti` : `${t.staves.length} porte`)).join('')).join('');
   $('newDlg').showModal();
-};
+}
 $('newChoices').onclick = e => {
   const b = e.target.closest('button[data-tpl]');
   if (!b) return;
