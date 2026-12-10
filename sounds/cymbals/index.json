@@ -1,0 +1,19 @@
+{
+ "name": "Ziller (VSCO 1 Percussion: clash crash_hit_ff_tight, susp softmall f)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": true,
+ "notes": [
+  {
+   "file": "Cs3.flac",
+   "midi": 49,
+   "cents": 0.0
+  },
+  {
+   "file": "Ds3.flac",
+   "midi": 51,
+   "cents": 0.0
+  }
+ ]
+}

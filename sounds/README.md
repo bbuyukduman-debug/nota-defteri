@@ -18,6 +18,8 @@ Hazırlama aracı: `tools/ses-hazirla.py`.
 | piano | Piyano (VSCO-2 CE, Upright Piano, dyn2) | CC0 1.0 |
 | trombone | Trombon (VSCO-2 CE, Tenor Trombone sus) | CC0 1.0 |
 | trumpet | Trompet (VSCO-2 CE, Trumpet susvib) | CC0 1.0 |
+| timpani | Timpani, 5 kazan (VSCO-2 CE, Timpani 1–5 Hit v3; perdeler ölçüldü) | CC0 1.0 |
+| cymbals | Ziller: çarpma zil ve tokmakla asma zil (VSCO-2 CE, VSCO 1 Percussion/varMetal/Cymbals) | CC0 1.0 |
 | tuba | Tuba (VSCO-2 CE, Tuba sus) | CC0 1.0 |
 | viola | Viyola grubu (VSCO-2 CE, Viola Section susvib) | CC0 1.0 |
 | violin-ens | Keman grubu (VSCO-2 CE, Violin Section susVib) | CC0 1.0 |

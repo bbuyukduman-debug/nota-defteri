@@ -419,7 +419,7 @@ const nearest = (bank, midi) => bank.notes.reduce((a, b) => (Math.abs(b.midi - m
 const ATTACK_SKIP = 0.22; // legatoda sonraki notanın örneği yay atağından sonrasından başlar
 
 // tek vuruşlu kayıtlar (piyano, arp, glockenspiel): nota bitince sönme süresi (sn)
-const RING = { piano: 0.12, harp: 0.7, glock: 1.0 };
+const RING = { piano: 0.12, harp: 0.7, glock: 1.0, timpani: 1.2 };
 
 /** Tek vuruşlu kayıt: döngü yok, kendi sönümüyle biter */
 function oneshot(c, out, bank, midi, start, dur, vel, glide, t) {
@@ -517,6 +517,17 @@ function drum(c, out, key, start, dur, vel) {
     n.connect(fl).connect(g).connect(out); srcs.push(n);
   };
   let len = 0.4;
+  // ziller: kayıt indiyse kayıttan (asma zil tuşları 51/53/59: tokmakla asma zil; ötekiler çarpma zil), kendi sönümüyle
+  const cb = kind === 'cym' && banks.get('cymbals');
+  if (cb && cb.notes) {
+    const s = cb.notes.reduce((a, b) => (Math.abs(b.midi - (key === 51 || key === 53 || key === 59 ? 51 : 49)) < Math.abs(a.midi - (key === 51 || key === 53 || key === 59 ? 51 : 49)) ? b : a));
+    const src = c.createBufferSource();
+    src.buffer = s.buf;
+    src.connect(out);
+    srcs.push(src);
+    out.gain.setValueAtTime(0.8 * Math.min(1.3, vel / 0.8), start);
+    return { srcs, stop: start + s.buf.duration + 0.05 };
+  }
   if (kind === 'kick') { tone(150, 45, 0.35, 1.2); noise('lowpass', 900, 0.7, 0.02, 0.4); len = 0.5; }
   else if (kind === 'snare') { tone(240, 170, 0.08, 0.5, 'triangle'); noise('highpass', 1200, 0.6, key === 37 ? 0.04 : 0.18, 0.8); len = 0.3; }
   else if (kind === 'tom') { const f = 70 + (key - 41) * 14; tone(f * 1.5, f, 0.35, 1); noise('lowpass', 1500, 0.7, 0.03, 0.2); len = 0.6; }
@@ -545,7 +556,8 @@ export function renderNote(c, dest, timbre, midi, start, dur, vel = 0.8, glide =
   out.connect(dest);
   const p = path && path.length ? path : null;
   const set = SAMPLE_SETS[t];
-  const v = set && setReady(set) ? sampled(c, out, banks.get(set), midi, start, dur, vel, glide, t, p) : BUILD[kind](c, out, midi, start, dur, vel, glide, t, p);
+  // perdesiz vurmalılar her zaman kendi kurucusuyla (zil kaydını kendisi kullanır)
+  const v = set && setReady(set) && kind !== 'drum' ? sampled(c, out, banks.get(set), midi, start, dur, vel, glide, t, p) : BUILD[kind](c, out, midi, start, dur, vel, glide, t, p);
   // kurucuların kendisi başlatmadığı kaynaklar burada başlar (başlamış olanlarda start hata verir, geçilir)
   for (const s of v.srcs) {
     try { s.start(start); } catch (e) { /* zaten başladı */ }
