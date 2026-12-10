@@ -20,6 +20,11 @@ export const PALETTE_TABS = [
     { kind: 'artic', artic: 'fermata', label: '⌒ Fermata' },
     { kind: 'artic', artic: 'downbow', label: '⊓ Aşağı yay' },
     { kind: 'artic', artic: 'upbow', label: '∨ Yukarı yay' },
+    { kind: 'artic', artic: 'breath', label: '’ Nefes işareti' },
+    { kind: 'artic', artic: 'trem1', label: '⁄ Tremolo (1 çizgi)' },
+    { kind: 'artic', artic: 'trem2', label: '⫽ Tremolo (2 çizgi)' },
+    { kind: 'artic', artic: 'trem3', label: '⫻ Tremolo (3 çizgi)' },
+    T('pizz.', 'above'), T('arco', 'above'),
   ] },
   { id: 'tempo', label: 'Tempo', items: [
     ...['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 'Ağır', 'Ağırca', 'Orta', 'Yürükçe', 'Yürük', 'rit.', 'a tempo'].map(v => T(v, 'above')),

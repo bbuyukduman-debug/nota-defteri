@@ -28,7 +28,13 @@ export function performNotes(events, tempo, fromTime = 0) {
   const i0 = events.findIndex(ev => ev.time >= fromTime - 1e-6);
   const fromSec = i0 >= 0 ? tm.sec[i0] : 0;
   const notes = [], timeline = [];
-  const add = (ei, midi, start, dur, vel, glide = null) => notes.push({ midi, start, dur, vel, glide, ei, part: events[ei].part });
+  // timbre: notaya özgü tını (pizz. → 'pizz'); rep: tremolo tekrarı (legato çizgisine katılmaz, yeniden basılır)
+  const add = (ei, midi, start, dur, vel, glide = null, rep = false) => {
+    const n = { midi, start, dur, vel, glide, ei, part: events[ei].part };
+    if (events[ei].pizz) n.timbre = 'pizz';
+    if (rep) n.rep = true;
+    notes.push(n);
+  };
   events.forEach((ev, ei) => {
     if (ev.time < fromTime - 1e-6) return;
     const spb = tm.spb[ei], vel0 = ev.vel != null ? ev.vel : 0.8;
@@ -52,6 +58,13 @@ export function performNotes(events, tempo, fromTime = 0) {
         // süsleme yalnız akorun en üst sesinde
         const top = pi === ev.pitches.length - 1;
         const glide = p.glideTo != null ? { to: p.glideTo, from: p.gliss === 'port' ? 0.7 : 0.1 } : null;
+        if (p.trem) { // tremolo: 1 çizgi sekizlik, 2 onaltılık, 3 otuzikilik tekrar (en az iki vuruş)
+          const full = ((p.soundBeats ?? p.beats) + (ev.hold || 0)) * spb - lead - arp;
+          const q = Math.max(0.04, (0.5 / Math.pow(2, p.trem - 1)) * spb);
+          const k = Math.max(2, Math.round(full / q)), step = full / k;
+          for (let i = 0; i < k; i++) add(ei, p.midi, st + i * step, step * 0.9, vel * (i ? 0.9 : 1), null, true);
+          return;
+        }
         if (!p.orn || !top) { add(ei, p.midi, st, dur, vel, glide); return; }
         const q = Math.min(0.075, dur / 4);
         const seq = [];

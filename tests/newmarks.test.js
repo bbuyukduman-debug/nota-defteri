@@ -148,7 +148,7 @@ const notesOf = d => d.symbols.filter(s => s.type === 'note').sort((a, b) => a.x
   const xml = toMusicXML(d);
   check('MusicXML technical', [xml.includes('<technical><down-bow/></technical>'), xml.includes('<technical><up-bow/></technical>'), xml.includes('<articulations><staccato/></articulations>')], [true, true, true]);
   check('geri okuma', notesOf(reimport(d)).map(n => n.artic), [['downbow'], ['staccato', 'fermata', 'upbow']]);
-  check('paletin Artikülasyon sekmesinde', PALETTE_TABS.find(t => t.id === 'artic').items.map(i => i.artic).slice(-2), ['downbow', 'upbow']);
+  check('paletin Artikülasyon sekmesinde', PALETTE_TABS.find(t => t.id === 'artic').items.map(i => i.artic).slice(4, 6), ['downbow', 'upbow']);
 }
 
 // --- pedal ---

@@ -177,8 +177,11 @@ export function legatoLines(notes, timbres = {}) {
     if (!byPart.has(n.part)) byPart.set(n.part, []);
     byPart.get(n.part).push(n);
   }
-  for (const [part, ns] of byPart) {
+  for (let [part, ns] of byPart) {
     if (!isLegato(timbres[part] || 'piano')) { for (const n of ns) lines.push({ notes: [n], end: n.start + n.dur }); continue; }
+    // pizz. (notaya özgü tını) ve tremolo tekrarları her seferinde yeniden basılır
+    for (const n of ns) if (n.timbre || n.rep) lines.push({ notes: [n], end: n.start + n.dur });
+    ns = ns.filter(n => !n.timbre && !n.rep);
     const sorted = ns.slice().sort((a, b) => a.start - b.start);
     const together = n => sorted.some(m => m !== n && Math.abs(m.start - n.start) < 0.005);
     const open = [];

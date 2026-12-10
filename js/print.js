@@ -52,8 +52,8 @@ function spaceMeasure(m, courtesy = new Map()) {
     if (s.type === 'note' || s.type === 'rest') {
       const pre = (courtesy.has(s.id) ? 2.1 : s.heads && s.heads.some(h => h.acc) ? 1.3 : 0) + (s.graces ? s.graces.length * 1.35 + 0.3 : 0);
       const lc = s.type === 'note' ? lyricChars(s) : 0, lyric = lc ? lc * 0.75 + 0.9 : 0;
-      const adv = Math.max(2.2 + 1.7 * Math.sqrt(beatsOf(s)), lyric);
-      cursor += pre;
+      const adv = s.mmrest ? 4.4 : Math.max(2.2 + 1.7 * Math.sqrt(beatsOf(s)), lyric);
+      cursor += pre + (s.mmrest ? 3.6 : 0); // çok ölçülük susun çubuğu ortasından ±3 uzanır
       const it = { sym: s, x: cursor };
       items.push(it);
       prevNote = s.type === 'note' ? it : null;
@@ -166,6 +166,8 @@ export function buildPrintDoc(doc) {
       measNo++;
       const parts = splitSpaced(spaceMeasure(m, courtesy), W - headerWidth(keyNow, null) - 1);
       parts.forEach((sp, k) => { sp.src = m; sp.no = measNo; sp.cont = k > 0; seg.measures.push(sp); });
+      const mm = m.syms.find(s => s.mmrest); // çok ölçülük sus: ölçü numaraları atlanır
+      if (mm) measNo += mm.mmrest - 1;
     }
   });
   if (!segments.length) segments.push({ clef: 'treble', key: [], ownKey: true, measures: [] });
@@ -418,7 +420,44 @@ export function partDoc(doc, partId) {
   };
   const start = Math.max(...doc.staves.map((_, k) => zonesFor(doc, k).musicStart));
   fillEmptyMeasures(out, start);
+  if (out.staves.length === 1) collapseRests(out, start);
   return out;
+}
+
+/**
+ * Çok ölçülük sus: tek porteli parti nüshasında art arda iki ya da daha çok boş ölçü (yalnız ölçü susu) tek ölçüye
+ * toplanır; üstünde ölçü sayısı yazan kalın çizgi çizilir (rest.mmrest = ölçü sayısı). Ölçü işareti, donanım,
+ * anahtar, yazı, prova işareti, volta, dönüş işareti ya da düz olmayan ölçü çizgisi topluluğu böler.
+ */
+export function collapseRests(d, start) {
+  const bars = d.symbols.filter(s => s.type === 'bar' && s.staff === 0).sort((a, b) => a.x - b.x);
+  const meas = [];
+  let px = start;
+  for (const b of bars) {
+    const inside = d.symbols.filter(s => s.staff === 0 && s !== b && s.x > px && s.x < b.x && s.type !== 'bar');
+    const rests = inside.filter(s => s.type === 'rest' && s.mrest);
+    const empty = rests.length === 1 && inside.length === 1;
+    // volta ölçünün başından başlar (x ≤ px); ölçü başındaki işaretler de toplamayı böler
+    const breaker = d.symbols.some(s => s.staff === 0 && ['volta', 'nav', 'timesig', 'keysig', 'clef', 'text'].includes(s.type) && s.x > px - 0.7 && s.x < b.x);
+    meas.push({ bar: b, rest: rests[0], empty: empty && !breaker, plainEnd: !b.kind || b.kind === 'single' });
+    px = b.x;
+  }
+  const drop = new Set();
+  for (let i = 0; i < meas.length;) {
+    let j = i;
+    while (j < meas.length && meas[j].empty && (j === i || meas[j - 1].plainEnd)) j++;
+    if (j - i >= 2) {
+      const run = meas.slice(i, j);
+      const first = run[0].rest, last = run[run.length - 1];
+      first.mmrest = run.length;
+      for (const m of run.slice(0, -1)) drop.add(m.bar);
+      for (const m of run.slice(1)) drop.add(m.rest);
+      first.x = (first.x + last.rest.x) / 2;
+      i = j;
+    } else i = Math.max(i + 1, j);
+  }
+  if (drop.size) d.symbols = d.symbols.filter(s => !drop.has(s));
+  return d;
 }
 
 /** Notası ve susu olmayan ölçülere (her portede) ölçü susu */

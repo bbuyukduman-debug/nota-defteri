@@ -336,7 +336,8 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     } else if (s.type === 'rest') {
       // iki sesli ölçüde 1. sesin susu yukarı, 2. sesinki aşağı kayar
       const dy = vdir.has(s.id) ? (vdir.get(s.id) === 'up' ? -1 : 1.5) : 0;
-      box = { minX: s.x - 0.8, maxX: s.x + 0.8 + (s.dots ? 0.8 : 0), minY: 0.3 + dy, maxY: 3.7 + dy };
+      box = s.mmrest ? { minX: s.x - 3.1, maxX: s.x + 3.1, minY: -2.6, maxY: 3.1 } // çok ölçülük sus, üstünde sayı
+        : { minX: s.x - 0.8, maxX: s.x + 0.8 + (s.dots ? 0.8 : 0), minY: 0.3 + dy, maxY: 3.7 + dy };
       geoms.set(s.id, { type: 'rest', sym: s, ...(dy ? { dy } : {}) });
     } else if (s.type === 'bar') {
       box = { minX: s.x - 0.6, maxX: s.x + 0.4, minY: 0, maxY: 4 };
@@ -555,6 +556,23 @@ export function articMarks(g) {
     const y = Math.min(-0.9, top - 0.2); // fermatanın tabanı
     out.push({ kind: 'fermata', x: s.x, y, above: true, y1: y - 1.3, y2: y });
   }
+  const tr = list.find(k => /^trem\d$/.test(k));
+  if (tr) { // tremolo: sapın ortasına eğik kalın çizgiler; sapsız notada başın üstüne
+    const n = +tr[4], h = n * 0.42 + 0.1;
+    let x = s.x, y = g.top - 0.9 - h / 2;
+    if (g.hasStem) {
+      const head = g.dir === 'up' ? g.bot - 0.5 : g.top + 0.5;
+      x = g.stemX;
+      y = g.beamed ? head + (g.tip - head) * 0.4 : (head + g.tip) / 2;
+    }
+    out.push({ kind: tr, n, x, y, above: null, y1: y - h / 2 - 0.25, y2: y + h / 2 + 0.25 });
+  }
+  if (list.includes('breath')) { // nefes işareti: başın sağında, portenin üstünde (virgül)
+    const right = Math.max(...(g.heads || [{ x: s.x }]).map(h => h.x));
+    const x = right + 1.35 + (s.dots ? 0.5 * s.dots : 0);
+    const y = Math.min(-0.45, g.top - 0.6);
+    out.push({ kind: 'breath', x, y, above: true, y1: y - 0.95, y2: y });
+  }
   return out;
 }
 
@@ -594,6 +612,14 @@ export function spanSvg(s, geo) {
     (x2 > x1 + tw + 0.3 ? `<path d="M${f(x1 + tw)} ${f(y)} L${f(x2)} ${f(y)} L${f(x2)} ${f(y + hook)}" fill="none" stroke="currentColor" stroke-width="0.1" stroke-dasharray="0.5 0.35"/>` : '');
 }
 
+/** Çok ölçülük sus: orta çizgide kalın yatay çubuk, uçlarında dik çizgiler, üstünde ölçü sayısı */
+export function mmrestSvg(x, n) {
+  return `<rect x="${f(x - 3)}" y="1.6" width="6" height="0.8" fill="currentColor"/>` +
+    `<line x1="${f(x - 3)}" y1="1" x2="${f(x - 3)}" y2="3" stroke="currentColor" stroke-width="0.16"/>` +
+    `<line x1="${f(x + 3)}" y1="1" x2="${f(x + 3)}" y2="3" stroke="currentColor" stroke-width="0.16"/>` +
+    `<text class="timesig" x="${f(x)}" y="-0.6" text-anchor="middle">${n}</text>`;
+}
+
 /** Ölçü tekrarı işareti: eğik kalın çizgi, iki yanında nokta */
 export function mrepeatSvg(x) {
   return `<polygon points="${f(x - 1.0)},3 ${f(x - 0.45)},3 ${f(x + 1.0)},1 ${f(x + 0.45)},1" fill="currentColor"/>` +
@@ -617,6 +643,18 @@ export function glissSvg(l, kind) {
 /** Artikülasyon işaretinin SVG'si */
 export function articSvg(m) {
   const { x, y } = m;
+  if (/^trem\d$/.test(m.kind)) { // eğik paralelkenar çizgiler, ortası (x, y)
+    const n = m.n || +m.kind[4], gap = 0.42;
+    let out = '';
+    for (let i = 0; i < n; i++) {
+      const cy = y + (i - (n - 1) / 2) * gap;
+      out += `<polygon points="${f(x - 0.6)},${f(cy + 0.22)} ${f(x + 0.6)},${f(cy - 0.12)} ${f(x + 0.6)},${f(cy - 0.32)} ${f(x - 0.6)},${f(cy + 0.02)}" fill="currentColor"/>`;
+    }
+    return out;
+  }
+  if (m.kind === 'breath') // virgül: dolu baş, sola kıvrılan kuyruk; tabanı y
+    return `<circle cx="${f(x + 0.08)}" cy="${f(y - 0.68)}" r="0.24" fill="currentColor"/>` +
+      `<path d="M${f(x + 0.3)} ${f(y - 0.7)} Q${f(x + 0.38)} ${f(y - 0.2)} ${f(x - 0.12)} ${f(y)}" fill="none" stroke="currentColor" stroke-width="0.13" stroke-linecap="round"/>`;
   if (m.kind === 'staccato') return `<circle cx="${f(x)}" cy="${f(y)}" r="0.19" fill="currentColor"/>`;
   if (m.kind === 'tenuto') return `<line x1="${f(x - 0.6)}" x2="${f(x + 0.6)}" y1="${f(y)}" y2="${f(y)}" stroke="currentColor" stroke-width="0.17"/>`;
   if (m.kind === 'downbow') return `<path d="M${f(x - 0.55)} ${f(y)} L${f(x - 0.55)} ${f(y - 0.9)} L${f(x + 0.55)} ${f(y - 0.9)} L${f(x + 0.55)} ${f(y)}" fill="none" stroke="currentColor" stroke-width="0.12"/>` +
@@ -721,7 +759,8 @@ function ellPath(x, y, rx, ry, deg) {
   const t = deg * Math.PI / 180, dx = rx * Math.cos(t), dy = rx * Math.sin(t);
   return `M${f(x + dx)} ${f(y + dy)}A${f(rx)} ${f(ry)} ${deg} 1 0 ${f(x - dx)} ${f(y - dy)}A${f(rx)} ${f(ry)} ${deg} 1 0 ${f(x + dx)} ${f(y + dy)}Z`;
 }
-function noteheadSvg(x, y, dur) {
+function noteheadSvg(x, y, dur, shape = null) {
+  if (shape && shape !== 'normal') return shapedHead(x, y, dur, shape);
   // içi boş başlarda delik boyanmaz (evenodd): porte ve ek çizgileri başın içinden geçer. Delik uzun: halka uçlarda
   // ince, kenarlarda kalın (basılı notadaki gibi); birlikte delik dik, üstü hafif sola yatık
   if (dur === 'w') {
@@ -732,6 +771,19 @@ function noteheadSvg(x, y, dur) {
     return `<path d="${ellPath(x, y, HEAD_RX + 0.01, 0.42, -23)}${ellPath(x, y, 0.58, 0.22, -32)}" fill="currentColor" fill-rule="evenodd"/>`;
   }
   return `<ellipse cx="${f(x)}" cy="${f(y)}" rx="${HEAD_RX}" ry="0.44" ${rot} fill="currentColor"/>`;
+}
+
+/** Biçimli nota başları: çarpı, baklava, üçgen, eğik çizgi. İkilik ve birlikte içi boş (çarpı hep çizgi) */
+function shapedHead(x, y, dur, shape) {
+  const open = dur === 'h' || dur === 'w';
+  const fill = open ? 'fill="none" stroke="currentColor" stroke-width="0.15" stroke-linejoin="round"' : 'fill="currentColor"';
+  const r = HEAD_RX;
+  if (shape === 'x') return `<path d="M${f(x - r + 0.08)} ${f(y - 0.42)} L${f(x + r - 0.08)} ${f(y + 0.42)} M${f(x - r + 0.08)} ${f(y + 0.42)} L${f(x + r - 0.08)} ${f(y - 0.42)}" stroke="currentColor" stroke-width="0.17" stroke-linecap="round"/>` +
+    (dur === 'w' ? `<circle cx="${f(x)}" cy="${f(y)}" r="0.62" fill="none" stroke="currentColor" stroke-width="0.12"/>` : '');
+  if (shape === 'diamond') return `<polygon points="${f(x - r)},${f(y)} ${f(x)},${f(y - 0.5)} ${f(x + r)},${f(y)} ${f(x)},${f(y + 0.5)}" ${fill}/>`;
+  if (shape === 'triangle') return `<polygon points="${f(x - r)},${f(y + 0.45)} ${f(x)},${f(y - 0.5)} ${f(x + r)},${f(y + 0.45)}" ${fill}/>`;
+  if (shape === 'slash') return `<polygon points="${f(x - r - 0.15)},${f(y + 0.5)} ${f(x - r + 0.45)},${f(y + 0.5)} ${f(x + r + 0.15)},${f(y - 0.5)} ${f(x + r - 0.45)},${f(y - 0.5)}" ${fill}/>`;
+  return noteheadSvg(x, y, dur);
 }
 
 /** Arıza glifi; x = glifin ortası */
@@ -1018,7 +1070,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           // ek çizgiler
           if (h.p <= -2) for (let q = -2; q >= h.p; q -= 2) body += `<line class="ledger" x1="${f(h.x - 1.0)}" y1="${f(yFromPos(q))}" x2="${f(h.x + 1.0)}" y2="${f(yFromPos(q))}"/>`;
           if (h.p >= 10) for (let q = 10; q <= h.p; q += 2) body += `<line class="ledger" x1="${f(h.x - 1.0)}" y1="${f(yFromPos(q))}" x2="${f(h.x + 1.0)}" y2="${f(yFromPos(q))}"/>`;
-          body += noteheadSvg(h.x, h.y, s.dur);
+          body += noteheadSvg(h.x, h.y, s.dur, s.head);
         }
         // arızalar
         for (const a of geo.accPos) {
@@ -1064,7 +1116,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       } else if (geo.type === 'mrepeat') {
         body += mrepeatSvg(s.x);
       } else if (geo.type === 'rest') {
-        const rs = restSvg(s.dur, s.x) + (s.dots ? `<circle cx="${f(s.x + 1.0)}" cy="1.5" r="0.18" fill="currentColor"/>` : '');
+        const rs = s.mmrest ? mmrestSvg(s.x, s.mmrest) : restSvg(s.dur, s.x) + (s.dots ? `<circle cx="${f(s.x + 1.0)}" cy="1.5" r="0.18" fill="currentColor"/>` : '');
         body += geo.dy ? `<g transform="translate(0 ${f(geo.dy)})">${rs}</g>` : rs;
       } else if (geo.type === 'keysig') {
         for (const a of geo.items) body += glyphSvg(a.acc, a.x, yFromPos(a.p));

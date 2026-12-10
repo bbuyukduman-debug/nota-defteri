@@ -89,12 +89,19 @@ export function migrate(d) {
 }
 
 /** Nota artikülasyonları (note.artic dizisinde, bu sırayla tutulur) */
-export const ARTICS = ['staccato', 'tenuto', 'accent', 'fermata', 'downbow', 'upbow'];
-export const ARTIC_LABELS = { staccato: 'Staccato', tenuto: 'Tenuto', accent: 'Aksan', fermata: 'Fermata', downbow: 'Aşağı yay', upbow: 'Yukarı yay' };
+// breath: nefes işareti (notadan sonra, portenin üstünde); trem1..3: sapa çizilen tremolo çizgileri (biri seçilir)
+export const ARTICS = ['staccato', 'tenuto', 'accent', 'fermata', 'downbow', 'upbow', 'breath', 'trem1', 'trem2', 'trem3'];
+export const ARTIC_LABELS = { staccato: 'Staccato', tenuto: 'Tenuto', accent: 'Aksan', fermata: 'Fermata', downbow: 'Aşağı yay', upbow: 'Yukarı yay', breath: 'Nefes işareti', trem1: 'Tremolo (1 çizgi)', trem2: 'Tremolo (2 çizgi)', trem3: 'Tremolo (3 çizgi)' };
+/** Tremolo çizgi sayısı (0: yok) */
+export const tremOf = n => { const k = (n.artic || []).find(a => /^trem\d$/.test(a)); return k ? +k[4] : 0; };
+/** Nota başı biçimleri (note.head; yoksa olağan oval baş) */
+export const NOTEHEADS = ['x', 'diamond', 'triangle', 'slash'];
+export const NOTEHEAD_LABELS = { normal: 'Olağan', x: 'Çarpı (x)', diamond: 'Baklava', triangle: 'Üçgen', slash: 'Eğik çizgi' };
 /** Notaya artikülasyon ekler/çıkarır (açıp kapatır); dizi boşalırsa alan silinir */
 export function toggleArtic(n, kind, on) {
   const cur = new Set(n.artic || []);
   if (on === undefined) on = !cur.has(kind);
+  if (on && /^trem\d$/.test(kind)) for (const k of [...cur]) if (/^trem\d$/.test(k)) cur.delete(k); // tek tremolo
   if (on) cur.add(kind); else cur.delete(kind);
   const arr = ARTICS.filter(k => cur.has(k));
   if (arr.length) n.artic = arr; else delete n.artic;
@@ -421,7 +428,7 @@ export function applyGliss(events) {
 
 /**
  * Artikülasyonun çalmaya etkisi: staccato sesi yarı boyda keser, tenuto tam boyda tutar, aksan daha güçlü basar
- * (pitch.len, pitch.velAdd). Fermata olayı uzatır (ev.hold: eklenen vuruş, en çok 3); sonraki olaylar o kadar gecikir.
+ * (pitch.len, pitch.velAdd); nefes işareti sesi erken keser, tremolo sesi tekrarlatır (pitch.trem). Fermata olayı uzatır (ev.hold: eklenen vuruş, en çok 3); sonraki olaylar o kadar gecikir.
  */
 export function applyArticulation(events) {
   for (const ev of events) {
@@ -430,7 +437,10 @@ export function applyArticulation(events) {
     for (const p of ev.pitches) {
       const a = p.artic || [];
       if (a.includes('staccato')) p.len = 0.5; else if (a.includes('tenuto')) p.len = 1.0;
+      if (a.includes('breath') && !a.includes('staccato')) p.len = 0.75; // nefes: ses biraz erken kesilir
       if (a.includes('accent')) p.velAdd = 0.18;
+      const tr = a.find(k => /^trem\d$/.test(k));
+      if (tr) p.trem = +tr[4];
       if (a.includes('fermata')) ferm = true;
     }
     if (ferm) ev.hold = Math.min(3, Math.max(1, ev.beats));
@@ -697,7 +707,7 @@ export const TEMPO_WORDS = { 'ağır': 56, 'ağırca': 66, 'orta': 80, 'yürük�
 const lowerTr = t => t.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
 /**
  * Yazının anlamı: { kind: 'dyn', level } | { kind: 'tempo', bpm } | { kind: 'rit' } | { kind: 'atempo' } |
- * { kind: 'cresc' } | { kind: 'dim' } | { kind: 'words' }
+ * { kind: 'cresc' } | { kind: 'dim' } | { kind: 'pizz' } | { kind: 'arco' } | { kind: 'words' }
  */
 export function textRole(text) {
   const t = String(text || '').trim();
@@ -710,13 +720,15 @@ export function textRole(text) {
   if (/^a ?tempo$/.test(l)) return { kind: 'atempo' };
   if (/^(cresc|crescendo|kuvvetlenerek)$/.test(l)) return { kind: 'cresc' };
   if (/^(dim|decresc|diminuendo|decrescendo|hafifleyerek)$/.test(l)) return { kind: 'dim' };
+  if (/^(pizz|pizzicato)$/.test(l)) return { kind: 'pizz' };
+  if (/^arco$/.test(l)) return { kind: 'arco' };
   return { kind: 'words' };
 }
 
 /**
  * Çalma için her olaya tempo (çeyrek/dk) ve ses gücü (vel) ekler. Tempo yazısı o noktadan sonrasını değiştirir;
  * rit. tempoyu yavaş yavaş %75'e indirir, a tempo son tempoya döner. Nüans gücü belirler; çatal ve cresc./dim.
- * gücü bir sonraki nüansa (yoksa ±0,2) doğru kaydırır.
+ * gücü bir sonraki nüansa (yoksa ±0,2) doğru kaydırır. pizz. sonrasındaki notalar arco'ya kadar parmakla çalınır (ev.pizz).
  */
 export function applyExpression(doc, events) {
   const key = s => (s.staff || 0) * 1e6 + s.x;
@@ -727,7 +739,7 @@ export function applyExpression(doc, events) {
   }
   marks.sort((a, b) => a.k - b.k);
   const base = doc.tempo || 90;
-  let tempo = base, markTempo = base, vel = 0.8, mi = 0;
+  let tempo = base, markTempo = base, vel = 0.8, mi = 0, pizz = false;
   let vRamp = null, tRamp = null; // { k0, k1, from, to }
   const nextDyn = (from, lo, hi) => marks.find((m, i) => i >= from && m.kind === 'dyn' && m.k >= lo && m.k <= hi);
   const at = (r, k) => r.from + (r.to - r.from) * Math.max(0, Math.min(1, (k - r.k0) / Math.max(1e-6, r.k1 - r.k0)));
@@ -737,6 +749,7 @@ export function applyExpression(doc, events) {
       const m = marks[mi++];
       if (vRamp) { vel = at(vRamp, m.k); vRamp = null; }
       if (m.kind === 'dyn') { if (DYN_VEL[m.level]) vel = DYN_VEL[m.level]; }
+      else if (m.kind === 'pizz' || m.kind === 'arco') pizz = m.kind === 'pizz';
       else if (m.kind === 'tempo') { tempo = markTempo = m.bpm; tRamp = null; }
       else if (m.kind === 'atempo') { tempo = markTempo; tRamp = null; }
       else if (m.kind === 'rit') { tRamp = { k0: m.k, k1: m.k + 16, from: tempo, to: tempo * 0.75 }; }
@@ -752,6 +765,7 @@ export function applyExpression(doc, events) {
     if (vRamp) { v = at(vRamp, k); if (k >= vRamp.k1) { vel = vRamp.to; vRamp = null; v = vel; } }
     ev.tempo = tempo;
     ev.vel = v;
+    if (pizz) ev.pizz = true;
   }
   return events;
 }

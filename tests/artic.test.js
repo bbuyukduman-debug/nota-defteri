@@ -31,7 +31,7 @@ function doc(notes) {
   check('boşalınca alan silinir', 'artic' in n, false);
   toggleArtic(n, 'accent', true); toggleArtic(n, 'accent', true);
   check('açık olanı yeniden açmak çiftlemez', n.artic, ['accent']);
-  check('türler (yay işaretleri sonda)', ARTICS, ['staccato', 'tenuto', 'accent', 'fermata', 'downbow', 'upbow']);
+  check('türler (yay işaretleri sonda)', ARTICS, ['staccato', 'tenuto', 'accent', 'fermata', 'downbow', 'upbow', 'breath', 'trem1', 'trem2', 'trem3']);
   const old = migrate(JSON.parse(JSON.stringify(doc([{ ps: [4] }]))));
   check('eski belge artikülasyonsuz', 'artic' in old.symbols[0], false);
 }

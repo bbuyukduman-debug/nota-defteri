@@ -151,7 +151,8 @@ export async function unzipMxl(buf) {
 const STEPS = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
 const TYPES = { whole: 'w', half: 'h', quarter: 'q', eighth: '8', '16th': '16', '32nd': '32', breve: 'w', '64th': '32' };
 const SMUFL = Object.fromEntries(Object.entries(ACCS).map(([k, v]) => [v.smufl, k]));
-const ARTIC_XML = { staccato: ['staccato'], staccatissimo: ['staccato'], spiccato: ['staccato'], tenuto: ['tenuto'], accent: ['accent'], 'strong-accent': ['accent'], 'detached-legato': ['staccato', 'tenuto'] };
+const ARTIC_XML = { staccato: ['staccato'], staccatissimo: ['staccato'], spiccato: ['staccato'], tenuto: ['tenuto'], accent: ['accent'], 'strong-accent': ['accent'], 'detached-legato': ['staccato', 'tenuto'], 'breath-mark': ['breath'] };
+const HEAD_IN = { x: 'x', cross: 'x', diamond: 'diamond', triangle: 'triangle', 'inverted triangle': 'triangle', slash: 'slash' };
 const ORN = { 'trill-mark': 'trill', 'inverted-mordent': 'mordent', mordent: 'mordentLower', turn: 'turn' };
 const SHARP_P = { 3: 8, 0: 5, 4: 9, 1: 6, 5: 3, 2: 7, 6: 4 }; // harf → sol anahtarında diyez konumu
 const FLAT_P = { 6: 4, 2: 7, 5: 3, 1: 6, 4: 2, 0: 5, 3: 1 };
@@ -471,6 +472,8 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
         if (kids(el, 'tie').some(t => t.attrs.type === 'start')) sym.tie = true;
         const stemTxt = txt(el, 'stem');
         if (stemTxt === 'up' || stemTxt === 'down') sym.stem = stemTxt; // sonunda kendiliğinden yönle aynıysa silinir
+        const headTxt = (txt(el, 'notehead') || '').trim();
+        if (HEAD_IN[headTxt]) sym.head = HEAD_IN[headTxt];
         const nota = kid(el, 'notations');
         if (nota) {
           for (const tie of kids(nota, 'tied')) if (tie.attrs.type === 'start') sym.tie = true;
@@ -505,6 +508,8 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
           if (kid(nota, 'fermata')) got.add('fermata');
           const tech = kid(nota, 'technical');
           if (tech) { if (kid(tech, 'down-bow')) got.add('downbow'); if (kid(tech, 'up-bow')) got.add('upbow'); }
+          const trm = orn && kids(orn, 'tremolo').find(t => !t.attrs.type || t.attrs.type === 'single');
+          if (trm) got.add('trem' + Math.max(1, Math.min(3, parseInt(trm.text, 10) || 3)));
           if (got.size) sym.artic = ARTICS.filter(k => got.has(k));
           for (const t of kids(nota, 'tuplet')) if (t.attrs.type === 'start') { tupletId = 't' + id++; tupletCount = 0; }
         }

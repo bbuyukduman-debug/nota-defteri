@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
@@ -1883,6 +1883,7 @@ function updateMultiBar() {
   const noteSyms = doc.symbols.filter(s => multi.has(s.id) && s.type === 'note'), notes = noteSyms.length;
   $('mArtRow').style.display = notes ? '' : 'none';
   $('mStemRow').style.display = noteSyms.some(s => s.dur !== 'w') ? '' : 'none';
+  $('mHeadRow').style.display = notes ? '' : 'none';
   $('mVoiceRow').style.display = isMultiDoc(doc) && doc.symbols.some(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest')) ? '' : 'none';
   if (notes) buildMultiArtic(noteSyms);
   const music = doc.symbols.filter(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest'));
@@ -2028,6 +2029,8 @@ function openEditor() {
   $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
   $('edTie').classList.toggle('on', !!s.tie);
   $('edStemRow').style.display = isNote && s.dur !== 'w' ? '' : 'none';
+  $('edHeadRow').style.display = isNote ? '' : 'none';
+  if (isNote) document.querySelectorAll('[data-head]').forEach(b => b.classList.toggle('on', b.dataset.head === (s.head || 'normal')));
   $('edVoiceRow').style.display = (isNote || isRest) && isMultiDoc(doc) ? '' : 'none';
   if (isNote || isRest) document.querySelectorAll('[data-voice]').forEach(b => b.classList.toggle('on', +b.dataset.voice === voiceOf(s)));
   if (isNote) document.querySelectorAll('[data-stem]').forEach(b => b.classList.toggle('on', b.dataset.stem === (s.stem || 'auto')));
@@ -2079,7 +2082,7 @@ function openEditor() {
   else if (s.type === 'slur') info = 'Legato bağı';
   else if (s.type === 'text') {
     const r = textRole(s.text);
-    info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
+    info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek', pizz: ' · parmakla çalınır (arco yazılana kadar)', arco: ' · yayla çalınır' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
   } else if (s.type === 'hairpin') info = (s.kind === 'dim' ? 'Decrescendo çatalı (>)' : 'Crescendo çatalı (<)') + ' · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın';
   else if (s.type === 'ottava') info = `${OTTAVA_LABELS[s.shift || 1]} · ${(s.shift || 1) > 0 ? (s.shift === 2 ? 'iki oktav tiz' : 'bir oktav tiz') : 'bir oktav pes'} çalınır · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın`;
   else if (s.type === 'pedal') info = 'Pedal · altındaki sesler pedalın sonuna kadar uzar · uçlarından sürükleyerek uzatın ya da kısaltın';
@@ -2223,7 +2226,7 @@ function buildOrnButtons(s) {
   }
 }
 // ---------- artikülasyon (düzenleyici ve toplu seçim) ----------
-const ARTIC_ICON = { staccato: [0, 0.6, '-0.9 -0.4 1.8 1.6'], tenuto: [0, 0.6, '-0.9 -0.4 1.8 1.6'], accent: [0, 0.6, '-0.9 -0.4 1.8 1.6'], fermata: [0, 1.6, '-1.3 -0.1 2.6 1.9'], downbow: [0, 1.3, '-0.9 0.1 1.8 1.5'], upbow: [0, 1.3, '-0.9 0.1 1.8 1.5'] };
+const ARTIC_ICON = { staccato: [0, 0.6, '-0.9 -0.4 1.8 1.6'], tenuto: [0, 0.6, '-0.9 -0.4 1.8 1.6'], accent: [0, 0.6, '-0.9 -0.4 1.8 1.6'], fermata: [0, 1.6, '-1.3 -0.1 2.6 1.9'], downbow: [0, 1.3, '-0.9 0.1 1.8 1.5'], upbow: [0, 1.3, '-0.9 0.1 1.8 1.5'], breath: [0, 1.0, '-0.7 0 1.4 1.2'], trem1: [0, 0, '-0.9 -0.9 1.8 1.8'], trem2: [0, 0, '-0.9 -0.9 1.8 1.8'], trem3: [0, 0, '-0.9 -0.9 1.8 1.8'] };
 function articButton(kind, on, onclick) {
   const b = document.createElement('button');
   const [x, y, vb] = ARTIC_ICON[kind];
@@ -2644,6 +2647,10 @@ function stemDirOf(id) {
 }
 const STEM_MSG = { flip: 'Saplar çevrildi', up: 'Saplar yukarı', down: 'Saplar aşağı', auto: 'Sap yönü kendiliğinden' };
 document.querySelectorAll('[data-stem]').forEach(b => { b.onclick = () => { editSel(s => setStems(doc, [s.id], b.dataset.stem, stemDirOf)); toast(STEM_MSG[b.dataset.stem]); }; });
+// nota başı biçimi (çarpı, baklava, üçgen, eğik çizgi); olağan baş alanı siler
+const setHead = (n, h) => { if (h === 'normal') delete n.head; else n.head = h; };
+document.querySelectorAll('[data-head]').forEach(b => { b.onclick = () => { editSel(s => setHead(s, b.dataset.head)); toast(`Baş: ${NOTEHEAD_LABELS[b.dataset.head]}`); }; });
+document.querySelectorAll('[data-mhead]').forEach(b => { b.onclick = () => { multiEdit(ids => { for (const n of doc.symbols) if (ids.includes(n.id) && n.type === 'note') setHead(n, b.dataset.mhead); }); toast(`Seçili notaların başı: ${NOTEHEAD_LABELS[b.dataset.mhead]}`); }; });
 document.querySelectorAll('[data-mstem]').forEach(b => { b.onclick = () => { multiEdit(ids => setStems(doc, ids, b.dataset.mstem, stemDirOf)); toast(STEM_MSG[b.dataset.mstem]); }; });
 // porte başına iki ses: seçili nota/sus (kirişli notada bütün kiriş grubu) öbür sese geçer
 document.querySelectorAll('[data-voice]').forEach(b => { b.onclick = () => { editSel(s => setVoice(doc, [s.id], +b.dataset.voice)); toast(b.dataset.voice === '2' ? '2. ses' : '1. ses'); }; });
@@ -2652,7 +2659,7 @@ $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEa
 // ---------- yazı (nüans, tempo, ifade) ve çatal ----------
 // Seç modunda portenin üstüne ya da altına uzun basılınca yazı kutusu açılır; yeri türünü belirler
 // (üst: tempo, bölüm, saz; alt: nüans, ifade). Yazıya dokununca düzenleyici; seçili yazı kalemle sürüklenir.
-const TILES_UP = ['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 'Ağır', 'Ağırca', 'Orta', 'Yürükçe', 'Yürük', 'rit.', 'a tempo', '( Saz…… )', 'Zemin', 'Nakarat', 'Meyan', 'Aranağme'];
+const TILES_UP = ['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 'Ağır', 'Ağırca', 'Orta', 'Yürükçe', 'Yürük', 'rit.', 'a tempo', 'pizz.', 'arco', '( Saz…… )', 'Zemin', 'Nakarat', 'Meyan', 'Aranağme'];
 const TILES_DN = ['pp', 'p', 'mp', 'mf', 'f', 'ff', '<', '>', 'cresc.', 'dim.', 'rit.', 'a tempo', 'espressivo'];
 const BOXED = new Set(['Zemin', 'Nakarat', 'Meyan', 'Aranağme']);
 let textEd = null; // { id|null, staff, x, place, bold, italic, box }

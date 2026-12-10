@@ -462,7 +462,7 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
   const schedule = offset => {
     const base = t0 + offset;
     for (const ln of legatoLines(perf.notes, timbres)) {
-      const n = ln.notes[0], t = timbres[n.part] || 'piano';
+      const n = ln.notes[0], t = n.timbre || timbres[n.part] || 'piano';
       const path = ln.notes.slice(1).map(m => ({ t: base + m.start, midi: m.midi, vel: m.vel }));
       voice(n.midi, base + n.start, ln.end - n.start, n.vel, n.glide, t, bus, path);
     }
