@@ -1,7 +1,7 @@
 // Web Audio ile çevrimdışı ses: her parti çalgısının sentez tınısıyla çalar (timbres.js). İndirilen örnek yok.
 // Perdeler kesirli MIDI sayısıdır (koma sesleri), osilatörlerde ve tel dalgalarında tam Hz'e çevrilir.
 import { timeMap, performNotes, clickTimes, countInClicks } from './perform.js';
-import { TIMBRES, PLUCK, pluckWave, pluckPeriod, legatoLines } from './timbres.js';
+import { TIMBRES, PLUCK, pluckWave, pluckPeriod, legatoLines, SAMPLE_SETS } from './timbres.js';
 export { timeMap };
 
 let ctx = null;
@@ -374,6 +374,101 @@ function choir(c, out, midi, start, dur, vel, glide, t, path) {
   return { srcs, stop };
 }
 
+// ---------- gerçek kayıtlar (örnek setleri) ----------
+const banks = new Map(); // set adı → { notes: [{ midi (sent düzeltmeli), buf, loopStart, loopEnd }] } ya da yükleme sözü
+
+/**
+ * Örnek setini indirip çözer (sounds/<ad>/index.json + FLAC). Bir kez yüklenir; hata olursa sentez sürer.
+ * base: uygulamanın kök adresi (testlerde değişebilir). Döndürür: Promise<bool>
+ */
+export function loadSet(name, c = null, base = '') {
+  const have = banks.get(name);
+  if (have) return have.ready;
+  const bank = { notes: null };
+  bank.ready = (async () => {
+    try {
+      const cx = c || ensureAudio();
+      const dir = `${base}sounds/${name}/`;
+      const idx = await (await fetch(dir + 'index.json')).json();
+      bank.notes = await Promise.all(idx.notes.map(async n => {
+        const ab = await (await fetch(dir + n.file)).arrayBuffer();
+        const buf = await new Promise((ok, no) => cx.decodeAudioData(ab, ok, no));
+        return { midi: n.midi + (n.cents || 0) / 100, buf, loopStart: n.loopStart, loopEnd: Math.min(n.loopEnd, buf.duration) };
+      }));
+      return true;
+    } catch (e) {
+      console.warn('Nota Defteri: örnek seti yüklenemedi', name, e);
+      banks.delete(name); // sonra yeniden denenebilsin
+      return false;
+    }
+  })();
+  banks.set(name, bank);
+  return bank.ready;
+}
+/** Set yüklendi mi */
+export const setReady = name => !!(banks.get(name) && banks.get(name).notes);
+
+/** Tınıların örnek setlerinden inmemiş olanlar (boş dizi: hepsi hazır) */
+export function missingSets(timbres) {
+  return [...new Set(Object.values(timbres || {}).map(t => SAMPLE_SETS[t]).filter(n => n && !setReady(n)))];
+}
+
+const nearest = (bank, midi) => bank.notes.reduce((a, b) => (Math.abs(b.midi - midi) < Math.abs(a.midi - midi) ? b : a));
+const ATTACK_SKIP = 0.22; // legatoda sonraki notanın örneği yay atağından sonrasından başlar
+
+/** Gerçek kayıtla nota (ve legato cümlesi): örnek döngüyle uzar, perde playbackRate ile tam (koma) oturur */
+function sampled(c, out, bank, midi, start, dur, vel, glide, t, path) {
+  const end = start + dur;
+  // kemençe: keman kaydını daha dar, genizden gelen gövdeye benzet
+  let input = out;
+  if (t === 'kemence') {
+    const hp = c.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 300; hp.Q.value = 0.6;
+    const pk = c.createBiquadFilter(); pk.type = 'peaking'; pk.frequency.value = 1400; pk.Q.value = 1.6; pk.gain.value = 7;
+    const pk2 = c.createBiquadFilter(); pk2.type = 'peaking'; pk2.frequency.value = 650; pk2.Q.value = 1.2; pk2.gain.value = -4;
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 6500; lp.Q.value = 0.5;
+    hp.connect(pk2).connect(pk).connect(lp).connect(out);
+    input = hp;
+  }
+  const notes = [{ t: start, midi, vel }, ...(path || [])];
+  const srcs = [];
+  let prev = null;
+  notes.forEach((n, i) => {
+    const s = nearest(bank, n.midi);
+    const src = c.createBufferSource();
+    src.buffer = s.buf;
+    src.loop = true; src.loopStart = s.loopStart; src.loopEnd = s.loopEnd;
+    const rate = Math.pow(2, (n.midi - s.midi) / 12);
+    src.playbackRate.setValueAtTime(rate, n.t);
+    const g = c.createGain();
+    const lvl = Math.min(1.3, n.vel / 0.8);
+    if (i === 0) g.gain.setValueAtTime(lvl, n.t);
+    else { // legato: önceki ses kısa bir kaydırmayla yeni perdeye kayarken söner, yenisi atağı olmadan girer
+      g.gain.setValueAtTime(0.0001, n.t - 0.01);
+      g.gain.linearRampToValueAtTime(lvl, n.t + 0.05);
+      const pr = prev.src.playbackRate;
+      pr.setValueAtTime(prev.rate, n.t - 0.035);
+      pr.exponentialRampToValueAtTime(prev.rate * Math.pow(2, (n.midi - prev.midi) / 12), n.t + 0.03);
+      prev.g.gain.setValueAtTime(prev.lvl, n.t - 0.01);
+      prev.g.gain.linearRampToValueAtTime(0.0001, n.t + 0.06);
+      try { prev.src.stop(n.t + 0.1); } catch (e) { /* */ }
+    }
+    src.connect(g).connect(input);
+    src.start(i === 0 ? n.t : n.t - 0.01, i === 0 ? 0 : ATTACK_SKIP);
+    srcs.push(src);
+    prev = { src, g, rate, lvl, midi: n.midi };
+  });
+  if (glide && notes.length === 1) {
+    const pr = srcs[0].playbackRate, r0 = prev.rate;
+    pr.setValueAtTime(r0, start + dur * glide.from);
+    pr.linearRampToValueAtTime(r0 * Math.pow(2, (glide.to - midi) / 12), end);
+  }
+  const peak = 0.55 * Math.min(1, vel / 0.8) * (t === 'kemence' ? 0.9 : 1);
+  out.gain.setValueAtTime(0.0001, start);
+  out.gain.linearRampToValueAtTime(peak, start + 0.012);
+  out.gain.setTargetAtTime(0.0001, end, 0.1);
+  return { srcs, stop: end + 0.8 };
+}
+
 const BUILD = { piano, organ, mallet, timpani: mallet, pluck, bowed, wind, reed, brass, choir };
 
 /**
@@ -387,7 +482,9 @@ export function renderNote(c, dest, timbre, midi, start, dur, vel = 0.8, glide =
   const out = c.createGain();
   out.gain.value = 0;
   out.connect(dest);
-  const v = BUILD[kind](c, out, midi, start, dur, vel, glide, t, path && path.length ? path : null);
+  const p = path && path.length ? path : null;
+  const set = SAMPLE_SETS[t];
+  const v = set && setReady(set) ? sampled(c, out, banks.get(set), midi, start, dur, vel, glide, t, p) : BUILD[kind](c, out, midi, start, dur, vel, glide, t, p);
   // kurucuların kendisi başlatmadığı kaynaklar burada başlar (başlamış olanlarda start hata verir, geçilir)
   for (const s of v.srcs) {
     try { s.start(start); } catch (e) { /* zaten başladı */ }
@@ -425,6 +522,8 @@ function click(start, strong, dest) {
 /** Tek nota/akor hemen çal (yazarken geri bildirim); timbre: partinin tınısı */
 export function preview(midis, seconds = 0.5, timbre = 'piano') {
   ensureAudio();
+  const set = SAMPLE_SETS[timbre];
+  if (set && !setReady(set)) loadSet(set); // ilk notada sentez, set inince gerçek kayıt
   const t = ctx.currentTime + 0.01;
   midis.forEach(m => voice(m, t, seconds, 0.6, null, timbre));
 }

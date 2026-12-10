@@ -12,7 +12,7 @@ import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, remo
 import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
 import { SCORE_TEMPLATES, TEMPLATE_CATS, applyTemplate } from './scoretemplates.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
-import { ensureAudio, preview, playEvents } from './audio.js';
+import { ensureAudio, preview, playEvents, loadSet, missingSets } from './audio.js';
 import { timbreMap, timbreAtStaff } from './timbres.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
@@ -2944,9 +2944,22 @@ function timbreOfSym(id) {
   const s = doc.symbols.find(x => x.id === id);
   return timbreAtStaff(doc, s ? s.staff : 0);
 }
-function startPlayback(fromId = null) {
+let loadingSounds = false;
+async function startPlayback(fromId = null) {
   finalizeGroup();
   if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
+  if (loadingSounds) return;
+  // gerçek kayıtlı çalgılar (keman, kemençe): ilk çalışta indirilir, sonra önbellekten gelir
+  const missing = missingSets(timbreMap(doc));
+  if (missing.length) {
+    loadingSounds = true;
+    ensureAudio();
+    const t = setTimeout(() => toast('Çalgı sesleri yükleniyor…'), 300);
+    const ok = await Promise.all(missing.map(n => loadSet(n)));
+    clearTimeout(t);
+    loadingSounds = false;
+    if (ok.includes(false)) toast('Çalgı sesleri yüklenemedi, sentezle çalınıyor');
+  }
   // tekrarlar ve 1./2. sonlar açılmış sıra; partiler: göçüren çalgılar duyulan seste, sessiz/tek çalma
   let events = soundEvents(doc, expandRepeats(doc), { mix: true });
   if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }

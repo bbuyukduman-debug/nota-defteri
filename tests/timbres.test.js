@@ -1,8 +1,9 @@
 // Çalgı tınıları (timbres.js): her çalgı bir tınıya düşer, telli çalgı dalgası komalarda da tam perdesindedir.
 import { INSTRUMENTS } from '../js/instruments.js';
-import { TIMBRES, legatoLines, isLegato, timbreOf, timbreOfProgram, timbreMap, timbreAtStaff, pluckWave, pluckFreq, pluckPeriod, PLUCK } from '../js/timbres.js';
+import { TIMBRES, SAMPLE_SETS, setsFor, legatoLines, isLegato, timbreOf, timbreOfProgram, timbreMap, timbreAtStaff, pluckWave, pluckFreq, pluckPeriod, PLUCK } from '../js/timbres.js';
 import { SCORE_TEMPLATES, applyTemplate } from '../js/scoretemplates.js';
 import { newDoc } from '../js/model.js';
+import { readFileSync, existsSync, statSync } from 'node:fs';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -128,6 +129,33 @@ check('aynı ayarla aynı dalga (önbellek tutarlı)', pluckWave(sr, 120, 1000, 
   check('partiler ayrı cümleler', shape(legatoLines(two, tm)), [[0, 0.5], [0, 0.5]]);
   // tenuto (tam boy) bağlanır
   check('tenuto bağlanır', shape(legatoLines([N('k', 0, 0.5), N('k', 0.5, 0.5)], tm)), [[0, 0.5]]);
+}
+
+// --- gerçek kayıtlar ---
+check('keman kayıtla çalar', SAMPLE_SETS.violin, 'violin');
+check('kemençe şimdilik keman kayıtlarıyla', SAMPLE_SETS.kemence, 'violin');
+check('ud sentezle (kayıt yok)', SAMPLE_SETS.ud, undefined);
+check('gereken setler tekrarsız', setsFor({ a: 'violin', b: 'kemence', c: 'ney' }), ['violin']);
+check('kayıtsız eserde set yok', setsFor({ a: 'piano' }), []);
+for (const set of new Set(Object.values(SAMPLE_SETS))) {
+  const dir = new URL(`../sounds/${set}/`, import.meta.url);
+  const idx = JSON.parse(readFileSync(new URL('index.json', dir), 'utf8'));
+  check(`${set}: lisans yazılı`, typeof idx.license === 'string' && idx.license.length > 0, true);
+  check(`${set}: notalar pesten tize`, idx.notes.every((n, i) => !i || n.midi > idx.notes[i - 1].midi), true);
+  // perde aralığı: komşu örnekler arası en çok 4 yarım ses (kaydırma en çok 2 yarım ses)
+  check(`${set}: örnekler sık`, idx.notes.every((n, i) => !i || n.midi - idx.notes[i - 1].midi <= 4), true);
+  for (const n of idx.notes) {
+    const f = new URL(n.file, dir);
+    check(`${set}/${n.file} var`, existsSync(f), true);
+    check(`${set}/${n.file} döngü geçerli`, n.loopStart > 0.3 && n.loopEnd - n.loopStart > 1, true);
+    check(`${set}/${n.file} perde sapması ölçülmüş (±50 sent)`, typeof n.cents === 'number' && Math.abs(n.cents) < 50, true);
+    check(`${set}/${n.file} boyutu makul`, existsSync(f) && statSync(f).size < 400 * 1024, true);
+  }
+}
+{
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  check('kayıtlar ayrı önbellekte, sürümle silinmez', /k !== VERSION && k !== SOUNDS/.test(sw), true);
+  check('kayıtlar kurulumda indirilmez', !/sounds\//.test(sw.slice(sw.indexOf('const FILES'), sw.indexOf('];'))), true);
 }
 
 console.log(`Tınılar: ${pass} geçti, ${fail} kaldı`);
