@@ -251,7 +251,7 @@ function renderLibrary() {
         }
       }
       if (a === 'copy') { const c = JSON.parse(JSON.stringify(d)); c.title = (d.title || 'Adsız') + ' (kopya)'; addPiece(c); renderLibrary(); toast('Kopyası oluşturuldu ve açıldı'); }
-      if (a === 'pdf') { $('library').close(); printPiece(e.id === docId ? doc : d); }
+      if (a === 'pdf') { $('library').close(); printPiece(printCopy(e.id === docId ? doc : d)); }
       if (a === 'del') {
         if (!(await ask({ title: 'Eser silinsin mi?', text: `"${d.title || 'Adsız'}" kalıcı olarak silinecek. Bu geri alınamaz.`, ok: 'Sil', danger: true }))) return;
         Lib.deleteDoc(library, e.id);
@@ -282,6 +282,13 @@ $('libSearch').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
 
 // ---------- PDF (dosya) ve yazdırma ----------
 let pdfBusy = false;
+/** Baskı kopyası: çok partili eserde yazım payı (eksik ölçülerdeki boş yer) kaldırılır, ölçüler sıkı dizilir */
+function printCopy(d) {
+  if (!isMultiDoc(d) || !settings.fixedSpacing) return d;
+  const c = JSON.parse(JSON.stringify(d));
+  respaceSystem(c, Math.max(...c.staves.map((_, si) => zonesFor(c, si).musicStart)), courtesyAccs(c), { slack: false });
+  return c;
+}
 async function printPiece(d) {
   if (pdfBusy) return;
   finalizeGroup();
@@ -3075,7 +3082,8 @@ $('printChoices').onclick = async e => {
   if (!b) return;
   const kind = $('printDlg').dataset.kind, v = b.dataset.print;
   $('printDlg').close();
-  const targets = v === 'score' ? [doc] : v === 'all' ? doc.parts.filter(p => !p.hidden).map(p => partDoc(doc, p.id)) : [partDoc(doc, v)];
+  const src = printCopy(doc);
+  const targets = v === 'score' ? [src] : v === 'all' ? src.parts.filter(p => !p.hidden).map(p => partDoc(src, p.id)) : [partDoc(src, v)];
   for (const t of targets) { if (kind === 'pdf') await printPiece(t); else printWindow(t); }
 };
 $('exportLog').onclick = () => {

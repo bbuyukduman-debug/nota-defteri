@@ -2,7 +2,7 @@
 import { newDoc, buildEvents, expandRepeats, scoreEvents, staffView } from '../js/model.js';
 import { addPart } from '../js/parts.js';
 import { checkMeasures, courtesyAccs, autoBarlines } from '../js/measures.js';
-import { respaceSystem, EMPTY_MEASURE } from '../js/spacing.js';
+import { respaceSystem, EMPTY_MEASURE, slackWidth, SLACK_MAX } from '../js/spacing.js';
 import { measureNumbers } from '../js/layout.js';
 
 let pass = 0, fail = 0;
@@ -151,6 +151,36 @@ const timesX = d => { // [porte, zaman, x] notalar ve suslar için
   f.symbols.push({ id: 'dyn', type: 'text', staff: 1, x: 24, place: 'below', text: 'p' });
   respaceSystem(f, 8);
   check('viyolanın nüansı viyolanın notasıyla', xOf(f, 'dyn'), xOf(f, s => s.staff === 1 && s.type === 'note'));
+}
+
+// --- yazım payı: eksik ölçüde alt partiye yazılacak yer ---
+{
+  // keman 1. ölçüde birlik nota, viyola boş: ölçü viyolaya yazılabilecek kadar geniş
+  const mk = () => {
+    const d = quartet();
+    d.symbols = [d.symbols[0], N(0, 10, 0, 'w'), B(14), N(0, 16, 0, 'w'), B(20), N(1, 16, 4, 'w')];
+    return d;
+  };
+  const tight = mk(), wide = mk();
+  respaceSystem(tight, 8, new Map(), { slack: false });
+  respaceSystem(wide, 8);
+  const bars = d => d.symbols.filter(s => s.type === 'bar').map(s => s.x).sort((p, q) => p - q);
+  const [t1, t2] = bars(tight), [w1, w2] = bars(wide);
+  check('eksik ölçüde boş portenin başından çizgiye yazım payı', [w1 > t1, Math.abs(w1 - 0.2 - (8 + 1.3 + slackWidth(4))) < 1e-9], [true, true]);
+  check('dolu ölçüye pay yok', Math.abs((w2 - w1) - (t2 - t1)) < 1e-9, true);
+  check('yazım payı sınırlı', slackWidth(12), SLACK_MAX);
+  check('dolu portede pay yok', slackWidth(0), 0);
+  // viyola yazdıkça pay azalır: iki dörtlük yazılınca kalan iki vuruşun payı
+  const half = mk();
+  half.symbols.push(N(1, 10, 4), N(1, 11, 4));
+  respaceSystem(half, 8);
+  const vNotes = half.symbols.filter(s => s.staff === 1 && s.type === 'note' && s.dur === 'q').map(s => s.x).sort((p, q) => p - q);
+  check('kalan süreye göre pay (son notadan sonra)', Math.abs(bars(half)[0] - 0.2 - (vNotes[1] + 3.9 + slackWidth(2))) < 1e-9, true);
+  // gizli partiye pay yok
+  const hid = mk();
+  hid.parts[1].hidden = true;
+  respaceSystem(hid, 8);
+  check('gizli partiye pay yok', Math.abs(bars(hid)[0] - t1) < 1e-9, true);
 }
 
 // --- otomatik ölçü çizgisi ---

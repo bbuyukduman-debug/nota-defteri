@@ -9,6 +9,10 @@ import { lyricChars } from './lyrics.js';
 const SLOT = new Set(['note', 'rest', 'bar', 'clef', 'keysig', 'timesig']);
 const LEAD = 1.3; // satırın nota alanı başından ilk notaya pay
 export const EMPTY_MEASURE = 5; // boş ölçünün (iki çizgi arası, içinde nota/sus yok) en az genişliği: içine yazılabilsin
+// çok partili eserde yazım payı: bir portede eksik kalan ölçüye, eksik vuruş başına bu kadar yer (en az / en çok)
+export const SLACK_PER_BEAT = 3.5, SLACK_MIN = 4, SLACK_MAX = 14;
+/** Eksik süre (vuruş) için yazım payı genişliği */
+export const slackWidth = beats => (beats > 1e-9 ? Math.min(SLACK_MAX, Math.max(SLACK_MIN, beats * SLACK_PER_BEAT)) : 0);
 
 /** Notanın (ya da susun) kendinden sonraki yer payı */
 export function noteAdvance(s) {
@@ -103,7 +107,20 @@ const tkey = t => Math.round(t * 1e6);
 
 /** Portelerdeki dizilecek sembollere zaman ver: symId → zaman (anahtar değişikliğinin olayı yok: sonraki sembolün zamanı) */
 function slotTimes(doc, start) {
-  const { streams, views } = scoreEvents(doc);
+  const { streams, views, measures } = scoreEvents(doc);
+  // missing[m][k]: k. portede m. ölçünün eksik süresi (ölçü işaretinin ya da en uzun portenin süresine göre)
+  const missing = [];
+  streams.forEach((evs, k) => {
+    let m = 0, filled = 0;
+    for (const e of evs) {
+      if ((e.kind === 'note' || e.kind === 'rest') && !e.pad) filled += e.beats;
+      else if (e.kind === 'bar') {
+        const ms = measures[m] || { beats: 0 };
+        (missing[m] = missing[m] || [])[k] = Math.max(ms.beats, ms.expected || 0) - filled;
+        m++; filled = 0;
+      }
+    }
+  });
   const time = new Map();
   streams.forEach(evs => { for (const e of evs) if (!e.pad) for (const s of e.syms) if (!time.has(s.id)) time.set(s.id, e.time); });
   const rows = doc.staves.map((_, k) => rowSyms(views[k], 0, start).filter(s => SLOT.has(s.type)).sort((a, b) => a.x - b.x || RANK[a.type] - RANK[b.type]));
@@ -115,15 +132,18 @@ function slotTimes(doc, start) {
       else time.set(s.id, next != null ? next : Infinity);
     }
   });
-  return { time, rows };
+  return { time, rows, missing };
 }
 
 /**
  * Çok partili eseri sabit aralıkla yeniden diz (belgeyi değiştirir). start: nota alanının başı (bütün portelerde aynı).
+ * slack: görünen bir portede eksik kalan ölçüye yazım payı (ekranda; baskıda false: ölçüler sıkı dizilir).
  * Döndürür: bir şey kaydıysa true.
  */
-export function respaceSystem(doc, start, courtesy = new Map()) {
-  const { time, rows } = slotTimes(doc, start);
+export function respaceSystem(doc, start, courtesy = new Map(), { slack = true } = {}) {
+  const { time, rows, missing } = slotTimes(doc, start);
+  const hiddenParts = new Set((doc.parts || []).filter(p => p.hidden).map(p => p.id));
+  let mi = 0; // sıradaki ölçü çizgisinin kapattığı ölçü
   const byId = new Map(doc.symbols.map(s => [s.id, s]));
   // sütunlar: (zaman, tür sırası); ortak işaretler en üst portenin satırında bir kez
   const cols = new Map();
@@ -155,6 +175,11 @@ export function respaceSystem(doc, start, courtesy = new Map()) {
       notesSinceBar = true;
       continue;
     }
+    if (c.rank === 0 && slack) { // yazım payı: eksik portenin son notasından sonra boş yer
+      const miss = missing[mi] || [];
+      for (let k = 0; k < K; k++) if (!hiddenParts.has((doc.staves[k] || {}).part)) ready[k] += slackWidth(miss[k] || 0);
+    }
+    if (c.rank === 0) mi++;
     let cursor = Math.max(...ready);
     if (c.rank === 0) { // ölçü çizgisi: bütün porteler
       if (afterBar != null && !notesSinceBar) cursor = Math.max(cursor, afterBar + EMPTY_MEASURE);
