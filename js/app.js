@@ -448,20 +448,35 @@ function updateHeads() {
   // yalnız görünen kısım çizilir: görünüm çizilmiş pencerenin kıyısına yaklaştıysa yeniden çiz;
   // tek portede görünen yerde anahtar ya da donanım değiştiyse satır başını da
   const off = scrollOffset(), vw = sheet.clientWidth / S();
-  const nearEdge = drawnView && (off < drawnView.x0 + vw * 0.3 && drawnView.x0 > 0 || off + vw > drawnView.x1 - vw * 0.3);
-  if ((nearEdge || (headSig != null && headSigAt(headerX()) !== headSig)) && !headRaf) headRaf = requestAnimationFrame(() => { headRaf = 0; render(); });
+  // dikeyde de (çok partili eser): yalnız görünen porteler ve bir ekran üstü/altı çizilir
+  const top = sheet.scrollTop / (SYS_H * S()), vh = sheet.clientHeight / (SYS_H * S());
+  const nearEdge = drawnView && (off < drawnView.x0 + vw * 0.3 && drawnView.x0 > 0 || off + vw > drawnView.x1 - vw * 0.3 ||
+    (drawnView.r0 != null && (top < drawnView.r0 + vh * 0.3 && drawnView.r0 > 0 || top + vh > drawnView.r1 - vh * 0.3)));
+  if ((nearEdge || (headSig != null && headSigAt(headerX()) !== headSig)) && !headRaf) headRaf = requestAnimationFrame(() => { headRaf = 0; render(true); });
 }
 // çizilen pencere: görünen ekranın bir ekran solu ile bir ekran sağı (porte aralığı)
 let drawnView = null;
-function viewWindow() { const vw = sheet.clientWidth / S(), x0 = scrollOffset(); return { x0: x0 - vw, x1: x0 + 2 * vw }; }
+function viewWindow() {
+  const vw = sheet.clientWidth / S(), x0 = scrollOffset();
+  const v = { x0: x0 - vw, x1: x0 + 2 * vw };
+  if (isMultiDoc(doc)) { // satır (porte) aralığı: görünenin bir ekran üstü ve altı
+    const top = sheet.scrollTop / (SYS_H * S()), vh = sheet.clientHeight / (SYS_H * S());
+    v.r0 = Math.max(0, Math.floor(top - vh) - 1); v.r1 = Math.ceil(top + 2 * vh) + 1;
+  }
+  return v;
+}
 // tek porte: satır başının gösterdiği yer (görünen ilk nota alanı) ve oradaki anahtar/donanım
 let headSig = null, headRaf = 0;
-function headerX() { const z = zonesFor(doc, 0); return scrollOffset() + z.musicStart; }
+// kaydırırken her olayda bütün semboller taranmasın: son çizimdeki anahtar, donanım ve ölçü işaretleri (render'da yenilenir)
+let headDoc = null;
+const hdoc = () => (headDoc && headDoc.of === doc ? headDoc.d : doc);
+function headerX() { const z = zonesFor(hdoc(), 0); return scrollOffset() + z.musicStart; }
 function headSigAt(x) {
+  const d = hdoc();
   // çok partili eserde bütün portelerin anahtarı/donanımı ve parti adlarının kısalıp kısalmadığı
-  const sig = si => { const k = keysigAt(doc, si, x); return clefAt(doc, si, x) + '|' + (k ? k.id + JSON.stringify(k.accs) : ''); };
+  const sig = si => { const k = keysigAt(d, si, x); return clefAt(d, si, x) + '|' + (k ? k.id + JSON.stringify(k.accs) : ''); };
   if (!isMultiDoc(doc)) return sig(0);
-  return doc.staves.map((_, si) => sig(si)).join('/') + (x > zonesFor(doc, 0).musicStart + 0.5 ? '>' : '');
+  return doc.staves.map((_, si) => sig(si)).join('/') + (x > zonesFor(d, 0).musicStart + 0.5 ? '>' : '');
 }
 // tek porte: yazılan grup görünümün sağ dörtte birine düştüyse görünüm kendiliğinden sağa kayar
 function followWriting(strokes) {
@@ -533,7 +548,10 @@ function updateVoiceBtn() {
   if (!on && voice2Mode) voice2Mode = false;
   $('voiceBtn').classList.toggle('active', voice2Mode);
 }
-function render() {
+// Yalnız kaydırmayla gelen yeniden çizimde (belge değişmedi) yerleşim, ölçü denetimi ve ölçü numaraları önceki
+// çizimden alınır: büyük partisyonda her kaydırmada bütün eser yeniden hesaplanıyordu
+let drawCache = null;
+function render(viewOnly = false) {
   updateVoiceBtn();
   if (!spaceSigs.has(doc)) spaceSigs.set(doc, spacingSigs());
   const s = S();
@@ -547,10 +565,14 @@ function render() {
   scaleG.setAttribute('transform', `scale(${s})`);
   const special = !!(rhythm || calib || wlib || tempVeri());
   const scroll = isScroll(doc) && !special;
+  headDoc = { of: doc, d: { ...doc, symbols: doc.symbols.filter(x => x.type === 'clef' || x.type === 'keysig' || x.type === 'timesig') } };
   headSig = scroll ? headSigAt(headerX()) : null;
   drawnView = viewWindow();
+  const ckey = [special, scroll, !!settings.autoBars, doc.symbols.length, doc.staves.length].join('|');
+  const reuse = viewOnly && !!drawCache && drawCache.doc === doc && drawCache.symbols === doc.symbols && drawCache.key === ckey;
+  if (!reuse) drawCache = { doc, symbols: doc.symbols, key: ckey, mnos: scroll ? measureNumbers(doc) : null };
   const res = renderSheet(doc, widthSpaces(), { view: drawnView, selected, showInk: settings.showInk, checkMeasures: !special, guide: settings.autoBars && !special, multi,
-    headerAt: scroll ? doc.staves.map(() => headerX()) : null, measureNos: scroll ? measureNumbers(doc) : null });
+    headerAt: scroll ? doc.staves.map(() => headerX()) : null, measureNos: drawCache.mnos, cache: drawCache, reuse });
   document.body.classList.toggle('scrollmode', scroll);
   $('addStaff').parentElement.hidden = scroll;
   $('toScroll').hidden = isScroll(doc);

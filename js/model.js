@@ -456,7 +456,9 @@ export function applyArticulation(events) {
  */
 function applyTies(events, doc) {
   const notes = events.filter(e => e.kind === 'note');
-  const symOf = id => doc.symbols.find(s => s.id === id);
+  const byId = new Map(); // büyük eserde her perde için bütün semboller taranmasın (ilk bulunan, find gibi)
+  for (const s of doc.symbols) if (!byId.has(s.id)) byId.set(s.id, s);
+  const symOf = id => byId.get(id);
   const nextOf = (i, d) => {
     const ev = notes[i + 1];
     return ev ? ev.pitches.find(q => q.d === d) : null;
@@ -579,9 +581,15 @@ export const isMultiDoc = doc => !!doc && doc.layout === 'scroll' && (!doc.print
 const GLOBAL_TYPES = new Set(['bar', 'timesig', 'volta', 'nav']);
 const GLOBAL_TEXT = new Set(['tempo', 'rit', 'atempo']);
 /** Sembol partisyona mı ait (ölçü çizgisi, ölçü işareti, volta, dönüş, prova harfi, tempo yazısı)? */
+const roleKinds = new Map(); // yazı → anlam türü (büyük eserde her görünümde aynı yazılar yeniden çözülmesin)
+function roleKind(text) {
+  let k = roleKinds.get(text);
+  if (k === undefined) { k = textRole(text).kind; if (roleKinds.size > 5000) roleKinds.clear(); roleKinds.set(text, k); }
+  return k;
+}
 export function isGlobal(s) {
   if (GLOBAL_TYPES.has(s.type)) return true;
-  if (s.type === 'text') return !!s.reh || GLOBAL_TEXT.has(textRole(s.text).kind);
+  if (s.type === 'text') return !!s.reh || GLOBAL_TEXT.has(roleKind(s.text));
   return false;
 }
 /**
@@ -596,6 +604,26 @@ export function staffView(doc, k, voice = 1) {
     if (g || s.staff === k) symbols.push(s.staff === 0 ? s : { ...s, staff: 0 });
   }
   return { ...doc, staves: [doc.staves[k]], symbols };
+}
+/**
+ * Birçok şeridin tek portelik görünümleri tek geçişte (staffView ile aynı sonuç): büyük partisyonda her şerit için
+ * bütün sembolleri yeniden taramak kasıyordu. lanes: [{ staff, voice }]
+ */
+export function staffViews(doc, lanes) {
+  const lists = lanes.map(() => []);
+  const byStaff = new Map();
+  lanes.forEach((l, i) => { if (!byStaff.has(l.staff)) byStaff.set(l.staff, []); byStaff.get(l.staff).push(i); });
+  for (const s of doc.symbols) {
+    if (isGlobal(s)) { lists.forEach(list => list.push(s.staff === 0 ? s : { ...s, staff: 0 })); continue; }
+    const idx = byStaff.get(s.staff);
+    if (!idx) continue;
+    const mus = s.type === 'note' || s.type === 'rest';
+    for (const i of idx) {
+      if (mus && voiceOf(s) !== lanes[i].voice) continue;
+      lists[i].push(s.staff === 0 ? s : { ...s, staff: 0 });
+    }
+  }
+  return lanes.map((l, i) => ({ ...doc, staves: [doc.staves[l.staff]], symbols: lists[i] }));
 }
 /** Nota ya da susun sesi (porte başına iki ses: 1 üst ses, sap yukarı; 2 alt ses, sap aşağı) */
 export const voiceOf = s => (s && s.voice === 2 ? 2 : 1);
@@ -618,7 +646,7 @@ const isMus = e => e.kind === 'note' || e.kind === 'rest';
  */
 export function scoreEvents(doc) {
   const all = scoreLanes(doc);
-  const lviews = all.map(l => staffView(doc, l.staff, l.voice));
+  const lviews = staffViews(doc, all);
   const raw = lviews.map(v => buildEvents(v));
   // ölçülere böl (ölçü çizgileri bütün portelerde aynı)
   const split = raw.map(evs => {
@@ -654,25 +682,30 @@ export function scoreEvents(doc) {
     });
     return out;
   });
-  const byId = new Map(doc.symbols.map(s => [s.id, s]));
-  const merged = [];
-  lstreams.forEach((evs, i) => {
-    const { staff: k, voice } = all[i];
-    evs.forEach((e, j) => {
-      if (i > 0 && (e.kind === 'bar' || e.kind === 'timesig')) return; // partisyon işareti bir kez
-      if (voice === 2 && !isMus(e)) return; // 2. sesin donanım/anahtar olayları 1. seste var
-      const m = { ...e, staff: k, syms: e.syms.map(s => byId.get(s.id) || { ...s, staff: k }), _o: i * 1e6 + j };
-      if (voice === 2) m.voice = 2;
-      merged.push(m);
+  // birleşik sıra yalnız isteyene (buildEvents) hesaplanır: büyük eserde her çağrıda sıralamak pahalı
+  let mergedCache = null;
+  const mergeAll = () => {
+    const byId = new Map(doc.symbols.map(s => [s.id, s]));
+    const merged = [];
+    lstreams.forEach((evs, i) => {
+      const { staff: k, voice } = all[i];
+      evs.forEach((e, j) => {
+        if (i > 0 && (e.kind === 'bar' || e.kind === 'timesig')) return; // partisyon işareti bir kez
+        if (voice === 2 && !isMus(e)) return; // 2. sesin donanım/anahtar olayları 1. seste var
+        const m = { ...e, staff: k, syms: e.syms.map(s => byId.get(s.id) || { ...s, staff: k }), _o: i * 1e6 + j };
+        if (voice === 2) m.voice = 2;
+        merged.push(m);
+      });
     });
-  });
-  const rank = e => (e.kind === 'bar' ? 0 : isMus(e) ? 2 : 1);
-  merged.sort((a, b) => a.time - b.time || rank(a) - rank(b) || a._o - b._o);
-  for (const e of merged) delete e._o;
+    const rank = e => (e.kind === 'bar' ? 0 : isMus(e) ? 2 : 1);
+    merged.sort((a, b) => a.time - b.time || rank(a) - rank(b) || a._o - b._o);
+    for (const e of merged) delete e._o;
+    return merged;
+  };
   // views / streams: porte başına 1. ses (eski çağıranlar için); lanes / lviews / lstreams: bütün şeritler
   const first = all.map((l, i) => (l.voice === 1 ? i : -1)).filter(i => i >= 0);
   const voice2 = doc.staves.map((_, k) => { const i = all.findIndex(l => l.staff === k && l.voice === 2); return i < 0 ? null : lstreams[i]; });
-  return { views: first.map(i => lviews[i]), streams: first.map(i => lstreams[i]), measures, merged, lanes: all, lviews, lstreams, voice2 };
+  return { views: first.map(i => lviews[i]), streams: first.map(i => lstreams[i]), measures, get merged() { return mergedCache || (mergedCache = mergeAll()); }, lanes: all, lviews, lstreams, voice2 };
 }
 /** Çok partili eserin tekrarları açılmış çalma sırası: her porte ayrı açılır, sonra zamana göre birleşir */
 function expandScore(doc) {

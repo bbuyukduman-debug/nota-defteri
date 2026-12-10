@@ -51,18 +51,23 @@ export function keysigLayout(sym) { return layoutAccs(sym.accs, CLEF_END + 0.4);
 
 /** Satırın alan sınırları ve (kendi ya da üst satırdan gelen) donanımı */
 export function zonesFor(doc, si) {
-  const own = doc.symbols.find(s => isHeaderKeysig(s) && s.staff === si);
+  const multi = isMultiDoc(doc);
+  // satır başı donanımları tek geçişte (her porte için ilk bulunan): büyük partisyonda porte × sembol taraması kasıyordu
+  let own = null, usedAll = 0;
+  const seen = multi ? new Set() : null;
+  for (const s of doc.symbols) {
+    if (s.type !== 'keysig' || !isHeaderKeysig(s)) continue;
+    if (s.staff === si && !own) own = s;
+    if (multi && !seen.has(s.staff)) { seen.add(s.staff); if (s.staff < doc.staves.length) usedAll = Math.max(usedAll, accsWidth(s.accs)); }
+    else if (!multi && own) break;
+  }
   let accs = own ? own.accs : [];
   let inherited = false;
-  if (isMultiDoc(doc)) {
+  if (multi) {
     // çok partili: her porte yalnız kendi donanımını gösterir (üstteki porte başka partidir); nota alanı bütün
     // portelerde aynı yerden başlar (en geniş donanıma göre), ölçü alanı her portede
     const items = layoutAccs(accs, CLEF_END + 0.4);
-    let used = 0;
-    doc.staves.forEach((_, k) => {
-      const ks = k === si ? own : doc.symbols.find(s => isHeaderKeysig(s) && s.staff === k);
-      if (ks) used = Math.max(used, accsWidth(ks.accs));
-    });
+    const used = usedAll;
     if (doc.print) {
       // yazdırılan partisyon sistemi: sıkı satır başı; ölçü işareti yalnız ilk sistemde
       const keyEnd = CLEF_END + 0.3 + used + (used ? 0.4 : 0);
@@ -75,16 +80,14 @@ export function zonesFor(doc, si) {
     return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited: false, keysigId: own ? own.id : null, hasTime: true };
   }
   if (!own) {
-    for (let k = si - 1; k >= 0; k--) {
-      // üst satırdaki son donanım (satır ortasındaki değişiklik de sayılır)
-      const ks = doc.symbols.filter(s => s.type === 'keysig' && s.staff === k).sort((a, b) => b.x - a.x)[0];
-      if (ks) {
-        // aynı harfler; anahtar farklıysa porte içine düşecek oktava taşı
-        const shift = CLEF_BASE[clefAt(doc, k, ks.x)] - CLEF_BASE[(doc.staves[si] || {}).clef || 'treble'];
-        accs = ks.accs.filter(a => a.acc !== 'natural').map(a => { let p = a.p + shift; while (p > 9) p -= 7; while (p < 0) p += 7; return { p, acc: a.acc }; });
-        inherited = accs.length > 0;
-        break;
-      }
+    // üst satırlardan en alttakinin son donanımı (satır ortasındaki değişiklik de sayılır); tek geçişte
+    let ks = null;
+    for (const s of doc.symbols) if (s.type === 'keysig' && s.staff < si && s.staff >= 0 && (!ks || s.staff > ks.staff || (s.staff === ks.staff && s.x > ks.x))) ks = s;
+    if (ks) {
+      // aynı harfler; anahtar farklıysa porte içine düşecek oktava taşı
+      const shift = CLEF_BASE[clefAt(doc, ks.staff, ks.x)] - CLEF_BASE[(doc.staves[si] || {}).clef || 'treble'];
+      accs = ks.accs.filter(a => a.acc !== 'natural').map(a => { let p = a.p + shift; while (p > 9) p -= 7; while (p < 0) p += 7; return { p, acc: a.acc }; });
+      inherited = accs.length > 0;
     }
   }
   const items = layoutAccs(accs, CLEF_END + 0.4);
@@ -154,6 +157,7 @@ export function dropRedundantStems(doc) {
 /** Bir satırdaki tüm sembollerin geometrisi (kirişler dahil). */
 export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
   const geoms = new Map();
+  let zoneHere = null; // satır başı alanları bir kez
   const syms = staffSymbols(doc, staffIndex);
   const notes = syms.filter(s => s.type === 'note');
   const vdir = voiceDirs(syms); // iki sesli ölçüler: ses yönü
@@ -363,7 +367,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       geoms.set(s.id, { type: 'clef', sym: s });
     } else if (s.type === 'timesig') {
       const w = Math.max(String(s.num || '?').length, String(s.den || '?').length) * 1.25;
-      const z0 = staffIndex === 0 || isMultiDoc(doc) ? zonesFor(doc, staffIndex) : null;
+      const z0 = staffIndex === 0 || isMultiDoc(doc) ? (zoneHere || (zoneHere = zonesFor(doc, staffIndex))) : null;
       const cx = z0 && s.x < z0.musicStart ? (z0.timeStart + z0.timeEnd) / 2 : s.x;
       box = { minX: cx - w / 2 - 0.2, maxX: cx + w / 2 + 0.2, minY: -0.1, maxY: 4.1 };
       geoms.set(s.id, { type: 'timesig', sym: s });
@@ -961,7 +965,9 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     return vis(s.x, Math.max(s.x, s.endX != null ? s.endX : s.x, geo.end != null ? geo.end : s.x) + 2);
   };
   const isSel = id => id != null && (opts.selected === id || !!(opts.multi && opts.multi.has(id)));
-  const courtesy = courtesyAccs(doc);
+  // opts.cache: yalnız görünüm değiştiyse (kaydırma) belgeden hesaplananlar önceki çizimden alınır; yoksa doldurulur
+  const C = opts.cache && opts.cache.layouts && opts.reuse ? opts.cache : null;
+  const courtesy = C ? C.courtesy : courtesyAccs(doc);
   // güfte kıtaları; numaralar (1., 2.) yalnız eserde açılmışsa ve iki ya da daha çok kıta varsa:
   // baskıda her kıtanın ilk hecesinin önünde, ekranda satır başında
   const nVerses = verseCount(doc);
@@ -970,7 +976,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
   // eserin son çizgisi kalın bitiş çizgisi olarak çizilir (openEnd: parça gösterimi, ör. veri toplamadaki örnek nota satırı)
   const finalBar = opts.openEnd ? null : autoFinalBar(doc);
   // ölçü denetimi: fazla/eksik vuruşlu ölçüler (yalnız ekranda)
-  const measures = opts.checkMeasures || opts.guide ? checkMeasures(doc) : [];
+  const measures = C ? C.measures : opts.checkMeasures || opts.guide ? checkMeasures(doc) : [];
   const badSegs = opts.checkMeasures ? measures.filter(m => m.status === 'over' || m.status === 'under')
     .flatMap(m => m.segs.map(sg => ({ ...sg, status: m.status }))) : [];
   // rehber: kapanmış son ölçünün ardında sonraki ölçünün yeri (soluk kesikli kutu)
@@ -991,15 +997,32 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
   let prevLast = null; // önceki satırın son notası (satırlar arası bağ için)
   const rows = staffRows(doc); // gizli partilerin porteleri çizilmez (geometrisi yine hesaplanır)
   const lastRow = rows.staffAt[rows.staffAt.length - 1];
+  // çok partili eserde dikey pencere (view.r0..r1 satırları): dışındaki porteler çizilmez, geometrisi de ilk
+  // istendiğinde hesaplanır (büyük partisyonda ekranda birkaç porte görünürken bütün porteler diziliyordu)
+  const rowsOn = multiDoc && view && view.r0 != null;
+  let prevSkipped = -1;
+  const lazyLayout = si => {
+    let v = null;
+    Object.defineProperty(layouts, si, { get() { if (!v) { v = layoutStaff(doc, si, courtesy); v.zones = zonesFor(doc, si); } return v; }, enumerable: true, configurable: true });
+  };
+  const lastNoteOf = lay => { let b = null; for (const q of lay.geoms.values()) if (q.type === 'note' && (!b || q.sym.x >= b.sym.x)) b = q; return b; };
   doc.staves.forEach((staff, si) => {
+    if (rowsOn && rows.row[si] >= 0 && (rows.row[si] < view.r0 || rows.row[si] > view.r1)) {
+      if (C) Object.defineProperty(layouts, si, Object.getOwnPropertyDescriptor(C.layouts, si));
+      else lazyLayout(si);
+      staffSvgs[si] = ''; staffHeads[si] = '';
+      prevSkipped = si;
+      return;
+    }
+    if (prevSkipped >= 0 && prevSkipped === si - 1) prevLast = lastNoteOf(layouts[si - 1]);
     const oy = Math.max(0, rows.row[si]) * SYS_H + STAFF_TOP;
-    const z = zonesFor(doc, si);
+    const z = C ? C.layouts[si].zones : zonesFor(doc, si);
     let g = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
     // çizgiler
     const lineEnd = doc.staffEnds && doc.staffEnds[si] ? doc.staffEnds[si] : widthSpaces - 0.5; // yazdırmada son satır bitiş çizgisinde biter
     for (const l of staffLineYs(staff)) g += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(lineEnd)}" y2="${l}"/>`;
 
-    const lay = layoutStaff(doc, si, courtesy);
+    const lay = C ? C.layouts[si] : layoutStaff(doc, si, courtesy);
     lay.zones = z;
     layouts[si] = lay;
     if (rows.row[si] < 0) { staffSvgs[si] = ''; staffHeads[si] = ''; return; }
@@ -1302,5 +1325,6 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     staffSvgs[si] = g;
   });
   if (multiDoc) heads += systemBracketsSvg(doc, joined);
+  if (opts.cache && !C) Object.assign(opts.cache, { courtesy, measures, layouts });
   return { svg: out, heads, layouts, staffSvgs, staffHeads };
 }
