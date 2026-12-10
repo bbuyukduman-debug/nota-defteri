@@ -34,6 +34,7 @@ const sameMap = (a, b) => {
  * öncekinden farklıysa satır ortasında anahtar/donanım değişikliği olur. Notaların sesi değişmez.
  */
 export function toSingleStaff(doc, newId) {
+  if (doc.layout === 'scroll' && Array.isArray(doc.parts)) return ensureParts(doc); // zaten tek porte düzeninde (çok partili içe aktarma)
   doc.layout = 'scroll';
   if (doc.staves.length <= 1) { if (!doc.staves.length) doc.staves = [{ clef: 'treble' }]; return ensureParts(doc); }
   const zone0 = zonesFor(doc, 0);

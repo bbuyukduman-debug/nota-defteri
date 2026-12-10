@@ -2,6 +2,8 @@
 import { importMusicXML, parseXML } from '../js/importxml.js';
 import { toMusicXML } from '../js/musicxml.js';
 import { buildEvents, expandRepeats, newDoc } from '../js/model.js';
+import { addPart } from '../js/parts.js';
+import { guessInstrument } from '../js/importxml.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
 
@@ -79,7 +81,8 @@ check('dış: başlık, sistem', [e.doc.title, e.doc.system], ['Dış & Eser', '
 check('dış: donanım (1 bemol)', e.doc.symbols.find(s => s.type === 'keysig').accs, [{ p: 4, acc: 'flat' }]);
 check('dış: yalnız 1. ses', e.doc.symbols.filter(s => s.type === 'note').length, 4);
 check('dış: 1./2. son', e.doc.symbols.filter(s => s.type === 'volta').map(v => v.n), [1, 2]);
-check('dış: uyarılar', e.warnings.length, 2);
+check('dış: uyarılar (ikinci ses)', e.warnings.length, 1);
+check('dış: iki bölüm iki parti olur', [e.doc.layout, e.doc.parts.map(p => [p.name, p.instr]), e.doc.staves.length], ['scroll', [['Keman', 'violin'], ['Ud', 'ud']], 2]);
 check('dış: çalınış (tekrar + sonlar)', expandRepeats(e.doc).filter(v => v.kind === 'note').map(v => v.pitches[0].d), [34, 35, 36, 34, 35, 38]);
 check('xml okuyucu: varlıklar', parseXML('<a b="x&amp;y">1 &lt; 2</a>').children[0].text, '1 < 2');
 // n'leme gidiş-dönüş: 5'leme ve 6'lama MusicXML'de doğru oranla, geri okununca aynı
@@ -139,5 +142,42 @@ check('xml okuyucu: varlıklar', parseXML('<a b="x&amp;y">1 &lt; 2</a>').childre
   check('geri: eserin temposu', back.tempo, 80);
   check('geri: tempo yazısı çalmayı değiştirir', buildEvents(back).filter(e => e.kind === 'note')[5].tempo, 120);
 }
+// --- çok partili: dışa aktarma (parti listesi, gruplar, göçürme, çok porteli parti) ve geri okuma ---
+{
+  const d = newDoc('scroll'); d.system = 'aeu'; d.title = 'Partisyon';
+  d.parts[0] = { id: 'p1', instr: 'violin', name: 'Keman', abbr: 'Kmn.' };
+  addPart(d, 'clarinet-bb'); addPart(d, 'piano'); addPart(d, 'viola'); addPart(d, 'tenor-voice');
+  d.groups = [{ kind: 'bracket', first: 'p1', last: 'p2', bar: true }, { kind: 'line', first: 'p4', last: 'p5', bar: false }];
+  const N = (id, staff, x, p, dur = 'h', acc = null) => ({ id, type: 'note', staff, x, dur, dots: 0, heads: [{ p, acc }] });
+  d.symbols = [{ id: 'ts', type: 'timesig', staff: 0, x: 9, num: 2, den: 4 }, N('a', 0, 14, 4, 'h', 'b1'), N('b', 1, 14, 2, 'q'), N('b2', 1, 16, 3, 'q'),
+    N('c', 3, 14, 6), N('v', 5, 14, 4, 'q'), { id: 't', type: 'text', staff: 0, x: 14, text: 'Allegro' }, { id: 'bar1', type: 'bar', staff: 0, x: 19, kind: 'single' },
+    N('e', 2, 21, 3), { id: 'bar2', type: 'bar', staff: 0, x: 26, kind: 'single' }];
+  const xml = toMusicXML(d);
+  check('xml: beş bölüm', (xml.match(/<part id=/g) || []).length, 5);
+  check('xml: köşeli ayraç ve çizgi grubu', [/<part-group type="start" number="1"><group-symbol>bracket<\/group-symbol><group-barline>yes/.test(xml), /<group-symbol>line<\/group-symbol><group-barline>no/.test(xml)], [true, true]);
+  check('xml: parti adı, kısa adı, çalgı sesi', /<part-name>Keman<\/part-name><part-abbreviation>Kmn\.<\/part-abbreviation>[\s\S]*?<midi-program>41<\/midi-program>/.test(xml), true);
+  check('xml: klarnet göçürmesi', xml.includes('<transpose><diatonic>-1</diatonic><chromatic>-2</chromatic></transpose>'), true);
+  check('xml: tenor sesi bir oktav', xml.includes('<transpose><diatonic>0</diatonic><chromatic>0</chromatic><octave-change>-1</octave-change></transpose>'), true);
+  check('xml: piyano iki porte, numaralı anahtarlar, geri sarma', [xml.includes('<staves>2</staves><clef number="1"><sign>G</sign><line>2</line></clef><clef number="2"><sign>F</sign>'), xml.includes('<backup><duration>192</duration></backup>'), xml.includes('<staff>2</staff>')], [true, true, true]);
+  check('xml: alto anahtarı', xml.includes('<clef><sign>C</sign><line>3</line></clef>'), true);
+  check('xml: tempo ve partisyon yazısı bir kez', [(xml.match(/<metronome>/g) || []).length, (xml.match(/Allegro/g) || []).length], [1, 1]);
+  check('xml: kısa ölçü görünmez susla dolar', xml.includes('<note print-object="no"><rest/><duration>96</duration>'), true);
+  const r = importMusicXML(xml, 60), e = r.doc;
+  check('geri: uyarısız, tek porte düzeni', [r.warnings, e.layout], [[], 'scroll']);
+  check('geri: partiler', e.parts.map(p => [p.instr, p.name, p.abbr, p.transpose ? p.transpose.chromatic : 0, p.program]),
+    [['violin', 'Keman', 'Kmn.', 0, 40], ['clarinet-bb', 'Klarnet (Si♭)', 'Kl.', -2, 71], ['piano', 'Piyano', 'Pya.', 0, 0], ['viola', 'Viyola', 'Vla.', 0, 41], ['tenor-voice', 'Tenor', 'T.', -12, 52]]);
+  check('geri: porteler ve anahtarlar', e.staves.map(s => s.clef + '/' + s.part), ['treble/p1', 'treble/p2', 'treble/p3', 'bass/p3', 'alto/p4', 'treble/p5']);
+  check('geri: gruplar', e.groups, d.groups);
+  const notes = k => e.symbols.filter(s => s.type === 'note' && s.staff === k).map(s => s.heads.map(h => h.p + (h.acc || '')).join());
+  check('geri: her portenin notaları', [0, 1, 2, 3, 4, 5].map(notes), [['4b1'], ['2', '3'], ['3'], ['6'], [], ['4']]);
+  check('geri: ölçü çizgileri yalnız en üst portede', [...new Set(e.symbols.filter(s => s.type === 'bar').map(s => s.staff))], [0]);
+  const firstX = k => e.symbols.filter(s => (s.type === 'note' || s.type === 'rest') && s.staff === k).sort((a, b) => a.x - b.x)[0].x.toFixed(2);
+  check('geri: aynı vuruş aynı sütunda', new Set([0, 1, 3, 5].map(firstX)).size, 1);
+  check('geri: ikinci ölçüdeki nota ölçü çizgisinin ardında', e.symbols.find(s => s.type === 'note' && s.staff === 2).x > e.symbols.find(s => s.type === 'bar').x, true);
+  check('tek partili dışa aktarma eskisi gibi tek bölüm', (toMusicXML(newDoc('scroll')).match(/<part id=/g) || []).length, 1);
+}
+check('çalgı tanıma', [guessInstrument({ sound: 'wind.reed.clarinet.bflat' }), guessInstrument({ name: 'Violoncello' }), guessInstrument({ name: 'Contrabasses' }),
+  guessInstrument({ name: 'Viyola' }), guessInstrument({ name: 'Horns in F' }), guessInstrument({ name: 'English Horn' }), guessInstrument({ name: 'Kemençe' }), guessInstrument({ name: 'Bilinmez', staves: 2 })],
+  ['clarinet-bb', 'cello', 'contrabass', 'viola', 'horn-f', 'english-horn', 'kemence', 'piano']);
 console.log(`\nİçe aktarma: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

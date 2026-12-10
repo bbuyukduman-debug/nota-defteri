@@ -4,7 +4,7 @@
 // bu glif AEU koma bemolü olarak okunur.
 
 import { parseCredits, creditsXml } from './kunye.js';
-import { parseXML, unzipEntries, importMusicXML } from './importxml.js';
+import { parseXML, unzipEntries, importMusicXML, assembleScore, guessInstrument, isAeuXml } from './importxml.js';
 import { ACCS } from './accidentals.js';
 
 const kids = (el, name) => el ? el.children.filter(c => c.name === name) : [];
@@ -114,7 +114,21 @@ function beamGrid([num, den]) {
 }
 
 /** .mscx metnini MusicXML'e çevir */
-export function mscxToMusicXML(mscxText) {
+/** MuseScore anahtar adı → yazılı anahtar (G8vb gibi oktav işaretli olanlar sol/fa) ve MusicXML'i */
+function msClef(code) {
+  const c = String(code || 'G');
+  const clef = c.startsWith('F') ? 'bass' : c === 'C3' ? 'alto' : c === 'C4' ? 'tenor' : 'treble';
+  return { clef, octave: /8vb/.test(c) ? -1 : /8va/.test(c) ? 1 : 0 };
+}
+const CLEF_XML = { treble: '<clef><sign>G</sign><line>2</line></clef>', bass: '<clef><sign>F</sign><line>4</line></clef>',
+  alto: '<clef><sign>C</sign><line>3</line></clef>', tenor: '<clef><sign>C</sign><line>4</line></clef>' };
+
+/**
+ * .mscx → tek porteli MusicXML. staffIndex: dönüştürülecek porte (çok partili içe aktarmada her porte ayrı);
+ * unit: { clef (porte başı anahtarı), chromatic (göçürme: notalar ve donanım yazıldığı gibi alınır) } — verilmezse
+ * eski davranış: ilk porte, öteki porteler için uyarı.
+ */
+export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
   const warnings = new Set();
   const warn = w => warnings.add(w);
   const root = parseXML(mscxText);
@@ -130,13 +144,14 @@ export function mscxToMusicXML(mscxText) {
   const parts = kids(score, 'Part');
   const staves = kids(score, 'Staff').filter(s => s.attrs.id);
   if (!staves.length) throw new Error('porte bulunamadı');
-  if (staves.length > 1) warn(`Yalnız ilk porte alındı; ${staves.length - 1} porte (${parts.slice(1).map(p => txt(p, 'trackName')).filter(Boolean).join(', ') || 'diğer bölümler'}) atlandı.`);
-  const staff = staves[0];
+  if (!unit && staves.length > 1) warn(`Yalnız ilk porte alındı; ${staves.length - 1} porte (${parts.slice(1).map(p => txt(p, 'trackName')).filter(Boolean).join(', ') || 'diğer bölümler'}) atlandı.`);
+  const staff = staves[staffIndex];
+  const tr = unit && unit.chromatic ? unit.chromatic : 0; // göçüren çalgı: yazılı perde = duyulan − göçürme
 
   // başlık: VBox içindeki başlık/alt başlık, yoksa üst bilgiler
   let title = '', subtitle = '';
   const kun = {};
-  for (const t of kids(kid(staff, 'VBox'), 'Text')) {
+  for (const t of kids(kid(staves[0], 'VBox'), 'Text')) {
     const style = txt(t, 'style'), val = (kid(t, 'text') || { text: '' }).text.trim();
     if (style === 'title' && val) title = val;
     if (style === 'subtitle' && val) subtitle = val.replace(/^\(|\)$/g, '');
@@ -212,7 +227,7 @@ export function mscxToMusicXML(mscxText) {
           }
           keyXml = `<key>${parts.join('')}</key>`;
         } else {
-          const n = parseInt(txt(el, 'concertKey') ?? txt(el, 'accidental') ?? '0', 10) || 0;
+          const n = parseInt((tr ? txt(el, 'actualKey') : undefined) ?? txt(el, 'concertKey') ?? txt(el, 'accidental') ?? '0', 10) || 0;
           keyMap = {};
           (n > 0 ? [3, 0, 4, 1, 5, 2, 6] : [6, 2, 5, 1, 4, 0, 3]).slice(0, Math.abs(n)).forEach(l => { keyMap[l] = n > 0 ? 'sharp' : 'flat'; });
           keyXml = `<key><fifths>${n}</fifths></key>`;
@@ -224,8 +239,8 @@ export function mscxToMusicXML(mscxText) {
         attrs += `<time><beats>${time[0]}</beats><beat-type>${time[1]}</beat-type></time>`;
       }
       if (el.name === 'Clef') {
-        const t = txt(el, 'concertClefType') || txt(el, 'clefType') || 'G';
-        attrs += t.startsWith('F') ? '<clef><sign>F</sign><line>4</line></clef>' : '<clef><sign>G</sign><line>2</line></clef>';
+        const t = (unit ? txt(el, 'transposingClefType') : undefined) || txt(el, 'concertClefType') || txt(el, 'clefType') || 'G';
+        attrs += unit ? CLEF_XML[msClef(t).clef] : t.startsWith('F') ? '<clef><sign>F</sign><line>4</line></clef>' : '<clef><sign>G</sign><line>2</line></clef>';
       }
       if (el.name === 'Tempo' && txt(el, 'tempo') && tempo === null) tempo = Math.round(parseFloat(txt(el, 'tempo')) * 60);
       if (el.name === 'Spanner' && el.attrs.type === 'Volta' && kid(el, 'Volta')) {
@@ -237,6 +252,7 @@ export function mscxToMusicXML(mscxText) {
       }
     }
     if (mi === 0 && !attrs.includes('<key')) attrs = '<key><fifths>0</fifths></key>' + attrs;
+    if (mi === 0 && unit && unit.clef && !attrs.includes('<clef')) attrs += CLEF_XML[unit.clef];
 
     // notalar
     let pos = 0;              // ölçü içindeki konum (dörtlük)
@@ -330,7 +346,7 @@ export function mscxToMusicXML(mscxText) {
         lyric += `<lyric number="${no + 1}"><syllabic>${syl}</syllabic><text>${esc(t)}</text>${ext}</lyric>`;
       }
       kids(el, 'Note').forEach((n, k) => {
-        const tpc = parseInt(txt(n, 'tpc') ?? '14', 10), pitch = parseInt(txt(n, 'pitch') ?? '60', 10);
+        const tpc = parseInt((tr ? txt(n, 'tpc2') : undefined) ?? txt(n, 'tpc') ?? '14', 10), pitch = parseInt(txt(n, 'pitch') ?? '60', 10) - tr;
         const { letter, alter } = fromTpc(tpc);
         const octave = Math.round((pitch - SEMI[letter] - alter) / 12) - 1;
         const accEl = kid(n, 'Accidental');
@@ -390,9 +406,76 @@ export async function importMuseScore(fileName, data, lineWidth) {
     if (!rootName) throw new Error('.mscx bulunamadı');
     text = await zip.read(rootName);
   } else text = typeof data === 'string' ? data : new TextDecoder().decode(data);
+  const multi = msScore(text, lineWidth);
+  if (multi) return multi;
   const conv = mscxToMusicXML(text);
   const res = importMusicXML(conv.xml, lineWidth);
   if (conv.aeu) res.doc.system = 'aeu';
   res.warnings = [...conv.warnings, ...res.warnings];
+  return res;
+}
+
+/**
+ * Birden çok portesi olan MuseScore eseri → çok partili eser (yoksa null). Partiler <Part> öğelerinden (ad, kısa ad,
+ * çalgı, göçürme, ses), porte başı anahtarları partinin porte tanımlarından, gruplar köşeli/kıvrık ayraçlardan
+ * (ölçü çizgisi geçişi barLineSpan'dan). Vurmalı (perdesiz) porteler atlanır.
+ */
+function msScore(text, lineWidth) {
+  const root = parseXML(text);
+  const score = kid(kid(root, 'museScore'), 'Score');
+  if (!score) return null;
+  const music = kids(score, 'Staff').filter(s => s.attrs.id);
+  if (music.length < 2) return null;
+  const warnings = [];
+  const parts = [], unitPart = [], xmls = [], staffPart = [], staffUnit = [];
+  let aeu = false, si = 0;
+  for (const p of kids(score, 'Part')) {
+    const defs = kids(p, 'Staff');
+    const ins = kid(p, 'Instrument');
+    const name = txt(ins, 'longName') || txt(p, 'trackName') || '';
+    const chromatic = parseInt(txt(ins, 'transposeChromatic') || '0', 10) || 0, diatonic = parseInt(txt(ins, 'transposeDiatonic') || '0', 10) || 0;
+    const prog = kids(ins, 'Channel').map(c => kid(c, 'program')).find(Boolean);
+    const info = { instr: guessInstrument({ sound: txt(ins, 'instrumentId'), id: ins ? ins.attrs.id : '', name, staves: defs.length }), name, abbr: txt(ins, 'shortName') || '' };
+    if (prog && prog.attrs.value != null) info.program = parseInt(prog.attrs.value, 10);
+    let pi = -1, octave = 0;
+    defs.forEach((def, j) => {
+      const k = si++;
+      if (!music[k]) return;
+      staffPart[k] = null;
+      const group = (kid(def, 'StaffType') || { attrs: {} }).attrs.group;
+      if (group === 'percussion' || group === 'tablature') { warnings.push(`${name || 'Vurmalı'}: ${group === 'percussion' ? 'vurmalı' : 'tab'} porte atlandı.`); return; }
+      const insClef = kids(ins, 'transposingClef').concat(kids(ins, 'clef')).find(c => (c.attrs.staff || '1') === String(j + 1));
+      const code = txt(def, 'defaultTransposingClef') || txt(def, 'defaultClef') || (insClef && insClef.text.trim()) || txt(def, 'defaultConcertClef') || 'G';
+      const { clef, octave: oc } = msClef(code);
+      if (j === 0) octave = oc;
+      if (pi < 0) { pi = parts.length; parts.push(info); }
+      const conv = mscxToMusicXML(text, k, { clef, chromatic });
+      aeu = aeu || conv.aeu || isAeuXml(conv.xml);
+      for (const w of conv.warnings) if (!warnings.includes(w)) warnings.push(w);
+      staffPart[k] = pi; staffUnit[k] = xmls.length;
+      xmls.push(conv.xml); unitPart.push(pi);
+    });
+    if (pi >= 0) {
+      if (chromatic || diatonic) info.transpose = { chromatic, diatonic };
+      else if (octave) info.transpose = { chromatic: 12 * octave, diatonic: 7 * octave }; // oktav işaretli anahtar (tenor sesi)
+    }
+  }
+  if (xmls.length < 2 && parts.length < 2) return null;
+  // ayraçlar: porte tanımlarındaki <bracket type span>; 0 köşeli, 1 kıvrık, 3 çizgi (2 kare ayraç iç içedir, atlanır)
+  const groups = [];
+  const defsAll = kids(score, 'Part').flatMap(p => kids(p, 'Staff'));
+  defsAll.forEach((def, i) => {
+    for (const b of kids(def, 'bracket')) {
+      const kind = { 0: 'bracket', 1: 'brace', 3: 'line' }[b.attrs.type];
+      if (!kind) continue;
+      const span = Math.max(1, parseInt(b.attrs.span || '1', 10));
+      const ks = Array.from({ length: span }, (_, t) => i + t).filter(k => staffPart[k] != null);
+      if (!ks.length) continue;
+      const first = staffPart[ks[0]], last = staffPart[ks[ks.length - 1]];
+      const bar = ks.slice(0, -1).every(k => { const bl = kid(defsAll[k], 'barLineSpan'); return bl && (bl.text.trim() === '1' || bl.attrs.span === '1'); });
+      groups.push({ kind, first, last, bar });
+    }
+  });
+  const res = assembleScore(xmls, unitPart, parts, groups, { system: aeu ? 'aeu' : 'west', lineWidth, warnings });
   return res;
 }

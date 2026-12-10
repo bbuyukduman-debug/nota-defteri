@@ -1,12 +1,16 @@
 // MusicXML / MXL içe aktarma (internetsiz). MuseScore vb. programların dosyalarını deftere alır.
-// Okunanlar: ilk bölümün ilk portesi ve ilk sesi; perde ve AEU koma arızaları, donanım, ölçü, anahtar,
+// Okunanlar: her portenin ilk sesi; perde ve AEU koma arızaları, donanım, ölçü, anahtar,
 // süre/nokta/akor, bağ, legato, üçleme, kiriş, çarpma, süsleme, tekrar, 1./2. son, güfte, tempo.
+// Çok bölümlü (ya da çok porteli) dosya çok partili eser olur: her porte ayrı okunur, ölçü ölçü hizalanır.
 
 import { parseCredits } from './kunye.js';
-import { newDoc, CLEFS, ARTICS } from './model.js';
+import { newDoc, CLEFS, ARTICS, keyPos, isGlobal, isHeaderKeysig, ensureParts } from './model.js';
 import { ACCS } from './accidentals.js';
 import { setLyric } from './lyrics.js';
 import { zonesFor, CLEF_END, dropRedundantStems } from './render.js';
+import { toSingleStaff } from './layout.js';
+import { respaceSystem } from './spacing.js';
+import { INSTRUMENTS } from './instruments.js';
 
 // ---------- küçük XML okuyucu (DOMParser'a gerek yok; Node testlerinde de çalışır) ----------
 const ENT = { lt: '<', gt: '>', amp: '&', quot: '"', apos: "'" };
@@ -210,8 +214,14 @@ function keyAccs(keyEl, system) {
   return out;
 }
 function keyToSymbolAccs(list, clef) {
-  const shift = clef === 'bass' ? -2 : 0;
-  return list.map(({ letter, acc }) => ({ p: (FLATS.has(acc) ? FLAT_P : SHARP_P)[letter] + shift, acc }));
+  return list.map(({ letter, acc }) => ({ p: keyPos(letter, acc, clef, FLATS.has(acc)), acc }));
+}
+/** <clef> → anahtar (sol, fa, alto, tenor; oktav işaretli sol/fa anahtarı da sol/fa) */
+function clefOf(c) {
+  const sign = txt(c, 'sign'), line = num(c, 'line');
+  if (sign === 'F') return 'bass';
+  if (sign === 'C') return line === 4 ? 'tenor' : 'alto';
+  return 'treble';
 }
 
 // ---------- yatay yerleşim ----------
@@ -250,17 +260,14 @@ function measureWidth(meas, voice) {
  * @param {number} lineWidth satır genişliği (porte aralığı)
  * @returns {{ doc, warnings: string[] }}
  */
-export function importMusicXML(xmlText, lineWidth = 60) {
+export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
   const root = parseXML(xmlText);
   const score = kid(root, 'score-partwise');
   if (!score) throw new Error(kid(root, 'score-timewise') ? 'score-timewise biçimi desteklenmiyor' : 'MusicXML değil');
   const warnings = [];
   const parts = kids(score, 'part');
   if (!parts.length) throw new Error('bölüm yok');
-  if (parts.length > 1) {
-    const names = kids(kid(score, 'part-list'), 'score-part').map(sp => txt(sp, 'part-name') || sp.attrs.id);
-    warnings.push(`Yalnız ilk bölüm alındı (${names[0] || 'P1'}); ${parts.length - 1} bölüm atlandı.`);
-  }
+  if (!opts.unit && (parts.length > 1 || stavesOf(parts[0]) > 1)) return importScore(score, xmlText, lineWidth);
   const part = parts[0];
   const doc = newDoc();
   doc.staves = [];
@@ -287,8 +294,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   }
 
   // yazım sistemi: mikrotonal alter ya da AEU SMuFL arızası varsa AEU
-  const aeu = /<(key-)?alter>\s*-?\d*\.\d*[1-9]|smufl="accidental(Koma|Bakiye|KucukMucenneb|BuyukMucenneb)|>(double-)?slash-|>quarter-(flat|sharp)</.test(xmlText);
-  const system = aeu ? 'aeu' : 'west';
+  const system = opts.system || (isAeuXml(xmlText) ? 'aeu' : 'west');
   doc.system = system;
 
   let id = 1;
@@ -331,7 +337,7 @@ export function importMusicXML(xmlText, lineWidth = 60) {
       if (t && num(t, 'beats')) newTime = [num(t, 'beats'), num(t, 'beat-type')];
       for (const c of kids(at, 'clef')) {
         if (c.attrs.number && c.attrs.number !== '1') continue;
-        const nc = txt(c, 'sign') === 'F' ? 'bass' : 'treble';
+        const nc = clefOf(c);
         if (nc !== clef) { clef = nc; if (line >= 0) needLine = true; }
       }
       if (num(at, 'staves') > 1) hasStaff2 = true;
@@ -555,5 +561,202 @@ export function importMusicXML(xmlText, lineWidth = 60) {
   doc.staves.push({ clef }); // yazmaya devam için boş satır
   doc.nextId = id + 1;
   dropRedundantStems(doc);
+  return { doc, warnings };
+}
+
+// ---------- çok partili içe aktarma ----------
+/** Yazım sistemi: mikrotonal alter ya da AEU SMuFL arızası varsa AEU */
+export function isAeuXml(xmlText) {
+  return /<(key-)?alter>\s*-?\d*\.\d*[1-9]|smufl="accidental(Koma|Bakiye|KucukMucenneb|BuyukMucenneb)|>(double-)?slash-|>quarter-(flat|sharp)</.test(xmlText);
+}
+/** Bölümün porte sayısı (<staves>) */
+function stavesOf(part) {
+  let n = 1;
+  for (const m of kids(part, 'measure')) for (const at of kids(m, 'attributes')) if (num(at, 'staves') > n) n = num(at, 'staves');
+  return n;
+}
+const escX = v => String(v).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+/** Okunan ağacı yeniden XML metnine çevir */
+function serialize(el) {
+  const a = Object.entries(el.attrs).map(([k, v]) => ` ${k}="${escX(v)}"`).join('');
+  const inner = escX(el.text || '') + el.children.map(serialize).join('');
+  return inner ? `<${el.name}${a}>${inner}</${el.name}>` : `<${el.name}${a}/>`;
+}
+const elOf = (name, children = [], attrs = {}, text = '') => ({ name, attrs, children, text });
+/** Bir bölümün s. portesi, tek porteli bölüm gibi (<staff> ve numaralı anahtarlar ayıklanır, <backup>/<forward> atılır) */
+function staffPart(part, s, S) {
+  if (S <= 1) return part;
+  const staffNo = el => txt(el, 'staff') || '1';
+  const noStaff = el => ({ ...el, children: el.children.filter(c => c.name !== 'staff') });
+  const measures = kids(part, 'measure').map(m => {
+    const out = [];
+    for (const c of m.children) {
+      if (c.name === 'attributes') {
+        const keep = c.children.filter(a => {
+          if (a.name === 'clef' || a.name === 'key' || a.name === 'staff-details') return a.attrs.number ? a.attrs.number === String(s) : (a.name !== 'clef' || s === 1);
+          return a.name !== 'staves' && a.name !== 'transpose';
+        }).map(a => (a.attrs.number ? { ...a, attrs: { ...a.attrs, number: undefined } } : a))
+          .map(a => ({ ...a, attrs: Object.fromEntries(Object.entries(a.attrs).filter(([, v]) => v !== undefined)) }));
+        if (keep.length) out.push({ ...c, children: keep });
+      } else if (c.name === 'note' || c.name === 'direction') { if (staffNo(c) === String(s)) out.push(noStaff(c)); }
+      else if (c.name === 'backup' || c.name === 'forward') continue;
+      else if (c.name === 'barline' || s === 1) out.push(c);
+    }
+    return { ...m, children: out };
+  });
+  return { ...part, children: measures };
+}
+
+// çalgı tanıma: MusicXML ses adı (instrument-sound), MuseScore çalgı kimliği ya da parti adı (Türkçe/İngilizce)
+const SOUND = {
+  'wind.flutes.flute.piccolo': 'piccolo', 'wind.flutes.flute': 'flute', 'wind.reed.oboe': 'oboe', 'wind.reed.english-horn': 'english-horn',
+  'wind.reed.clarinet.bflat': 'clarinet-bb', 'wind.reed.clarinet.a': 'clarinet-a', 'wind.reed.clarinet.bass': 'bass-clarinet',
+  'wind.reed.bassoon': 'bassoon', 'wind.reed.contrabassoon': 'contrabassoon', 'wind.reed.saxophone.alto': 'alto-sax', 'wind.reed.saxophone.tenor': 'tenor-sax',
+  'brass.french-horn': 'horn-f', 'brass.trumpet.bflat': 'trumpet-bb', 'brass.trumpet.c': 'trumpet-c', 'brass.trumpet': 'trumpet-c', 'brass.trombone': 'trombone',
+  'brass.trombone.bass': 'bass-trombone', 'brass.tuba': 'tuba', 'drum.timpani': 'timpani', 'pitched-percussion.glockenspiel': 'glockenspiel',
+  'pitched-percussion.xylophone': 'xylophone', 'keyboard.piano': 'piano', 'keyboard.celesta': 'celesta', 'pluck.harp': 'harp', 'keyboard.organ': 'organ',
+  'keyboard.organ.pipe': 'organ', 'pluck.guitar': 'guitar', 'voice.soprano': 'soprano', 'voice.alto': 'alto-voice', 'voice.tenor': 'tenor-voice',
+  'voice.bass': 'bass-voice', 'voice.vocals': 'voice', 'wind.flutes.ney': 'ney', 'pluck.oud': 'ud', 'strings.violin': 'violin', 'strings.viola': 'viola',
+  'strings.cello': 'cello', 'strings.contrabass': 'contrabass',
+};
+const NAME_RE = [
+  [/pi[ck]{1,2}olo|pikolo/, 'piccolo'], [/bass?\s*clar|bas\s*klarnet/, 'bass-clarinet'], [/contra-?bassoon|kontrfagot/, 'contrabassoon'],
+  [/english\s*horn|cor\s*anglais|ingiliz\s*korno/, 'english-horn'], [/clarinet.*\ba\b|klarnet.*\bla\b|a-clarinet/, 'clarinet-a'], [/clarinet|klarnet/, 'clarinet-bb'],
+  [/flute|flüt/, 'flute'], [/oboe|obua/, 'oboe'], [/bassoon|fagot/, 'bassoon'], [/alto\s*sax/, 'alto-sax'], [/tenor\s*sax/, 'tenor-sax'],
+  [/\bhorn|korno/, 'horn-f'], [/trumpet.*\bc\b|trompet.*\bdo\b|c-trumpet/, 'trumpet-c'], [/trumpet|trompet/, 'trumpet-bb'],
+  [/bass\s*trombone|bas\s*trombon/, 'bass-trombone'], [/trombon/, 'trombone'], [/tuba/, 'tuba'], [/timpan/, 'timpani'],
+  [/glockenspiel/, 'glockenspiel'], [/xylophon|ksilofon/, 'xylophone'], [/celest|çelesta/, 'celesta'], [/harp|\barp\b/, 'harp'], [/organ|\borg\b/, 'organ'],
+  [/piano|piyano/, 'piano'], [/guitar|gitar/, 'guitar'], [/soprano/, 'soprano'], [/\balto\b(?!.*sax)/, 'alto-voice'], [/tenor/, 'tenor-voice'],
+  [/\bbass\b|\bbas\b/, 'bass-voice'], [/\bney\b/, 'ney'], [/kem[ae]n[çc]e|kemenche/, 'kemence'], [/voice|vocal|\bses\b|\bwomen\b|\bmen\b/, 'voice'],
+  [/tanbur|tambur/, 'tanbur'], [/\boud\b|\bud\b|\bud$/, 'ud'], [/kanun|qanun/, 'kanun'],
+  [/violoncel|\bcello|viyolonsel/, 'cello'], [/contrabass|double\s*bass|kontrbas/, 'contrabass'], [/viol[ae]|viyola/, 'viola'], [/violin|keman/, 'violin'],
+];
+/** Çalgı kimliği: ses adından, MuseScore kimliğinden ya da adından; bulunamazsa porte sayısına göre */
+export function guessInstrument({ sound = '', id = '', name = '', staves = 1 }) {
+  const snd = (sound || '').toLowerCase();
+  for (const k of Object.keys(SOUND).sort((a, b) => b.length - a.length)) if (snd === k || snd.startsWith(k + '.')) return SOUND[k];
+  const text = `${id} ${name}`.toLocaleLowerCase('tr').replace(/-/g, ' ');
+  for (const [re, ins] of NAME_RE) if (re.test(text)) return ins;
+  if (snd.startsWith('strings.')) return 'violin';
+  return staves > 1 ? 'piano' : 'melodi';
+}
+
+/** Bölümün çalgı bilgisi (part-list ve ilk ölçünün özelliklerinden) */
+function partInfo(sp, part, S) {
+  const name = txt(sp, 'part-name') || '', abbr = txt(sp, 'part-abbreviation') || '';
+  const si = kid(sp, 'score-instrument'), mi = kid(sp, 'midi-instrument');
+  const instr = guessInstrument({ sound: txt(si, 'instrument-sound'), name: `${name} ${txt(si, 'instrument-name') || ''}`, staves: S });
+  const info = { instr, name, abbr };
+  const prog = num(mi, 'midi-program');
+  if (prog >= 1 && prog <= 128) info.program = prog - 1;
+  let tr = null, octClef = 0;
+  for (const m of kids(part, 'measure').slice(0, 1)) for (const at of kids(m, 'attributes')) {
+    const t = kid(at, 'transpose');
+    if (t && !tr) { const oc = num(t, 'octave-change') || 0; tr = { chromatic: (num(t, 'chromatic') || 0) + 12 * oc, diatonic: (num(t, 'diatonic') || 0) + 7 * oc }; }
+    for (const c of kids(at, 'clef')) if ((c.attrs.number || '1') === '1' && num(c, 'clef-octave-change')) octClef = num(c, 'clef-octave-change');
+  }
+  if (!tr && octClef) tr = { chromatic: 12 * octClef, diatonic: 7 * octClef }; // oktav işaretli anahtar (ör. tenor sesi)
+  if (tr && (tr.chromatic || tr.diatonic)) info.transpose = tr;
+  return info;
+}
+
+/** Çok bölümlü / çok porteli MusicXML → çok partili eser */
+function importScore(score, xmlText, lineWidth) {
+  const system = isAeuXml(xmlText) ? 'aeu' : 'west';
+  const list = kid(score, 'part-list') || elOf('part-list');
+  const spById = new Map(kids(list, 'score-part').map(sp => [sp.attrs.id, sp]));
+  // gruplar: part-group başlangıç/bitişi arasındaki bölümler
+  const order = [], groups = [], open = {};
+  for (const el of list.children) {
+    if (el.name === 'score-part') order.push(el.attrs.id);
+    if (el.name !== 'part-group') continue;
+    const n = el.attrs.number || '1';
+    if (el.attrs.type === 'start') open[n] = { sym: txt(el, 'group-symbol') || 'bracket', bar: txt(el, 'group-barline'), from: order.length };
+    else if (el.attrs.type === 'stop' && open[n]) { const g = open[n]; delete open[n]; if (order.length - 1 >= g.from) groups.push({ ...g, to: order.length - 1 }); }
+  }
+  const others = score.children.filter(c => c.name !== 'part' && c.name !== 'part-list');
+  const units = [], parts = [], partIdx = new Map();
+  for (const part of kids(score, 'part')) {
+    const S = stavesOf(part);
+    const sp = spById.get(part.attrs.id) || elOf('score-part', [], { id: part.attrs.id });
+    partIdx.set(part.attrs.id, parts.length);
+    parts.push(partInfo(sp, part, S));
+    for (let s = 1; s <= S; s++) {
+      // ilk porte dışındakilerde künye ve tempo ilk birimden okunur
+      const one = elOf('score-partwise', [...others, elOf('part-list', [elOf('score-part', [elOf('part-name', [], {}, 'P')], { id: 'P1' })]),
+        { ...staffPart(part, s, S), attrs: { id: 'P1' } }], { version: '3.1' });
+      units.push({ part: parts.length - 1, xml: serialize(one) });
+    }
+  }
+  const gs = groups.map(g => {
+    const a = partIdx.get(order[g.from]), b = partIdx.get(order[g.to]);
+    const kind = g.sym === 'brace' ? 'brace' : g.sym === 'line' || g.sym === 'none' ? 'line' : 'bracket';
+    return { kind, first: a, last: b, bar: g.bar !== 'no' };
+  }).filter(g => g.first != null && g.last != null);
+  return assembleScore(units.map(u => u.xml), units.map(u => u.part), parts, gs, { system, lineWidth });
+}
+
+/**
+ * Tek porteli MusicXML birimlerinden çok partili eser. unitPart[k]: k. birimin (portenin) parti sırası;
+ * parts: [{ instr, name, abbr, transpose?, program? }]; groups: [{ kind, first, last (parti sırası), bar }].
+ * Her birim ayrı okunur; notalar en üst portenin ölçülerine ölçü ölçü taşınır, sonra ortak sütunlara dizilir.
+ */
+export function assembleScore(xmls, unitPart, parts, groups, { system, lineWidth = 60, warnings: pre = [] } = {}) {
+  const warnings = [...pre];
+  const docs = xmls.map(x => {
+    const r = importMusicXML(x, lineWidth, { unit: true, system });
+    for (const w of r.warnings) if (!warnings.includes(w)) warnings.push(w);
+    toSingleStaff(r.doc, () => 's' + (r.doc.nextId++));
+    return r.doc;
+  });
+  const doc = newDoc('scroll');
+  const d0 = docs[0];
+  for (const f of ['title', 'subtitle', 'usul', 'composer', 'lyricist', 'tempo']) if (d0[f] != null) doc[f] = d0[f];
+  doc.system = system || d0.system;
+  doc.parts = parts.map((p, i) => {
+    const q = { id: 'p' + (i + 1), instr: p.instr || 'melodi', name: p.name || '', abbr: p.abbr || '' };
+    if (p.transpose) q.transpose = { ...p.transpose };
+    if (p.program != null) q.program = p.program;
+    return q;
+  });
+  doc.staves = docs.map((d, k) => ({ clef: (d.staves[0] || {}).clef || 'treble', part: doc.parts[unitPart[k]].id }));
+  doc.groups = groups.filter(g => g.first !== g.last).map(g => ({ kind: g.kind, first: doc.parts[g.first].id, last: doc.parts[g.last].id, bar: g.bar !== false }));
+  // ölçü sınırları: her birimin ölçü çizgileri; notalar en üst portenin aynı ölçüsüne orantıyla taşınır
+  const barsOf = d => d.symbols.filter(s => s.type === 'bar').map(s => s.x).sort((a, b) => a - b);
+  const B = barsOf(d0), s0 = zonesFor(d0, 0).musicStart;
+  let n = 1;
+  const symbols = [];
+  docs.forEach((d, k) => {
+    const b = barsOf(d), sk = zonesFor(d, 0).musicStart;
+    const mapX = x => {
+      if (k === 0) return x;
+      let m = 0; while (m < b.length && b[m] < x) m++;
+      const a0 = m === 0 ? sk : b[m - 1], a1 = b[m];
+      const t0 = m === 0 ? s0 : B[m - 1], t1 = B[m];
+      if (a1 == null || t1 == null || t0 == null) return (t0 != null ? t0 : B[B.length - 1] || s0) + (x - a0); // en üst portede o ölçü yok: arkaya
+      return t0 + (x - a0) / (a1 - a0 || 1) * (t1 - t0);
+    };
+    const ids = new Map();
+    for (const s of d.symbols) ids.set(s.id, 's' + n++);
+    for (const s of d.symbols) {
+      if (k > 0 && (isGlobal(s) || s.type === 'timesig')) continue;
+      const c = { ...s, id: ids.get(s.id), staff: k };
+      if (c.from) c.from = ids.get(c.from);
+      if (c.to) c.to = ids.get(c.to);
+      if (c.beam) c.beam = `${k}.${c.beam}`;
+      if (c.tuplet) c.tuplet = `${k}.${c.tuplet}`;
+      if (!isHeaderKeysig(s) && typeof s.x === 'number') {
+        c.x = mapX(s.x);
+        if (s.endX != null) c.endX = Math.max(c.x + 1, mapX(s.endX));
+      }
+      symbols.push(c);
+    }
+  });
+  doc.symbols = symbols.filter(s => s.type !== 'slur' || (s.from && s.to));
+  doc.nextId = n + 1;
+  ensureParts(doc);
+  // ortak dizgi: aynı vuruş aynı sütunda
+  const start = Math.max(...doc.staves.map((_, k) => zonesFor(doc, k).musicStart));
+  respaceSystem(doc, start);
   return { doc, warnings };
 }

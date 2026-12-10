@@ -1,6 +1,6 @@
 // MuseScore (.mscx) içe aktarma testi — küçük örnek dosya (MuseScore 4.6 yapısında).
 import { mscxToMusicXML, importMuseScore } from '../js/importmscx.js';
-import { buildEvents, expandRepeats } from '../js/model.js';
+import { buildEvents, expandRepeats, diatonic } from '../js/model.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
 
@@ -106,6 +106,41 @@ check('uyarılar', warnings.length >= 1, true);
   check('MuseScore çatalı', doc2.symbols.filter(s => s.type === 'hairpin').map(s => s.kind), ['cresc']);
   check('MuseScore temposu', doc2.tempo, 90);
   check('MuseScore tempo yazısı', buildEvents(doc2).filter(e => e.kind === 'note')[3].tempo, 120);
+}
+// --- çok partili MuseScore: partiler, göçüren çalgı yazıldığı gibi, piyano iki porte, ayraçlar, vurmalı atlanır ---
+{
+  const ts = '<TimeSig><sigN>2</sigN><sigD>4</sigD></TimeSig>';
+  const meas = inner => `<Measure><voice>${inner}</voice></Measure>`;
+  const rest = '<Rest><durationType>measure</durationType><duration>2/4</duration></Rest>';
+  const ms = `<?xml version="1.0" encoding="UTF-8"?>
+<museScore version="4.60"><Score><Division>480</Division><metaTag name="workTitle">Dörtlü</metaTag>
+<Part id="1"><Staff id="1"><StaffType group="pitched"/><bracket type="0" span="3" col="0"/><barLineSpan>1</barLineSpan></Staff><trackName>Violin</trackName>
+ <Instrument id="violin"><longName>Violin</longName><shortName>Vln.</shortName><instrumentId>strings.violin</instrumentId><Channel><program value="40"/></Channel></Instrument></Part>
+<Part id="2"><Staff id="2"><barLineSpan>1</barLineSpan></Staff><trackName>Clarinet</trackName>
+ <Instrument id="bb-clarinet"><longName>Clarinet in B♭</longName><shortName>Cl.</shortName><transposeDiatonic>-1</transposeDiatonic><transposeChromatic>-2</transposeChromatic><instrumentId>wind.reed.clarinet.bflat</instrumentId><Channel><program value="71"/></Channel></Instrument></Part>
+<Part id="3"><Staff id="3"><defaultClef>C3</defaultClef></Staff><trackName>Viola</trackName><Instrument id="viola"><longName>Viola</longName><shortName>Vla.</shortName></Instrument></Part>
+<Part id="4"><Staff id="4"><bracket type="1" span="2" col="2"/><barLineSpan>1</barLineSpan></Staff><Staff id="5"><defaultClef>F</defaultClef></Staff><trackName>Piano</trackName>
+ <Instrument id="piano"><longName>Piano</longName><shortName>Pno.</shortName><Channel><program value="0"/></Channel></Instrument></Part>
+<Part id="5"><Staff id="6"><StaffType group="percussion"/></Staff><trackName>Snare</trackName><Instrument id="snare-drum"><longName>Snare Drum</longName></Instrument></Part>
+<Staff id="1">${meas('<KeySig><concertKey>0</concertKey></KeySig>' + ts + chord('half', note(67, 15)))}</Staff>
+<Staff id="2">${meas('<KeySig><concertKey>0</concertKey><actualKey>2</actualKey></KeySig>' + ts + chord('half', note(58, 12, '<tpc2>14</tpc2>')))}</Staff>
+<Staff id="3">${meas('<KeySig><concertKey>0</concertKey></KeySig>' + ts + chord('half', note(60, 14)))}</Staff>
+<Staff id="4">${meas('<KeySig><concertKey>0</concertKey></KeySig>' + ts + rest)}</Staff>
+<Staff id="5">${meas('<KeySig><concertKey>0</concertKey></KeySig>' + ts + chord('half', note(48, 14)))}</Staff>
+<Staff id="6">${meas(ts + rest)}</Staff>
+</Score></museScore>`;
+  const { doc: d, warnings: w } = await importMuseScore('dortlu.mscx', ms, 60);
+  check('çok partili MuseScore: partiler', d.parts.map(p => [p.instr, p.name, p.abbr, p.transpose ? p.transpose.chromatic : 0, p.program ?? null]),
+    [['violin', 'Violin', 'Vln.', 0, 40], ['clarinet-bb', 'Clarinet in B♭', 'Cl.', -2, 71], ['viola', 'Viola', 'Vla.', 0, null], ['piano', 'Piano', 'Pno.', 0, 0]]);
+  check('çok partili MuseScore: porteler ve anahtarlar', d.staves.map(s => s.clef + '/' + s.part), ['treble/p1', 'treble/p2', 'alto/p3', 'treble/p4', 'bass/p4']);
+  check('çok partili MuseScore: köşeli ayraç, ölçü çizgisi kesintisiz', d.groups, [{ kind: 'bracket', first: 'p1', last: 'p3', bar: true }]);
+  check('vurmalı porte uyarıyla atlanır', w.some(x => /vurmalı/.test(x)), true);
+  const head = k => { const s = d.symbols.find(q => q.type === 'note' && q.staff === k); return s ? diatonic(d.staves[k].clef, s.heads[0].p) : null; };
+  // klarnet: duyulan Si♭3, yazılan Do4 (28); keman Sol4 (32), viyola Do4 (28), piyano alt porte Do3 (21)
+  check('göçüren çalgı yazıldığı gibi; alto ve fa anahtarında doğru perde', [head(0), head(1), head(2), head(4)], [32, 28, 28, 21]);
+  const ks = d.symbols.find(s => s.type === 'keysig' && s.staff === 1);
+  check('klarnetin yazılı donanımı (2 diyez)', ks ? ks.accs.map(a => a.acc) : [], ['sharp', 'sharp']);
+  check('künye ilk porteden', d.title, 'Dörtlü');
 }
 console.log(`\nMuseScore: ${pass} geçti, ${fail} kaldı`);
 process.exit(fail ? 1 : 0);

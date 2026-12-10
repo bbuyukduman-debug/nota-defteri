@@ -2,7 +2,9 @@
 // Duyulan yükseklik <alter> ile (yarım ton cinsinden ondalık), görünen işaret <accidental smufl="…"> ile taşınır.
 
 import { kunyeOf, creditsXml } from './kunye.js';
-import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole, spanEnd } from './model.js';
+import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole, spanEnd, isMultiDoc, scoreEvents, isGlobal } from './model.js';
+import { partName, partTranspose, partProgram, partStaves } from './parts.js';
+import { instrument } from './instruments.js';
 const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
 import { ACCS, accCents } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
@@ -46,13 +48,32 @@ function keyXml(keyMap, system) {
   return `<key>${parts.join('')}</key>`;
 }
 
-function clefXml(clef) {
-  return clef === 'bass' ? '<clef><sign>F</sign><line>4</line></clef>' : '<clef><sign>G</sign><line>2</line></clef>';
+function clefXml(clef, no = 0) {
+  const n = no ? ` number="${no}"` : '';
+  if (clef === 'bass') return `<clef${n}><sign>F</sign><line>4</line></clef>`;
+  if (clef === 'alto') return `<clef${n}><sign>C</sign><line>3</line></clef>`;
+  if (clef === 'tenor') return `<clef${n}><sign>C</sign><line>4</line></clef>`;
+  return `<clef${n}><sign>G</sign><line>2</line></clef>`;
+}
+/** Göçürme → <transpose> (oktavlar octave-change ile) */
+function transposeXml(t) {
+  if (!t.chromatic && !t.diatonic) return '';
+  const oct = Math.trunc(t.chromatic / 12);
+  const c = t.chromatic - 12 * oct, d = t.diatonic - 7 * oct;
+  return `<transpose><diatonic>${d}</diatonic><chromatic>${c}</chromatic>${oct ? `<octave-change>${oct}</octave-change>` : ''}</transpose>`;
 }
 
-export function toMusicXML(doc) {
+/**
+ * Bir portenin ölçüleri, parça parça: { left, right (ölçü çizgileri), key, time (değişiklikler; ilk ölçüde hep),
+ * clef0 (ilk anahtar), tempo (ilk ölçüdeki metronom), navStart, navEnd, body (yazılar ve notalar), dur (bölüm) }.
+ * o: { staffNo (çok porteli partide portenin numarası, yoksa 0), voice, first (eserin ilk portesi: tempo ve
+ * partisyon yazıları yalnız onda), pad (olaylar ölçü ölçü eşitlenmiş, dolgu susları var) }
+ */
+function staffMeasures(doc, events, o = {}) {
   const system = doc.system || 'aeu';
-  const events = buildEvents(doc);
+  const staffEl = o.staffNo ? `<staff>${o.staffNo}</staff>` : '';
+  const voiceEl = `<voice>${o.voice || 1}</voice>`;
+  const onStaff = d => (o.staffNo ? d.replace(/<\/direction-type>(?![\s\S]*<\/direction-type>)/, `</direction-type>${staffEl}`) : d);
   const courtesy = courtesyAccs(doc, events);
   const hasBars = events.some(e => e.kind === 'bar');
   let time = [4, 4];
@@ -244,22 +265,15 @@ export function toMusicXML(doc) {
 
   let currentClef = (doc.staves[0] || {}).clef || 'treble';
   let lastKey = null, lastTime = firstTs ? `${firstTs.num}/${firstTs.den}` : null;
-  const cx = creditsXml(doc);
-  let xml = `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
-<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
-<score-partwise version="3.1">
-  <work><work-title>${esc(kunyeOf(doc).title)}</work-title></work>
-  <identification>${cx.creators}<encoding><software>Nota Defteri</software></encoding></identification>
-  ${cx.credits}
-  <part-list><score-part id="P1"><part-name>Melodi</part-name></score-part></part-list>
-  <part id="P1">
-`;
+  const out = [];
   measures.forEach((m, mi) => {
-    xml += `    <measure number="${mi + 1}">\n`;
+    const r = { left: '', right: '', key: '', time: '', clef0: mi === 0 ? currentClef : null, tempo: '', navStart: m.navStart.map(d => `      ${onStaff(d)}\n`).join(''), navEnd: m.navEnd.map(d => `      ${onStaff(d)}\n`).join(''), body: '', dur: 0 };
+    out.push(r);
+    let xml = '';
     const voltaStarts = m.volta && (mi === 0 || measures[mi - 1].volta !== m.volta);
     const voltaStops = m.volta && (mi === measures.length - 1 || measures[mi + 1].volta !== m.volta);
     if (m.repStart || voltaStarts) {
-      xml += `      <barline location="left">${m.repStart ? '<bar-style>heavy-light</bar-style>' : ''}${voltaStarts ? `<ending number="${m.volta}" type="start">${m.volta}.</ending>` : ''}${m.repStart ? '<repeat direction="forward"/>' : ''}</barline>\n`;
+      r.left = `      <barline location="left">${m.repStart ? '<bar-style>heavy-light</bar-style>' : ''}${voltaStarts ? `<ending number="${m.volta}" type="start">${m.volta}.</ending>` : ''}${m.repStart ? '<repeat direction="forward"/>' : ''}</barline>\n`;
     }
     // donanım ve ölçü yalnız gerçekten değiştiklerinde yazılır (satır başlarında tekrarlanan donanım yeni donanım değildir)
     let keyEv = m.attrs.filter(a => a.kind === 'keysig').pop();
@@ -271,33 +285,41 @@ export function toMusicXML(doc) {
     if (tsEv && tsSig === lastTime) tsEv = null;
     if (tsEv) lastTime = tsSig;
     if (mi === 0) {
-      xml += `      <attributes><divisions>${DIV}</divisions>${keyXml(keyEv ? keyEv.keyMap : {}, system)}` +
-        `<time${firstTs ? '' : ' print-object="no"'}><beats>${time[0]}</beats><beat-type>${time[1]}</beat-type></time>${clefXml(currentClef)}</attributes>\n`;
-      xml += `      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${doc.tempo}</per-minute></metronome></direction-type><sound tempo="${doc.tempo}"/></direction>\n`;
-    } else if (keyEv || tsEv) {
-      xml += `      <attributes>${keyEv ? keyXml(keyEv.keyMap, system) : ''}${tsEv ? `<time><beats>${tsEv.num}</beats><beat-type>${tsEv.den}</beat-type></time>` : ''}</attributes>\n`;
+      r.key = keyXml(keyEv ? keyEv.keyMap : {}, system);
+      r.time = `<time${firstTs ? '' : ' print-object="no"'}><beats>${time[0]}</beats><beat-type>${time[1]}</beat-type></time>`;
+      if (o.first !== false) r.tempo = `      <direction placement="above"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>${doc.tempo}</per-minute></metronome></direction-type>${staffEl}<sound tempo="${doc.tempo}"/></direction>\n`;
+    } else {
+      if (keyEv) r.key = keyXml(keyEv.keyMap, system);
+      if (tsEv) r.time = `<time><beats>${tsEv.num}</beats><beat-type>${tsEv.den}</beat-type></time>`;
     }
-    for (const d of m.navStart) xml += `      ${d}
-`;
     // ölçü tekrarı: işaret + ölçü boyu sus (çalınan notalar önceki ölçüdedir)
     const isRep = mm => !!mm && mm.evs.length > 0 && mm.evs.every(e => e.mrep);
+    const mlen = Math.round(m.evs.reduce((a, e) => a + e.beats, 0) * DIV);
+    r.dur = mlen;
     if (isRep(m) !== isRep(measures[mi - 1])) xml += isRep(m) ? '      <attributes><measure-style><measure-repeat type="start">1</measure-repeat></measure-style></attributes>\n'
       : '      <attributes><measure-style><measure-repeat type="stop"/></measure-style></attributes>\n';
     if (isRep(m)) {
-      for (const ev of m.evs) for (const d of dirsBefore.get(ev) || []) xml += `      ${d}\n`;
-      xml += `      <note><rest measure="yes"/><duration>${Math.round(m.evs.reduce((a, e) => a + e.beats, 0) * DIV)}</duration><voice>1</voice></note>\n`;
-      for (const ev of m.evs) for (const d of dirsAfter.get(ev) || []) xml += `      ${d}\n`;
+      for (const ev of m.evs) for (const d of dirsBefore.get(ev) || []) xml += `      ${onStaff(d)}\n`;
+      xml += `      <note><rest measure="yes"/><duration>${mlen}</duration>${voiceEl}${staffEl}</note>\n`;
+      for (const ev of m.evs) for (const d of dirsAfter.get(ev) || []) xml += `      ${onStaff(d)}\n`;
     }
-    for (const ev of isRep(m) ? [] : m.evs) {
-      for (const d of dirsBefore.get(ev) || []) xml += `      ${d}
+    // çok partili: bu portede hiç yazılmamış ölçü bütün ölçülük sus
+    const allPad = o.pad && m.evs.length > 0 && m.evs.every(e => e.pad);
+    if (allPad) xml += `      <note><rest measure="yes"/><duration>${mlen}</duration>${voiceEl}${staffEl}</note>\n`;
+    for (const ev of isRep(m) || allPad ? [] : m.evs) {
+      for (const d of dirsBefore.get(ev) || []) xml += `      ${onStaff(d)}
 `;
       const clef = ev.clef || (doc.staves[ev.staff] || {}).clef || 'treble';
-      if (clef !== currentClef) { currentClef = clef; xml += `      <attributes>${clefXml(clef)}</attributes>\n`; }
+      if (clef !== currentClef) { currentClef = clef; xml += `      <attributes>${clefXml(clef, o.staffNo)}</attributes>\n`; }
       const dur = Math.round(ev.beats * DIV);
+      if (ev.pad) { // kısa kalan ölçünün dolgusu: görünmez sus
+        xml += `      <note print-object="no"><rest/><duration>${dur}</duration>${voiceEl}${staffEl}</note>\n`;
+        continue;
+      }
       if (ev.kind === 'rest') {
         const s = ev.syms[0];
-        xml += `      <note><rest/><duration>${dur}</duration><voice>1</voice><type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}${s.tuplet ? timeMod(s) : ''}</note>\n`;
-        for (const d of dirsAfter.get(ev) || []) xml += `      ${d}\n`;
+        xml += `      <note><rest/><duration>${dur}</duration>${voiceEl}<type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}${s.tuplet ? timeMod(s) : ''}${staffEl}</note>\n`;
+        for (const d of dirsAfter.get(ev) || []) xml += `      ${onStaff(d)}\n`;
         continue;
       }
       const first = ev.syms[0];
@@ -307,7 +329,7 @@ export function toMusicXML(doc) {
         const gh = (first.graces || []).find(x => diatonic(clef, x.p) === g.d);
         const galt = alterOf(g.acc, system);
         xml += `      <note><grace slash="yes"/><pitch><step>${STEP[letterOf(g.d)]}</step>${galt ? `<alter>${galt}</alter>` : ''}<octave>${octaveOf(g.d)}</octave></pitch>` +
-          `<voice>1</voice><type>eighth</type>${gh && gh.acc ? accidentalXml(gh.acc, system) : ''}</note>\n`;
+          `${voiceEl}<type>eighth</type>${gh && gh.acc ? accidentalXml(gh.acc, system) : ''}${staffEl}</note>\n`;
       }
       const ORN_XML = { trill: '<trill-mark/>', mordent: '<inverted-mordent/>', mordentLower: '<mordent/>', turn: '<turn/>' };
       ev.pitches.forEach((p, k) => {
@@ -336,20 +358,98 @@ export function toMusicXML(doc) {
         const alter = alterOf(p.acc, system);
         const beams = k === 0 ? (beamState.get(first.id) || []).map(b => `<beam number="${b.num}">${b.val}</beam>`).join('') : '';
         xml += `      <note>${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letterOf(p.d)]}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octaveOf(p.d)}</octave></pitch>` +
-          `<duration>${dur}</duration>${tieEl}<voice>1</voice><type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${first.stem && first.dur !== 'w' ? `<stem>${first.stem}</stem>` : ''}${beams}${notations}${lyric}</note>\n`;
+          `<duration>${dur}</duration>${tieEl}${voiceEl}<type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${first.stem && first.dur !== 'w' ? `<stem>${first.stem}</stem>` : ''}${staffEl}${beams}${notations}${lyric}</note>\n`;
       });
-      for (const d of dirsAfter.get(ev) || []) xml += `      ${d}\n`;
+      for (const d of dirsAfter.get(ev) || []) xml += `      ${onStaff(d)}\n`;
     }
-    for (const d of m.navEnd) xml += `      ${d}
-`;
+    r.body = xml;
     const repEnd = m.barKind === 'repEnd' || m.barKind === 'repBoth';
     const stopType = voltaStops ? (m.volta === 1 || repEnd ? 'stop' : 'discontinue') : null;
     if (repEnd || stopType || mi === measures.length - 1 || m.barKind === 'double') {
       const style = repEnd || mi === measures.length - 1 ? 'light-heavy' : m.barKind === 'double' ? 'light-light' : 'regular';
-      xml += `      <barline location="right"><bar-style>${style}</bar-style>${stopType ? `<ending number="${m.volta}" type="${stopType}"/>` : ''}${repEnd ? '<repeat direction="backward"/>' : ''}</barline>\n`;
+      r.right = `      <barline location="right"><bar-style>${style}</bar-style>${stopType ? `<ending number="${m.volta}" type="${stopType}"/>` : ''}${repEnd ? '<repeat direction="backward"/>' : ''}</barline>\n`;
     }
-    xml += `    </measure>\n`;
   });
-  xml += `  </part>\n</score-partwise>\n`;
-  return xml;
+  return out;
+}
+
+const HEAD = (doc, partList) => {
+  const cx = creditsXml(doc);
+  return `<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+<!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+<score-partwise version="3.1">
+  <work><work-title>${esc(kunyeOf(doc).title)}</work-title></work>
+  <identification>${cx.creators}<encoding><software>Nota Defteri</software></encoding></identification>
+  ${cx.credits}
+  ${partList}
+`;
+};
+
+export function toMusicXML(doc) {
+  if (isMultiDoc(doc)) return multiXML(doc);
+  const ms = staffMeasures(doc, buildEvents(doc));
+  let xml = HEAD(doc, '<part-list><score-part id="P1"><part-name>Melodi</part-name></score-part></part-list>') + '  <part id="P1">\n';
+  ms.forEach((r, mi) => {
+    xml += `    <measure number="${mi + 1}">\n` + r.left;
+    if (mi === 0) xml += `      <attributes><divisions>${DIV}</divisions>${r.key}${r.time}${clefXml(r.clef0)}</attributes>\n` + r.tempo;
+    else if (r.key || r.time) xml += `      <attributes>${r.key}${r.time}</attributes>\n`;
+    xml += r.navStart + r.body + r.navEnd + r.right + '    </measure>\n';
+  });
+  return xml + `  </part>\n</score-partwise>\n`;
+}
+
+const GROUP_SYMBOL = { bracket: 'bracket', brace: 'brace', line: 'line' };
+/** Çok partili eser: her parti bir <part>; çok porteli partide <staves>, portelerin arasında <backup> */
+function multiXML(doc) {
+  const { views, streams } = scoreEvents(doc);
+  const pid = i => `P${i + 1}`;
+  const idx = id => doc.parts.findIndex(p => p.id === id);
+  // parti listesi: gruplar (ayraç, ölçü çizgisi) ve partiler
+  let list = '<part-list>';
+  doc.parts.forEach((p, i) => {
+    (doc.groups || []).forEach((g, gi) => {
+      if (idx(g.first) === i) list += `<part-group type="start" number="${gi + 1}"><group-symbol>${GROUP_SYMBOL[g.kind] || 'bracket'}</group-symbol><group-barline>${g.bar !== false ? 'yes' : 'no'}</group-barline></part-group>`;
+    });
+    const ins = instrument(p.instr);
+    const name = partName(p) || 'Melodi', abbr = partName(p, true);
+    list += `<score-part id="${pid(i)}"><part-name>${esc(name)}</part-name>${abbr ? `<part-abbreviation>${esc(abbr)}</part-abbreviation>` : ''}` +
+      `<score-instrument id="${pid(i)}-I1"><instrument-name>${esc(ins.name)}</instrument-name></score-instrument>` +
+      `<midi-instrument id="${pid(i)}-I1"><midi-channel>${(i % 15) + (i % 15 >= 9 ? 2 : 1)}</midi-channel><midi-program>${partProgram(p) + 1}</midi-program></midi-instrument></score-part>`;
+    (doc.groups || []).forEach((g, gi) => { if (idx(g.last) === i) list += `<part-group type="stop" number="${gi + 1}"/>`; });
+  });
+  list += '</part-list>';
+  let xml = HEAD(doc, list);
+  let firstDone = false;
+  doc.parts.forEach((p, i) => {
+    const ks = partStaves(doc, p.id);
+    const multi = ks.length > 1;
+    const per = ks.map((k, j) => {
+      const view = views[k];
+      // partisyon yazıları (tempo, prova harfi) yalnız eserin ilk portesinde
+      const v = firstDone ? { ...view, symbols: view.symbols.filter(s => !(s.type === 'text' && isGlobal(s))) } : view;
+      const r = staffMeasures(v, streams[k], { staffNo: multi ? j + 1 : 0, voice: multi ? 1 + 4 * j : 1, first: !firstDone, pad: true });
+      firstDone = true;
+      return r;
+    });
+    const M = Math.max(...per.map(r => r.length));
+    xml += `  <part id="${pid(i)}">\n`;
+    for (let mi = 0; mi < M; mi++) {
+      const r0 = per[0][mi] || { left: '', right: '', key: '', time: '', tempo: '', navStart: '', navEnd: '', body: '', dur: 0 };
+      xml += `    <measure number="${mi + 1}">\n` + r0.left;
+      if (mi === 0) {
+        xml += `      <attributes><divisions>${DIV}</divisions>${r0.key}${r0.time}${multi ? `<staves>${ks.length}</staves>` : ''}` +
+          per.map((r, j) => clefXml(r[0] ? r[0].clef0 : 'treble', multi ? j + 1 : 0)).join('') + transposeXml(partTranspose(p)) + '</attributes>\n' + r0.tempo;
+      } else if (r0.key || r0.time) xml += `      <attributes>${r0.key}${r0.time}</attributes>\n`;
+      xml += r0.navStart;
+      per.forEach((r, j) => {
+        const rm = r[mi];
+        if (j > 0) xml += `      <backup><duration>${(per[j - 1][mi] || r0).dur}</duration></backup>\n`;
+        if (rm) xml += rm.body;
+        else xml += `      <note><rest measure="yes"/><duration>${r0.dur}</duration><voice>${multi ? 1 + 4 * j : 1}</voice>${multi ? `<staff>${j + 1}</staff>` : ''}</note>\n`;
+      });
+      xml += r0.navEnd + r0.right + '    </measure>\n';
+    }
+    xml += '  </part>\n';
+  });
+  return xml + '</score-partwise>\n';
 }
