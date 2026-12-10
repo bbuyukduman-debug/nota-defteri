@@ -1,7 +1,7 @@
 // Notaların temiz (basılı) görünümünü SVG olarak çizer. Tüm ölçüler porte aralığı birimindedir.
 
 import { HEAD_RX, yFromPos } from './recognizer.js';
-import { ACCS, glyphSvg } from './accidentals.js';
+import { ACCS, glyphSvg, ornAccs, accExtent, ORN_ACC_K } from './accidentals.js';
 import { ORN_GLYPHS, ORN_W, SEGNO_GLYPH } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
 import { getLyric, verseCount, verseStarts } from './lyrics.js';
@@ -310,7 +310,12 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       const xs = g.heads.map(h => h.x);
       let minX = Math.min(...xs) - HEAD_RX - (g.heads.some(h => h.acc) ? 1.6 : 0) - (s.graces ? s.graces.length * GRACE_STEP + 0.4 : 0), maxX = Math.max(...xs) + HEAD_RX + (s.dots ? 1 : 0);
       let minY = g.top - 0.5, maxY = g.bot + 0.5;
-      if (s.orn) minY = Math.min(minY, ornY(g) - 1.6);
+      if (s.orn) {
+        minY = Math.min(minY, ornTop(g) - 0.65);
+        const w = ORN_W[s.orn] || 1.6, y = ornY(g);
+        g.ornBox = { minX: s.x - w / 2, maxX: s.x + w / 2, minY: y - ornH(s)[0], maxY: y + ornH(s)[1] + 0.05 };
+        g.ornAccPos = ornAccPos(g);
+      }
       if (s.arp && g.heads.length > 1) { // arpej: akorun (ve arızalarının) solunda dalgalı dikey çizgi
         const ax = minX - 0.45;
         g.arp = { x: ax, y1: g.top - 0.4, y2: g.bot + 0.4 };
@@ -500,11 +505,31 @@ function placeTexts(syms, geoms, tuplets) {
   return ly;
 }
 
+// süsleme gliflerinin taban çizgisinden yukarı / aşağı taşması (porte aralığı)
+const ORN_H = { trill: [1.53, 0], mordent: [0.99, 0], mordentLower: [1.26, 0.31], turn: [0.93, 0] };
+const ornH = s => ORN_H[s.orn] || [1, 0];
 /** Süsleme işaretinin taban çizgisi (portenin ve notanın üstünde) */
 function ornY(g) {
   let top = g.hasStem && g.dir === 'up' ? g.tip : g.top;
   for (const m of articNear(g)) if (m.above) top = Math.min(top, m.y1 - 0.2);
-  return Math.min(-0.8, top - 0.9);
+  // alt komşunun arızası işaretle nota arasına girer: işaret o kadar yukarı çıkar
+  const dn = ornAccs(g.sym).down, room = dn ? ornH(g.sym)[1] + ORN_ACC_K * (accExtent(dn).above + accExtent(dn).below) + 0.25 : 0;
+  return Math.min(-0.8 - room, top - 0.9 - room);
+}
+/** Süsleme arızalarının yerleri: üst komşununki işaretin üstünde, alt komşununki altında (ortalı, küçük).
+ *  Döner: [{ slot, acc, x (glifin sol kenarı), y (perde çizgisi) }] */
+export function ornAccPos(g) {
+  const s = g.sym, a = ornAccs(s), base = ornY(g), out = [];
+  const at = (slot, y) => out.push({ slot, acc: a[slot], x: s.x - ORN_ACC_K * ACCS[a[slot]].w / 2, y });
+  const [hu, hd] = ornH(s);
+  if (a.up) at('up', base - hu - 0.18 - ORN_ACC_K * accExtent(a.up).below);
+  if (a.down) at('down', base + hd + 0.2 + ORN_ACC_K * accExtent(a.down).above);
+  return out;
+}
+/** Süslemenin (üst arızası dahil) en üst noktası */
+function ornTop(g) {
+  const up = ornAccs(g.sym).up;
+  return ornY(g) - ornH(g.sym)[0] - (up ? 0.18 + ORN_ACC_K * (accExtent(up).above + accExtent(up).below) : 0);
 }
 
 /**
@@ -518,14 +543,14 @@ export function articMarks(g) {
   const out = articNear(g);
   for (const k of ['downbow', 'upbow']) if (list.includes(k)) { // yay işareti: üstte, portenin dışında
     let top = g.hasStem && g.dir === 'up' ? g.tip - 0.2 : g.top - 0.6;
-    if (s.orn) top = Math.min(top, ornY(g) - 1.5);
+    if (s.orn) top = Math.min(top, ornTop(g) - 0.55);
     for (const m of out) if (m.above) top = Math.min(top, m.y1 - 0.35);
     const y = Math.min(-0.7, top - 0.1);
     out.push({ kind: k, x: s.x, y, above: true, y1: y - 1.0, y2: y });
   }
   if (list.includes('fermata')) {
     let top = g.hasStem && g.dir === 'up' ? g.tip - 0.2 : g.top - 0.6;
-    if (s.orn) top = Math.min(top, ornY(g) - 1.5);
+    if (s.orn) top = Math.min(top, ornTop(g) - 0.55);
     for (const m of out) if (m.above) top = Math.min(top, m.y1 - 0.35);
     const y = Math.min(-0.9, top - 0.2); // fermatanın tabanı
     out.push({ kind: 'fermata', x: s.x, y, above: true, y1: y - 1.3, y2: y });
@@ -1024,6 +1049,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         if (s.orn && ORN_GLYPHS[s.orn]) {
           const w = ORN_W[s.orn];
           body += `<path transform="translate(${f(s.x - w / 2)} ${f(ornY(geo))}) scale(0.004 -0.004)" d="${ORN_GLYPHS[s.orn]}" fill="currentColor"/>`;
+          for (const a of ornAccPos(geo)) body += `<g transform="translate(${f(a.x)} ${f(a.y)}) scale(${ORN_ACC_K})">${glyphSvg(a.acc, 0, 0)}</g>`;
         }
         for (const m of articMarks(geo)) body += articSvg(m);
         if (geo.gliss) body += glissSvg(geo.gliss, s.gliss);

@@ -4,7 +4,7 @@ import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
-import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
+import { accsFor, accLabel, accShort, ACCS, glyphSvg, ORN_AUX } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
 import { CATEGORIES, LIB_ITEMS, libRef, libMatches, libTemplates } from './writelib.js';
@@ -354,6 +354,7 @@ function symDesc(s) {
   if (s.heads) d.heads = s.heads.map(h => h.p + (h.acc ? ':' + h.acc : ''));
   if (s.graces && s.graces.length) d.graces = s.graces.length;
   if (s.orn) d.orn = s.orn;
+  if (s.ornAcc) d.ornAcc = { ...s.ornAcc };
   if (s.artic) d.artic = s.artic.join('+');
   if (s.kind) d.kind = s.kind;
   if (s.type === 'timesig') { d.num = s.num; d.den = s.den; }
@@ -739,6 +740,8 @@ function accMarksFor(staff, lay) {
   const marks = [];
   if (lay) for (const [id, g] of lay.geoms) {
     if (g.type === 'note') for (const a of g.accPos) marks.push({ target: { kind: 'note', id, p: a.p }, acc: a.acc, left: a.x, y: a.y });
+    // süsleme arızası (küçük): sapına çizgi çekilerek o da yükseltilir
+    if (g.type === 'note') for (const a of g.ornAccPos || []) marks.push({ target: { kind: 'orn', id, slot: a.slot }, acc: a.acc, left: a.x, y: a.y });
     if (g.type === 'keysig') for (const a of g.items) marks.push({ target: { kind: 'keysig', id, p: a.p }, acc: a.acc, left: a.x, y: (8 - a.p) / 2 });
   }
   pendingAcc.forEach((pa, index) => {
@@ -764,6 +767,7 @@ function contextFor(staff) {
         id, x: g.sym.x, dur: g.sym.dur, dots: g.sym.dots, beam: g.beamed ? g.sym.beam : null,
         heads: g.heads.map(h => ({ x: h.x, y: h.y, p: h.p, acc: h.acc })),
         hasStem: g.hasStem, stemDir: g.dir, tip: g.hasStem ? { x: g.stemX, y: g.tip } : null, artic: g.sym.artic || [],
+        ...(g.sym.orn && g.ornBox ? { orn: g.sym.orn, ornAcc: g.sym.ornAcc || {}, ornBox: g.ornBox } : {}),
       });
     }
   }
@@ -1358,6 +1362,7 @@ function applyOp(op, staff, strokes) {
       const s = find(t.id);
       if (!s) return [];
       if (t.kind === 'note') { const h = s.heads.find(h => h.p === t.p); if (h) h.acc = op.acc; return [s.id]; }
+      if (t.kind === 'orn') { s.ornAcc = { ...(s.ornAcc || {}), [t.slot]: op.acc }; return [s.id]; }
       if (t.kind === 'keysig') { const a = s.accs.find(a => a.p === t.p); if (a) a.acc = op.acc; }
       return [];
     }
@@ -2188,8 +2193,32 @@ function buildOrnButtons(s) {
     const w = ORN_W[o];
     b.innerHTML = `<svg viewBox="-0.2 -1.8 ${w + 0.4} 2.2" width="${Math.round((w + 0.4) * 11)}" height="26"><path transform="scale(0.004 -0.004)" d="${ORN_GLYPHS[o]}" fill="currentColor"/></svg>`;
     b.classList.toggle('on', s.orn === o);
-    b.onclick = () => editSel(x => { if (x.orn === o) delete x.orn; else x.orn = o; });
+    b.onclick = () => editSel(x => { if (x.orn === o) { delete x.orn; delete x.ornAcc; } else x.orn = o; });
     row.appendChild(b);
+  }
+  // yardımcı sesin arızası: üst komşu (işaretin üstünde), alt komşu (altında)
+  const box = $('edOrnAcc');
+  box.innerHTML = '';
+  const sys = doc.system || 'aeu';
+  for (const slot of (s.orn && ORN_AUX[s.orn]) || []) {
+    const r = document.createElement('div');
+    r.className = 'row';
+    r.innerHTML = `<span class="lbl">${slot === 'up' ? 'Üst ses' : 'Alt ses'}</span>`;
+    const cur = (s.ornAcc || {})[slot] || null;
+    for (const acc of [null, ...accsFor(sys)]) {
+      const b = document.createElement('button');
+      b.title = acc ? accLabel(acc, sys) : 'Arızasız (dizideki perde)';
+      if (acc) { const w = ACCS[acc].w; b.innerHTML = `<svg viewBox="-0.15 -2.3 ${w + 0.3} 3.8" width="${Math.round((w + 0.3) * 7)}" height="26">${glyphSvg(acc, 0, 0)}</svg>`; }
+      else b.textContent = '–';
+      b.classList.toggle('on', acc === cur);
+      b.onclick = () => editSel(x => {
+        const oa = { ...(x.ornAcc || {}) };
+        if (acc) oa[slot] = acc; else delete oa[slot];
+        if (Object.keys(oa).length) x.ornAcc = oa; else delete x.ornAcc;
+      });
+      r.appendChild(b);
+    }
+    box.appendChild(r);
   }
 }
 // ---------- artikülasyon (düzenleyici ve toplu seçim) ----------
