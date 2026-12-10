@@ -84,6 +84,14 @@ check('diğer işaretler yardımda', html.includes('<b>Diğer işaretler:</b>') 
 }
 // parti başına çalma: sessiz/tek düğmeleri, çalma göçürülmüş ve karışık olaylarla, yazarken duyulan ses
 check('sessiz ve tek düğmeleri', ['mute', 'solo'].every(a => app.includes(`data-pact="${a}" aria-pressed=`)) && app.includes("act === 'mute' || act === 'solo'"), true);
+{
+  const man = JSON.parse(readFileSync(new URL('../manifest.webmanifest', import.meta.url), 'utf8'));
+  const sw = readFileSync(new URL('../sw.js', import.meta.url), 'utf8');
+  const icons = [...man.icons.map(i => i.src), 'icons/apple-touch-icon.png', 'icons/favicon-48.png'];
+  check('uygulama simgeleri var ve önbellekte', icons.filter(f => { try { readFileSync(new URL('../' + f, import.meta.url)); return !sw.includes('./' + f); } catch { return true; } }), []);
+  check('maskeli simge ayrı dosya', man.icons.find(i => i.purpose === 'maskable').src, 'icons/icon-maskable-512.png');
+  check('sekme ve iPhone simgesi', [html.includes('href="icons/favicon-48.png"'), html.includes('href="icons/apple-touch-icon.png"')], [true, true]);
+}
 check('çalarken eş zamanlı bütün notalar işaretlenir', /timeline\.filter\(t => now >= t\.start && now < t\.end\)\.flatMap/.test(readFileSync(new URL('../js/audio.js', import.meta.url), 'utf8')), true);
 check('çalma parti karışımıyla', app.includes('let events = soundEvents(doc, expandRepeats(doc), { mix: true });'), true);
 check('yazarken duyulan ses göçürülür', /function soundingPitches\(id\)[\s\S]{0,200}soundShift\(doc, s\.staff\)/.test(app) && !/preview\(pitchesForNote/.test(app), true);
