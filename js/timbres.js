@@ -34,6 +34,17 @@ export const TIMBRES = {
   choir: { name: 'Koro (aa)', kind: 'choir' },
 };
 
+/**
+ * Gerçek kayıtlarla çalan tınılar: tını → örnek seti (sounds/<set>/). Set inene kadar ya da inemezse sentezle çalar.
+ * Kemençe için şimdilik keman kayıtları, kemençenin genizden gelen gövdesine benzeten süzgeçle (gerçek kemençe
+ * kayıtları bulununca kendi setine geçer).
+ */
+export const SAMPLE_SETS = { violin: 'violin', kemence: 'violin' };
+/** Tınıların gerektirdiği örnek setleri (tekrarsız) */
+export function setsFor(timbres) {
+  return [...new Set(Object.values(timbres || {}).map(t => SAMPLE_SETS[t]).filter(Boolean))];
+}
+
 // Türk mûsikîsi çalgıları GM'de yok: MIDI'deki yaklaşık sesinden (ney→flüt, ud→banjo) değil, kendi tınısından çalar
 const BY_INSTR = { ney: 'ney', ud: 'ud', tanbur: 'tanbur', kanun: 'kanun', kemence: 'kemence', 'klasik-keman': 'violin' };
 

@@ -1,0 +1,113 @@
+{
+ "name": "Keman (VSCO-2 CE, Solo Violin Arco Vib, f)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "notes": [
+  {
+   "file": "G3.flac",
+   "midi": 55,
+   "cents": -1.1,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "A3.flac",
+   "midi": 57,
+   "cents": -2.3,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "C4.flac",
+   "midi": 60,
+   "cents": 8.0,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "E4.flac",
+   "midi": 64,
+   "cents": 1.2,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "G4.flac",
+   "midi": 67,
+   "cents": 2.3,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "A4.flac",
+   "midi": 69,
+   "cents": 15.1,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "C5.flac",
+   "midi": 72,
+   "cents": 2.8,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "E5.flac",
+   "midi": 76,
+   "cents": 15.2,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "G5.flac",
+   "midi": 79,
+   "cents": 3.4,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "A5.flac",
+   "midi": 81,
+   "cents": 2.8,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "C6.flac",
+   "midi": 84,
+   "cents": -10.4,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "E6.flac",
+   "midi": 88,
+   "cents": 12.7,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "G6.flac",
+   "midi": 91,
+   "cents": 10.2,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "A6.flac",
+   "midi": 93,
+   "cents": 11.8,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "C7.flac",
+   "midi": 96,
+   "cents": -3.4,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  }
+ ]
+}
