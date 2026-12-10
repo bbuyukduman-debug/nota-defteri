@@ -67,3 +67,67 @@ export function performNotes(events, tempo, fromTime = 0) {
   });
   return { notes, timeline, tm, fromSec };
 }
+
+// ---------- metronom ----------
+/**
+ * Bir vuruşun süresi (♩ cinsinden) ölçü işaretine göre: 6/8 ve 12/8'de noktalı dörtlük (Batı'da 9/8 de);
+ * Türk mûsikîsindeki aksak 9/8 ve öteki ölçülerde paydanın birimi.
+ */
+export function beatUnit(num, den, system = 'aeu') {
+  const unit = 4 / (den || 4);
+  if (den >= 8 && (num === 6 || num === 12 || (num === 9 && system === 'west'))) return unit * 3;
+  return unit;
+}
+
+/**
+ * Metronom tıkları: [{ start (sn), strong }]. Ölçü çizgileri vuruşları sıfırlar (eksik ölçü sonuna hizalanır);
+ * ölçünün ilk vuruşu güçlü. fromTime'dan önceki tıklar atlanır, saniyeler performNotes ile aynı başlangıçtan sayılır.
+ */
+export function clickTimes(events, tempo, fromTime = 0, opts = {}) {
+  const system = opts.system || 'aeu';
+  const tm = timeMap(events, tempo);
+  if (!events.length) return [];
+  const i0 = events.findIndex(ev => ev.time >= fromTime - 1e-6);
+  const fromSec = i0 >= 0 ? tm.sec[i0] : 0;
+  const last = events[events.length - 1];
+  const endBeat = last.time + last.beats;
+  // vuruş → saniye (o andaki olayın temposuyla)
+  let ptr = 0; // vuruşlar artan sırada sorulur
+  const secAt = b => {
+    while (ptr + 1 < events.length && events[ptr + 1].time <= b + 1e-9) ptr++;
+    return tm.sec[ptr] + (b - events[ptr].time) * tm.spb[ptr];
+  };
+  const sigs = events.filter(e => e.kind === 'timesig').map(e => ({ time: e.time, num: e.num, den: e.den })).sort((a, b) => a.time - b.time);
+  const sigAt = b => { let s = { num: 4, den: 4 }; for (const x of sigs) if (x.time <= b + 1e-6) s = x; return s; };
+  const bars = [...new Set(events.filter(e => e.kind === 'bar').map(e => +e.time.toFixed(6)))].filter(t => t > 1e-6 && t < endBeat - 1e-6).sort((a, b) => a - b);
+  const edges = [0, ...bars, endBeat];
+  const out = [];
+  for (let k = 0; k + 1 < edges.length; k++) {
+    const a = edges[k], b = edges[k + 1];
+    if (b - a < 1e-6) continue;
+    const sig = sigAt(a), unit = beatUnit(sig.num, sig.den, system);
+    const full = sig.num * 4 / (sig.den || 4);
+    const beats = [];
+    if (k === 0 && bars.length && b - a < full - 1e-6) {
+      // eksik ilk ölçü (anacrusis): vuruşlar ölçü sonuna göre sayılır
+      for (let t = b - unit; t >= a - 1e-6; t -= unit) beats.unshift({ t, strong: false });
+    } else {
+      for (let t = a, n = 0; t < b - 1e-6; t += unit, n++) beats.push({ t, strong: n === 0 });
+    }
+    for (const x of beats) if (x.t >= fromTime - 1e-6) out.push({ start: secAt(x.t) - fromSec, strong: x.strong });
+  }
+  return out;
+}
+
+/** Giriş sayımı: fromTime'daki ölçü işaretiyle bir ölçü. Döndürür: { sec, clicks: [{ start, strong }] } (start sayımın başından) */
+export function countInClicks(events, tempo, fromTime = 0, opts = {}) {
+  const system = opts.system || 'aeu';
+  let sig = { num: 4, den: 4 };
+  for (const e of events) if (e.kind === 'timesig' && e.time <= fromTime + 1e-6) sig = e;
+  const ev = events.find(e => e.time >= fromTime - 1e-6) || events[0];
+  const spb = 60 / ((ev && ev.tempo) || tempo);
+  const unit = beatUnit(sig.num, sig.den, system), full = sig.num * 4 / (sig.den || 4);
+  const clicks = [];
+  for (let t = 0, n = 0; t < full - 1e-6; t += unit, n++) clicks.push({ start: t * spb, strong: n === 0 });
+  return { sec: full * spb, clicks };
+}

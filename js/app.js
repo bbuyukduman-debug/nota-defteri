@@ -58,7 +58,7 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -2978,7 +2978,7 @@ function startPlayback(fromId = null) {
         if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
       }
     }
-  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats, timbres: timbreMap(doc) });
+  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats, timbres: timbreMap(doc), metronome: settings.metronome, countIn: settings.countIn, system: doc.system || 'aeu' });
   if (loopBeats) toast('Döngü çalınıyor — durdurmak için ■');
   const origStop = stopPlayback;
   stopPlayback = () => { origStop(); btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); };
@@ -3060,6 +3060,8 @@ function syncMenu() {
   $('courtesy').checked = !!doc.courtesy;
   $('verseNums').checked = !!doc.verseNums;
   $('sound').checked = settings.sound;
+  $('metronome').checked = !!settings.metronome;
+  $('countIn').checked = !!settings.countIn;
   $('finger').checked = settings.finger;
 }
 function saveSettings() { store.set('nd.settings', veri ? veri.stash.settings : settings); } // oturumda kullanıcının kendi ayarları korunur
@@ -3090,6 +3092,8 @@ $('respaceBtn').onclick = () => {
   toast('Notalar süreye göre dizildi (geri alınabilir)');
 };
 $('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };
+$('metronome').onchange = () => { settings.metronome = $('metronome').checked; saveSettings(); };
+$('countIn').onchange = () => { settings.countIn = $('countIn').checked; saveSettings(); };
 $('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };
 $('helpBtn').onclick = () => { $('menu').close(); $('help').showModal(); };
 

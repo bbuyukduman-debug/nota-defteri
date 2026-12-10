@@ -1,6 +1,6 @@
 // Web Audio ile çevrimdışı ses: her parti çalgısının sentez tınısıyla çalar (timbres.js). İndirilen örnek yok.
 // Perdeler kesirli MIDI sayısıdır (koma sesleri), osilatörlerde ve tel dalgalarında tam Hz'e çevrilir.
-import { timeMap, performNotes } from './perform.js';
+import { timeMap, performNotes, clickTimes, countInClicks } from './perform.js';
 import { TIMBRES, PLUCK, pluckWave, pluckPeriod, legatoLines } from './timbres.js';
 export { timeMap };
 
@@ -403,6 +403,25 @@ function voice(midi, start, dur, vel = 0.8, glide = null, timbre = 'piano', dest
   return v;
 }
 
+/** Metronom tıkı: kısa, tahta benzeri vuruş; ölçü başı daha tiz ve güçlü */
+export function renderClick(c, dest, start, strong = false) {
+  const o = c.createOscillator(), g = c.createGain();
+  o.type = 'triangle';
+  o.frequency.setValueAtTime(strong ? 1760 : 1320, start);
+  o.frequency.exponentialRampToValueAtTime(strong ? 1200 : 900, start + 0.04);
+  g.gain.setValueAtTime(0.0001, start);
+  g.gain.exponentialRampToValueAtTime(strong ? 0.9 : 0.55, start + 0.002);
+  g.gain.exponentialRampToValueAtTime(0.0001, start + 0.06);
+  o.connect(g).connect(dest);
+  o.start(start); o.stop(start + 0.08);
+  return { srcs: [o], out: g };
+}
+function click(start, strong, dest) {
+  const v = renderClick(ctx, dest, start, strong);
+  active.push(v);
+  v.srcs[0].onended = () => { active = active.filter(a => a !== v); };
+}
+
 /** Tek nota/akor hemen çal (yazarken geri bildirim); timbre: partinin tınısı */
 export function preview(midis, seconds = 0.5, timbre = 'piano') {
   ensureAudio();
@@ -413,20 +432,32 @@ export function preview(midis, seconds = 0.5, timbre = 'piano') {
 /**
  * events: buildEvents çıktısı; onTick(symIds) çalan sembolleri bildirir.
  * opts.timbres: parti id → tını (timbres.js timbreMap); partisi olmayan notalar piyanoyla çalar.
+ * opts.metronome: vuruşlarda tık; opts.countIn: çalmadan önce bir ölçü sayım; opts.system: 'aeu' | 'west' (vuruş birimi).
  * Döndürür: stop()
  */
 export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}) {
   ensureAudio();
   const perf = performNotes(events, tempo, fromTime);
   const tm = perf.tm;
-  const t0 = ctx.currentTime + 0.1;
+  const sysOpt = { system: opts.system };
+  const pre = opts.countIn ? countInClicks(events, tempo, fromTime, sysOpt) : null;
+  const t00 = ctx.currentTime + 0.1;
+  const t0 = t00 + (pre ? pre.sec : 0);
+  const clicks = opts.metronome ? clickTimes(events, tempo, fromTime, sysOpt) : [];
   const timbres = opts.timbres || {};
   // çok partili eserde partiler toplamı taşmasın: parti sayısına göre kısılır
   const nParts = new Set(perf.notes.map(n => n.part)).size;
   const bus = ctx.createGain();
   bus.gain.value = Math.min(1, 1.6 / Math.sqrt(Math.max(1, nParts)));
   bus.connect(master);
+  const clickBus = ctx.createGain();
+  clickBus.gain.value = 0.35;
+  clickBus.connect(master);
+  if (pre) for (const k of pre.clicks) click(t00 + k.start, k.strong, clickBus);
   let timeline = [];
+  // döngü: geçiş bitmeden bir sonrakini kesintisiz zamanla
+  const loopBeats = opts.loopBeats || 0;
+  const loopSec = loopBeats ? tm.end : 0; // döngü: bir geçişin süresi (olaylar döngünün başından başlar)
   // bir geçişi (offset saniye sonra) zamanla
   const schedule = offset => {
     const base = t0 + offset;
@@ -435,11 +466,9 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
       const path = ln.notes.slice(1).map(m => ({ t: base + m.start, midi: m.midi, vel: m.vel }));
       voice(n.midi, base + n.start, ln.end - n.start, n.vel, n.glide, t, bus, path);
     }
+    for (const k of clicks) if (!loopBeats || k.start < loopSec - 1e-3) click(base + k.start, k.strong, clickBus);
     for (const t of perf.timeline) timeline.push({ start: base + t.start, end: base + t.end, ids: t.ids });
   };
-  // döngü: geçiş bitmeden bir sonrakini kesintisiz zamanla
-  const loopBeats = opts.loopBeats || 0;
-  const loopSec = loopBeats ? tm.end : 0; // döngü: bir geçişin süresi (olaylar döngünün başından başlar)
   let passes = 0;
   schedule(0); passes = 1;
   if (loopBeats) { schedule(loopSec); passes = 2; }
@@ -470,7 +499,7 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
       v.srcs.forEach(o => { try { o.stop(now + 0.15); } catch (e) { /* zaten durdu */ } });
     }
     active = [];
-    setTimeout(() => { try { bus.disconnect(); } catch (e) { /* */ } }, 400);
+    setTimeout(() => { try { bus.disconnect(); clickBus.disconnect(); } catch (e) { /* */ } }, 400);
     onTick([]);
   }
   return stop;
