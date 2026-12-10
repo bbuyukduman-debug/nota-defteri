@@ -486,6 +486,11 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
       let sym;
       if (isRest || p === null) {
         sym = place({ id: nid(), type: 'rest', staff: line, x, dur, dots });
+        // bütün ölçülük sus: measure="yes" ya da (Sibelius) süresi dörtlük sayısından farklı tam sus (3/4'te 3 vuruş).
+        // Süresi ölçü işaretinden alınır; yoksa 3/4'te 4 vuruş sayılıp ölçü taşıyordu (otomatik çizgiler birikiyordu)
+        const restEl = kid(el, 'rest');
+        const q = num(el, 'duration') / divisions;
+        if (isRest && !kid(el, 'time-modification') && (restEl.attrs.measure === 'yes' || (dur === 'w' && !dots && q > 0 && Math.abs(q - 4) > 1e-6))) { sym.dur = 'w'; sym.dots = 0; sym.measure = true; }
         lastNote = null;
       } else {
         sym = place({ id: nid(), type: 'note', staff: line, x, heads: [{ p, acc }], dur, dots });
@@ -561,7 +566,15 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
       // n'leme (3:2, 5:4, 6:4 …)
       const tm = kid(el, 'time-modification');
       const tn = tm ? num(tm, 'actual-notes') : 0;
-      if (tm && tn >= 2 && tn <= 9 && num(tm, 'normal-notes') >= 1) {
+      // iki nota arası tremolo (Sibelius: 2:1 n'lemeli iki tam nota): n'leme değil, her nota gerçek süresinde (yarımlık).
+      // n'leme sayılınca ölçü 3 katı uzuyordu
+      const trem2 = tm && kids(kid(kid(el, 'notations') || { children: [] }, 'ornaments') || { children: [] }, 'tremolo').some(t => t.attrs.type === 'start' || t.attrs.type === 'stop');
+      if (trem2) {
+        const q = num(el, 'duration') / divisions;
+        const fit = [['w', 0, 4], ['h', 1, 3], ['h', 0, 2], ['q', 1, 1.5], ['q', 0, 1], ['8', 1, 0.75], ['8', 0, 0.5], ['16', 0, 0.25], ['32', 0, 0.125]].find(([, , b]) => Math.abs(b - q) < 1e-6);
+        if (fit) { sym.dur = fit[0]; sym.dots = fit[1]; }
+        tupletId = null;
+      } else if (tm && tn >= 2 && tn <= 9 && num(tm, 'normal-notes') >= 1) {
         const startHere = kids(kid(el, 'notations') || { children: [] }, 'tuplet').some(t => t.attrs.type === 'start');
         if (!tupletId || tupletCount >= tn || startHere) { tupletId = 't' + id++; tupletCount = 0; }
         sym.tuplet = tupletId; tupletCount++;

@@ -1,5 +1,5 @@
 // Ölçü süresi denetimi ve hatırlatma (courtesy) arızaları. Yalnız okur; belgeyi değiştirmez.
-import { buildEvents, isHeaderKeysig, SPANS, isMultiDoc, staffView, scoreEvents, DUR_BEATS } from './model.js';
+import { buildEvents, isHeaderKeysig, SPANS, isMultiDoc, staffViews, scoreEvents, DUR_BEATS } from './model.js';
 
 const EPS = 1e-6;
 
@@ -11,7 +11,12 @@ const EPS = 1e-6;
  */
 export function checkMeasures(doc, events) {
   // çok partili eserde her porte ayrı denetlenir (ölçüler porte sırasıyla art arda)
-  if (!events && isMultiDoc(doc)) return eachStaff(doc, v => checkMeasures(v));
+  if (!events && isMultiDoc(doc)) {
+    // şeritlerin olayları partisyon olaylarından (dolgusuz): aynı çizimde ölçü numaraları da bunları kullanır
+    const se = scoreEvents(doc);
+    const lane = doc.staves.map((_, k) => se.lanes.findIndex(l => l.staff === k && l.voice === 1));
+    return eachStaff(doc, (v, k) => checkMeasures(v, se.lstreams[lane[k]].filter(e => !e.pad)), lane.map(i => se.lviews[i]));
+  }
   events = events || buildEvents(doc);
   const measures = [];
   let expected = null;
@@ -72,10 +77,10 @@ export function checkMeasures(doc, events) {
 }
 
 /** Çok partili eserde işlevi her portenin görünümünde çalıştırıp ölçü kayıtlarını gerçek portelere taşır */
-function eachStaff(doc, fn) {
+function eachStaff(doc, fn, views = staffViews(doc, doc.staves.map((_, k) => ({ staff: k, voice: 1 })))) {
   const out = [];
   doc.staves.forEach((_, k) => {
-    for (const m of fn(staffView(doc, k))) {
+    for (const m of fn(views[k], k)) {
       // portenin ilk ölçüsü boş geçildiyse sonraki eksik ölçü anacrusis değildir
       if (m.status === 'pickup' && m.segs[0] && m.segs[0].fromBar != null) m.status = 'under';
       m.staff = k;
@@ -114,7 +119,8 @@ export function courtesyAccs(doc, events) {
   const out = new Map();
   if (!doc.courtesy) return out;
   if (!events && isMultiDoc(doc)) { // her porte kendi ölçü belleğiyle
-    doc.staves.forEach((_, k) => { for (const [id, a] of courtesyAccs(staffView(doc, k))) out.set(id, a); });
+    const views = staffViews(doc, doc.staves.map((_, k) => ({ staff: k, voice: 1 })));
+    doc.staves.forEach((_, k) => { for (const [id, a] of courtesyAccs(views[k])) out.set(id, a); });
     return out;
   }
   events = events || buildEvents(doc);
@@ -284,11 +290,13 @@ function autoBarlinesMulti(doc, newId) {
     // portelerin dizilen sembolleri zamanlarıyla (anahtar değişikliği sonraki sembolün zamanını alır)
     const byId = new Map(doc.symbols.map(s => [s.id, s]));
     // şerit başına (2. ses ayrı şerittir); kaydırma portenin bütün sembollerini kapsar
+    const clefsOf = new Map(); // porte → anahtar değişiklikleri (her şerit için bütün semboller taranmasın)
+    for (const s of doc.symbols) if (s.type === 'clef') { if (!clefsOf.has(s.staff)) clefsOf.set(s.staff, []); clefsOf.get(s.staff).push(s); }
     const lrows = streams.map((evs, i) => {
       const k = lanes[i].staff;
       const out = [];
       for (const e of evs) if (!e.pad && e.kind !== 'bar' && !(i > 0 && e.kind === 'timesig')) for (const v of e.syms) { const s = byId.get(v.id); if (s) out.push({ s, t: e.time }); }
-      if (lanes[i].voice === 1) for (const s of doc.symbols) if (s.type === 'clef' && s.staff === k) { const n = out.filter(o => o.s.x > s.x).sort((a, b) => a.s.x - b.s.x)[0]; out.push({ s, t: n ? n.t : Infinity }); }
+      if (lanes[i].voice === 1) for (const s of clefsOf.get(k) || []) { const n = out.filter(o => o.s.x > s.x).sort((a, b) => a.s.x - b.s.x)[0]; out.push({ s, t: n ? n.t : Infinity }); }
       return out;
     });
     const rows = doc.staves.map((_, k) => lrows.filter((_, i) => lanes[i].staff === k).flat());
