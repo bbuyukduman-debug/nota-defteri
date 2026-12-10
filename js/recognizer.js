@@ -1542,6 +1542,20 @@ function mergeHeads(heads) {
 
 /** Kalın kiriş: kalem ileri geri götürülerek (dolgu gibi) çekilmiş ince uzun bant. Düz sayılmaz (yol uzun) ama kiriştir. */
 const thinBand = p => p.box.w >= 1.2 && p.box.h <= Math.max(0.45, 0.12 * p.box.w);
+/** Ucunda kanca kalmış ya da ucundan geri dönülmüş uzun düz çizgi (Apple kaydı K-BHZ3 10.12: kiriş böyle çekilmiş):
+ *  en sol ile en sağ nokta arasındaki gövde düz ve yay gibi sehimsiz */
+function hookedBeam(p) {
+  if (p.kind !== 'curve' || p.box.w < 1.5 || p.pts.length < 10) return false;
+  let i = 0, j = 0;
+  p.pts.forEach((q, k) => { if (q.x < p.pts[i].x) i = k; if (q.x > p.pts[j].x) j = k; });
+  const mid = p.pts.slice(Math.min(i, j), Math.max(i, j) + 1);
+  if (mid.length < 5) return false;
+  const a = mid[0], b = mid[mid.length - 1], chord = Math.hypot(b.x - a.x, b.y - a.y);
+  let len = 0, sag = 0;
+  for (let i = 1; i < mid.length; i++) len += Math.hypot(mid[i].x - mid[i - 1].x, mid[i].y - mid[i - 1].y);
+  for (const q of mid) sag = Math.max(sag, Math.abs((b.x - a.x) * (a.y - q.y) - (a.x - q.x) * (b.y - a.y)) / chord);
+  return chord / len >= 0.95 && sag <= Math.max(0.15, 0.05 * chord);
+}
 /** Çizginin sol ve sağ ucu: ileri geri çekilmiş çizgide başlangıç/bitiş değil en soldaki ve en sağdaki nokta */
 function lineEnds(p) {
   const a = p.pts[0], b = p.pts[p.pts.length - 1];
@@ -1680,6 +1694,13 @@ function stemFitsLoose(stem, head) {
   const tx = top && stem.box.w > 0.5 ? Math.max(sx, top.x) : sx;
   if (stem.box.minY >= hb.minY - 0.6 && stem.box.minY <= hb.maxY + 1.0 && stem.box.maxY > hb.maxY + 1.0 &&
     tx >= hb.minX - 1.0 && sx <= hb.cx + 0.3) return 'down';
+  // başın sağ yanından aşağı inen sap (yukarı saplı nota gibi sağda ama aşağı çekilmiş; Apple kaydı K-BHZ3 10.12):
+  // sapın tepesi başın hizasında ya da hemen altında olmalı
+  if (stem.box.minY >= hb.minY - 0.3 && stem.box.minY <= hb.maxY + 0.4 && stem.box.maxY > hb.maxY + 1.2 &&
+    sx > hb.cx && sx <= hb.maxX + 0.25) return 'down';
+  // dolu başın sol yanından yukarı çıkan sap (aynı kayıt); bemol karışmasın diye yalnız dolu (karalanmış) başta
+  if (head.filled && stem.box.maxY >= hb.minY - 0.4 && stem.box.maxY <= hb.cy + 0.2 && stem.box.minY < hb.minY - 1.2 &&
+    sx >= hb.minX - 0.3 && sx < hb.cx - 0.15) return 'up';
   return null;
 }
 
@@ -1739,7 +1760,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // kısa sap (≈ 1–1,4 aralık) da sap olabilir: ancak bir başın sağında/üstünde duruyorsa (aşağıda stemFits)
   // üstünden geri dönülmüş (iki kez çekilmiş) ince dik çizgi de sap: düz sayılmadığı için "kıvrım" diye ayrılır
   const vlines = prims.filter(p => p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w) ||
-    (p.kind === 'curve' && p.box.h >= 1.4 && p.box.w <= 0.45 && p.box.w <= 0.28 * p.box.h));
+    (p.kind === 'curve' && p.box.h >= 1.4 && p.box.w <= 0.45 && p.box.w <= 0.3 * p.box.h));
+  // kısa, ucu kıvrık sap (≈ 1–1,4 aralık): yalnız ikinci geçişte, boşta kalan başa gevşek eşleşirse sap olur (Apple kaydı K-BHZ3 10.12)
+  const shortCurves = prims.filter(p => p.kind === 'curve' && p.box.h >= 1.0 && p.box.h < 1.4 && p.box.w <= 0.5 && p.box.w <= 0.4 * p.box.h && p.f.straight >= 0.55);
   const stems = [];
   const headStem = new Map();
 
@@ -1799,7 +1822,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   }
 
   // ikinci geçiş: başla sapı arasında küçük boşluk bırakılmış (ayrı hamlelerde) — boşta kalan baş ve sap eşleşir
-  for (const v of vlines) {
+  for (const v of vlines.concat(stems.length ? shortCurves : [])) {
     if (used.has(v) || v.box.h > 3.9 || (v.box.minY < 0.2 && v.box.maxY > 3.8)) continue; // porteyi boydan geçen: ölçü çizgisi
     const free = heads.filter(h => !headStem.has(h));
     let pick = null, dir = null;
@@ -1851,16 +1874,17 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // Yakın yazılmış notalarda kiriş kısadır: uzunluk sınırı yok, en az iki sapa değmesi yeterli.
   const beams = [], stubs = [];
   // kiriş bölgesi: sap ucundan başa doğru en çok 2,6 aralık, ama nota başına değmeyecek kadar uzakta
-  const inBeamZone = (s, y) => {
+  // out: kirişin sap ucunun dışında kalabileceği en büyük uzaklık
+  const inBeamZone = (s, y, out = 0.8) => {
     const ht = Math.min(...s.heads.map(h => h.box.minY)), hb = Math.max(...s.heads.map(h => h.box.maxY));
-    return s.dir === 'up' ? y > s.tip.y - 0.8 && y < Math.min(s.tip.y + 2.6, ht - 0.25) : y < s.tip.y + 0.8 && y > Math.max(s.tip.y - 2.6, hb + 0.25);
+    return s.dir === 'up' ? y > s.tip.y - out && y < Math.min(s.tip.y + 2.6, ht - 0.25) : y < s.tip.y + out && y > Math.max(s.tip.y - 2.6, hb + 0.25);
   };
   const lineOf = p => {
     const [l, r] = lineEnds(p);
     return { l, r, y: x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x) };
   };
   const beamCand = p => !used.has(p) && ['hline', 'diag', 'curve', 'restbar'].includes(p.kind) && p.box.w >= 0.45 &&
-    !(p.kind === 'curve' && p.f.straight < 0.75 && !thinBand(p)) && p.box.h < Math.max(0.9, 0.7 * p.box.w);
+    !(p.kind === 'curve' && p.f.straight < 0.75 && !thinBand(p) && !hookedBeam(p)) && p.box.h < Math.max(0.9, 0.7 * p.box.w);
   // kalem kayıp sap olağandışı uzamışsa (başından ~5 aralıktan çok) ve kiriş çizgileri sapı olağan boyda kesiyorsa,
   // sapın ucu en dıştaki kirişin hizasıdır (Samsung kaydı 08.12: sap 10 aralık aşağı kaymış, kirişler ortada kalmıştı)
   for (const s of stems) {
@@ -1885,7 +1909,27 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     if (!beamCand(p)) continue;
     const L = lineOf(p);
     const m = p.box.w < 1.6 ? 0.6 : 1.0; // uç payı: kısa çizgide dar (komşu sapa taşmasın)
-    const hit = stems.filter(s => s.tip.x >= L.l.x - m && s.tip.x <= L.r.x + m && inBeamZone(s, L.y(Math.max(L.l.x, Math.min(L.r.x, s.tip.x)))));
+    // yana kaymış kısa kiriş (öbür ucu son sapı belirgin aşıyor): bu uçta dışarıda kalan sap, çizginin ucu içerideki
+    // komşu sapa ondan daha yakınsa değmez (ör. sekizlik + iki onaltılık: ikinci kiriş sekizliğe taşmasın)
+    const lx = Math.min(L.l.x, p.box.minX), rx = Math.max(L.r.x, p.box.maxX);
+    const beyondOk = s => {
+      const ins = t => t.tip.x >= lx - 0.3 && t.tip.x <= rx + 0.3;
+      if (ins(s)) return true;
+      const inner = stems.filter(ins).map(t => t.tip.x);
+      if (!inner.length) return true;
+      const left = s.tip.x < lx, gap = left ? lx - s.tip.x : s.tip.x - rx;
+      const near = left ? Math.min(...inner) : Math.max(...inner), far = left ? Math.max(...inner) : Math.min(...inner);
+      const overshoot = left ? rx - far : far - lx;
+      return !(gap >= 0.5 * Math.abs(near - s.tip.x) && overshoot >= 0.5);
+    };
+    const hitAt = out => stems.filter(s => s.tip.x >= L.l.x - m && s.tip.x <= L.r.x + m && beyondOk(s) && inBeamZone(s, L.y(Math.max(L.l.x, Math.min(L.r.x, s.tip.x))), out));
+    let hit = hitAt(0.8);
+    // kısa saplarla yazan el: kiriş sap uçlarının ~1–2 aralık dışından, saplara hiç değmeden çekilir; ikinci kiriş daha da dışta
+    // (Apple kaydı K-BHZ3 10.12). Uzun çizgi aynı yöndeki en az iki sapın ucunun dışından geçiyorsa yine kiriştir.
+    if (p.box.w >= 1.2) {
+      const loose = hitAt(2.2);
+      if (loose.length >= 2 && loose.length > hit.length && loose.every(s => s.dir === loose[0].dir)) hit = loose;
+    }
     // kısa çizgi tek sapa değiyorsa: komşu sapa olan aralığın en az %75'ini kaplıyorsa iki notanın kirişidir
     // (komşu sapa varmadan bırakılmış), daha kısaysa tek notanın kanca kirişi
     if (hit.length === 1) {
@@ -1895,6 +1939,15 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       if (nb && p.box.w >= 0.75 * Math.abs(nb.tip.x - h.tip.x) && inBeamZone(nb, L.y(nb.tip.x))) hit.push(nb);
     }
     // eğik çekilen kiriş ucunda kısa kalmış sapın ucunu ~1,4 aralığa kadar aşabilir (sap kirişe varmamış)
+    // ikinci kiriş son sapa varmadan bırakılmış: son sapı aşıp sonraki sapa olan aralığın yarısına yakınını kaplıyorsa o sapa da değer
+    if (hit.length >= 2 && p.box.w >= 1.2) {
+      const last = hit.reduce((a, s) => (s.tip.x > a.tip.x ? s : a)), first = hit.reduce((a, s) => (s.tip.x < a.tip.x ? s : a));
+      const side = (from, dx) => stems.filter(t => !hit.includes(t) && t.dir === from.dir && Math.sign(t.tip.x - from.tip.x) === dx)
+        .sort((a, b) => Math.abs(a.tip.x - from.tip.x) - Math.abs(b.tip.x - from.tip.x))[0];
+      const nr = side(last, 1), nl = side(first, -1);
+      if (nr && L.r.x - last.tip.x >= 0.45 * (nr.tip.x - last.tip.x) && inBeamZone(nr, L.r.y, 2.2)) hit.push(nr);
+      if (nl && first.tip.x - L.l.x >= 0.45 * (first.tip.x - nl.tip.x) && inBeamZone(nl, L.l.y, 2.2)) hit.push(nl);
+    }
     if (hit.length >= 1) {
       for (const s of stems) {
         if (hit.includes(s) || s.dir !== hit[0].dir) continue;
@@ -1909,7 +1962,8 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // ana kiriş (sap uçlarına en yakın, en dıştaki çizgi) grubun tamamını kapsar; el yazısında kısa kalmış olabilir
   if (full.length >= 2) {
     const group = [...new Set(full.flatMap(b => b.hit))];
-    const outer = b => b.hit.reduce((a, s) => a + Math.abs(b.L.y(s.tip.x) - s.tip.y), 0) / b.hit.length;
+    // en dıştaki: başlardan en uzak (yönlü uzaklık; kirişler sap uçlarının dışına çekilmiş olabilir, Apple kaydı K-BHZ3 10.12)
+    const outer = b => b.hit.reduce((a, s) => a + (s.dir === 'up' ? b.L.y(s.tip.x) - s.tip.y : s.tip.y - b.L.y(s.tip.x)), 0) / b.hit.length;
     const main = full.slice().sort((a, b) => outer(a) - outer(b))[0];
     const sameDir = group.every(s => s.dir === group[0].dir);
     if (sameDir) main.hit = group;
