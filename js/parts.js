@@ -251,3 +251,46 @@ export function removeGroup(doc, i) {
   doc.groups.splice(i, 1);
   return true;
 }
+
+// ---------- çalma: parti başına ses ----------
+const hasParts = doc => !!doc && Array.isArray(doc.parts) && doc.parts.length > 0 && doc.layout === 'scroll' && !doc.print;
+/** Portenin duyulan sese göçürmesi (yarım ses): göçüren çalgılarda yazılan + bu = duyulan; partisiz eserde 0 */
+export function soundShift(doc, staff) {
+  return hasParts(doc) ? partTranspose(partOf(doc, staff || 0)).chromatic : 0;
+}
+/** Partinin çalgı sesi (General MIDI program numarası, 0'dan) */
+export function partProgram(part) {
+  if (!part) return 0;
+  if (part.program != null) return part.program;
+  const p = instrument(part.instr).program;
+  return p != null ? p : 0;
+}
+/** Partinin çalarken susup susmadığı: sessize alınmışsa ya da başka bir parti tek çalınıyorsa */
+export function partSilent(doc, part) {
+  if (!part || !hasParts(doc)) return false;
+  return !!part.mute || (doc.parts.some(p => p.solo) && !part.solo);
+}
+/**
+ * Çalınacak olaylar (expandRepeats/buildEvents çıktısından kopya): her olaya partisi (ev.part) eklenir, göçüren
+ * çalgıların perdeleri duyulan sese çevrilir (notalar belgede yazıldığı gibi kalır). opts.mix: sessize alınan ya da
+ * tek çalınmayan partilerin notaları susar (sus olur; çalan notanın işaretlenmesi sürer). Partisiz eserde olduğu gibi.
+ */
+export function soundEvents(doc, events, opts = {}) {
+  if (!hasParts(doc)) return events;
+  return events.map(ev => {
+    const part = partOf(doc, ev.staff || 0);
+    if (!part) return ev;
+    const out = { ...ev, part: part.id };
+    if (ev.kind !== 'note') return out;
+    if (opts.mix && partSilent(doc, part)) { out.kind = 'rest'; out.pitches = []; delete out.graces; out.muted = true; return out; }
+    const c = partTranspose(part).chromatic;
+    if (!c) return out;
+    out.pitches = ev.pitches.map(p => {
+      const q = { ...p, midi: p.midi + c };
+      for (const f of ['up', 'down', 'glideTo']) if (p[f] != null) q[f] = p[f] + c;
+      return q;
+    });
+    if (ev.graces) out.graces = ev.graces.map(g => ({ ...g, midi: g.midi + c }));
+    return out;
+  });
+}

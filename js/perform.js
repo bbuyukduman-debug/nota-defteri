@@ -20,7 +20,7 @@ export function timeMap(events, tempo) {
 
 /**
  * Çalınacak sesler. fromTime (vuruş) öncesindeki olaylar atlanır; saniyeler fromTime'daki olaydan başlar.
- * Döndürür: { notes: [{ midi, start, dur, vel, glide, ei }], timeline: [{ start, end, ids }], tm, fromSec }
+ * Döndürür: { notes: [{ midi, start, dur, vel, glide, ei, part }], timeline: [{ start, end, ids }], tm, fromSec }
  * glide: { to, from } — süresinin from kesrinden sonra hedef perdeye (to) kayar.
  */
 export function performNotes(events, tempo, fromTime = 0) {
@@ -28,7 +28,7 @@ export function performNotes(events, tempo, fromTime = 0) {
   const i0 = events.findIndex(ev => ev.time >= fromTime - 1e-6);
   const fromSec = i0 >= 0 ? tm.sec[i0] : 0;
   const notes = [], timeline = [];
-  const add = (ei, midi, start, dur, vel, glide = null) => notes.push({ midi, start, dur, vel, glide, ei });
+  const add = (ei, midi, start, dur, vel, glide = null) => notes.push({ midi, start, dur, vel, glide, ei, part: events[ei].part });
   events.forEach((ev, ei) => {
     if (ev.time < fromTime - 1e-6) return;
     const spb = tm.spb[ei], vel0 = ev.vel != null ? ev.vel : 0.8;

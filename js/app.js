@@ -1,7 +1,7 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
 import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal } from './model.js';
-import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS } from './parts.js';
+import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg } from './accidentals.js';
@@ -614,6 +614,8 @@ function fillParts() {
     <span class="pbtns"><button type="button" data-pact="up" title="Yukarı"${i === 0 ? ' disabled' : ''}>▲</button><button type="button" data-pact="down" title="Aşağı"${i === parts.length - 1 ? ' disabled' : ''}>▼</button>
     <button type="button" data-pact="hide" aria-pressed="${!!p.hidden}"${parts.length < 2 ? ' disabled' : ''}>${p.hidden ? 'Göster' : 'Gizle'}</button>
     <button type="button" data-pact="focus"${parts.length < 2 ? ' disabled' : ''}>${parts.length > 1 && onlyShown(p.id) ? 'Hepsi' : 'Odakla'}</button>
+    <button type="button" data-pact="mute" aria-pressed="${!!p.mute}" title="Çalarken sessiz"${parts.length < 2 ? ' disabled' : ''}>Sessiz</button>
+    <button type="button" data-pact="solo" aria-pressed="${!!p.solo}" title="Yalnız tek çalınanlar duyulur"${parts.length < 2 ? ' disabled' : ''}>Tek</button>
     <button type="button" data-pact="del" class="danger"${parts.length < 2 ? ' disabled' : ''}>Sil</button></span></div>`).join('');
   $('groupRows').innerHTML = (doc.groups || []).map((g, i) => `<div class="grow" data-group="${i}">
     <select data-gf="kind" aria-label="Ayraç">${GROUP_KINDS.map(k => `<option value="${k.id}"${k.id === g.kind ? ' selected' : ''}>${k.name}</option>`).join('')}</select>
@@ -657,6 +659,7 @@ $('partRows').addEventListener('click', async e => {
   if (act === 'up' || act === 'down') partEdit(() => movePart(doc, id, i + (act === 'up' ? -1 : 1)));
   else if (act === 'hide') partEdit(() => setHidden(doc, id, !p.hidden) || (toast('En az bir parti görünmeli'), false));
   else if (act === 'focus') partEdit(() => { focusPart(doc, id); });
+  else if (act === 'mute' || act === 'solo') partEdit(() => { if (p[act]) delete p[act]; else p[act] = true; });
   else if (act === 'del') {
     const ks = new Set(partStaves(doc, id));
     const n = doc.symbols.filter(s => ks.has(s.staff) && !isGlobal(s)).length;
@@ -1256,7 +1259,7 @@ function finalizeGroup() {
   if (isScroll(doc)) followWriting(strokes);
   if (res.label) toast(res.label);
   if (settings.sound && soundIds.length) {
-    const midis = soundIds.flatMap(id => pitchesForNote(doc, id).map(p => p.midi));
+    const midis = soundIds.flatMap(id => soundingPitches(id));
     if (midis.length) preview(midis, 0.45);
   }
 }
@@ -1466,7 +1469,7 @@ function handleSelectTap(pt) {
     let bh = sym.heads[0], bd = Infinity;
     for (const h of hit.g.heads) { const d = Math.abs(h.y - lp.y); if (d < bd) { bd = d; bh = h; } }
     selectedHeadP = bh.p;
-    if (settings.sound) preview(pitchesForNote(doc, sym.id).map(p => p.midi), 0.4);
+    if (settings.sound) preview(soundingPitches(sym.id), 0.4);
   }
   render();
   openEditor();
@@ -1787,7 +1790,7 @@ function pitchDragMove(c, pt) {
   pitchDragApply(doc, c.snap, steps);
   if (!multi.size) selectedHeadP = c.nh.p + steps;
   render();
-  if (settings.sound) preview(pitchesForNote(doc, c.nh.id).map(p => p.midi), 0.3);
+  if (settings.sound) preview(soundingPitches(c.nh.id), 0.3);
 }
 function pitchDragEnd(c) {
   if (!c.snap) { if (multi.has(c.nh.id)) return; handleSelectTap(c.tap); return; }
@@ -2140,12 +2143,12 @@ $('editor').addEventListener('click', e => {
       setTimeout(() => toast(`Düzeltildi — bu yazımı "${accLabel(next, doc.system)}" olarak öğrendim`), 50);
     }
     h.acc = next;
-    if (settings.sound) setTimeout(() => preview(pitchesForNote(doc, s.id).map(p => p.midi), 0.4));
+    if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.4));
   });
 });
 $('edDot').onclick = () => editSel(s => { s.dots = s.dots ? 0 : 1; });
-$('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(pitchesForNote(doc, s.id).map(p => p.midi), 0.35)); });
-$('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(pitchesForNote(doc, s.id).map(p => p.midi), 0.35)); });
+$('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35)); });
+$('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35)); });
 $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
@@ -2865,10 +2868,17 @@ function firstMusicOfMeasure(s) {
 }
 
 // ---------- çalma ----------
+/** Notanın duyulan perdeleri (yazarken geri bildirim): göçüren çalgıda duyulan ses */
+function soundingPitches(id) {
+  const s = doc.symbols.find(x => x.id === id);
+  const sh = s ? soundShift(doc, s.staff) : 0;
+  return pitchesForNote(doc, id).map(p => p.midi + sh);
+}
 function startPlayback(fromId = null) {
   finalizeGroup();
   if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
-  let events = expandRepeats(doc); // tekrarlar ve 1./2. sonlar açılmış sıra
+  // tekrarlar ve 1./2. sonlar açılmış sıra; partiler: göçüren çalgılar duyulan seste, sessiz/tek çalma
+  let events = soundEvents(doc, expandRepeats(doc), { mix: true });
   if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }
   let loopBeats = 0;
   if (loop.start && !fromId) {

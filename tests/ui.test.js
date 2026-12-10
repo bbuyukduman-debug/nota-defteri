@@ -82,5 +82,11 @@ check('diğer işaretler yardımda', html.includes('<b>Diğer işaretler:</b>') 
   check('gizli porteler satırlara göre yerleşir', app.includes('function rowY(k)') && app.includes('function staffOfY(y) { const at = rowsNow().staffAt;') && !/\bstaff \* SYS_H/.test(app), true);
   check('yardımda Partiler', html.includes('<li><b>Partiler (çok partili yazım):</b>'), true);
 }
+// parti başına çalma: sessiz/tek düğmeleri, çalma göçürülmüş ve karışık olaylarla, yazarken duyulan ses
+check('sessiz ve tek düğmeleri', ['mute', 'solo'].every(a => app.includes(`data-pact="${a}" aria-pressed=`)) && app.includes("act === 'mute' || act === 'solo'"), true);
+check('çalarken eş zamanlı bütün notalar işaretlenir', /timeline\.filter\(t => now >= t\.start && now < t\.end\)\.flatMap/.test(readFileSync(new URL('../js/audio.js', import.meta.url), 'utf8')), true);
+check('çalma parti karışımıyla', app.includes('let events = soundEvents(doc, expandRepeats(doc), { mix: true });'), true);
+check('yazarken duyulan ses göçürülür', /function soundingPitches\(id\)[\s\S]{0,200}soundShift\(doc, s\.staff\)/.test(app) && !/preview\(pitchesForNote/.test(app), true);
+check('yardımda sessiz/tek ve MIDI parçaları', html.includes('<i>Sessiz</i> partiyi çalarken susturur') && html.includes('her parti ayrı parça olur'), true);
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

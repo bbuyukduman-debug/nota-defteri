@@ -2,8 +2,11 @@
 // Koma perdeleri: her ses en yakın yarım sese yazılır, kalan sapma perde bükmeyle (pitch bend) eklenir. Bükme bir
 // kanaldaki bütün sesleri etkilediğinden aynı anda farklı sapmayla çalan sesler ayrı kanallara dağıtılır.
 // Zaman vuruş cinsindendir (çeyrek = 480 tick); ara tempolar ve fermata tempo olayı olur, ölçüler yazıldığı yerde kalır.
+// Çok partili eserde her parti ayrı parça (track), kendi kanalları ve çalgı sesiyle (program) yazılır; bir kanal aynı
+// anda yalnız bir partinindir, böylece koma bükmeleri partiler arasında çakışmaz. Göçüren çalgılar duyulan seste yazılır.
 import { expandRepeats } from './model.js';
 import { performNotes } from './perform.js';
+import { soundEvents, partName, partProgram } from './parts.js';
 
 export const PPQ = 480;
 const CHANNELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 10, 11, 12, 13, 14, 15]; // 10. kanal (9) vurmalılarındır
@@ -36,28 +39,34 @@ function tempoMap(events, tm) {
 const bendOf = (semis, range) => Math.max(0, Math.min(16383, Math.round(8192 + semis / range * 8192)));
 
 /**
- * Notaları kanallara dağıt. Bir kanal ancak boşsa ya da üstündeki sesler aynı bükmedeyse (ve kimse kaymıyorsa, aynı
- * tuş basılı değilse) paylaşılır; ezgi böylece tek kanalda kalır. Döndürür: notalar { key, bend, ch, on, off, vel, glide }
+ * Notaları kanallara dağıt. Bir kanal ancak boşsa ya da üstündeki sesler aynı partinin ve aynı bükmedeyse (ve kimse
+ * kaymıyorsa, aynı tuş basılı değilse) paylaşılır; ezgi böylece tek kanalda kalır. Kanal sırası: partinin kendi
+ * kanalı, hiç kullanılmamış kanal, başka partinin boşta duran kanalı (sahibi değişir: n.take, program değişikliği).
+ * Döndürür: notalar { key, bend, ch, on, off, vel, glide, part, take }
  */
 function assignChannels(notes) {
-  const busy = new Map(CHANNELS.map(c => [c, []])); // kanal → çalan notalar
+  const st = new Map(CHANNELS.map(c => [c, { act: [], owner: undefined, used: false }]));
   for (const n of notes) {
-    let pick = null;
-    for (const c of CHANNELS) {
-      const act = busy.get(c).filter(m => m.off > n.on);
-      busy.set(c, act);
-      const ok = !act.length || (!n.glide && act.every(m => !m.glide && m.bend === n.bend && m.key !== n.key));
-      if (ok) { pick = c; break; }
-    }
-    if (pick == null) { // 15 kanal da dolu: bükmesi en yakın kanal (çok seyrek)
+    for (const s of st.values()) s.act = s.act.filter(m => m.off > n.on);
+    const fits = s => !s.act.length || (!n.glide && s.act.every(m => !m.glide && m.bend === n.bend && m.key !== n.key));
+    let pick = CHANNELS.find(c => { const s = st.get(c); return s.used && s.owner === n.part && fits(s); });
+    if (pick == null) pick = CHANNELS.find(c => !st.get(c).used);
+    if (pick == null) pick = CHANNELS.find(c => !st.get(c).act.length);
+    if (pick == null) { // bütün kanallar dolu: partinin (yoksa herhangi bir) kanallarından bükmesi en yakını (çok seyrek)
+      const own = CHANNELS.filter(c => st.get(c).owner === n.part);
       let best = Infinity;
-      for (const c of CHANNELS) {
-        const d = Math.min(...busy.get(c).map(m => Math.abs(m.bend - n.bend)));
+      for (const c of own.length ? own : CHANNELS) {
+        const d = Math.min(...st.get(c).act.map(m => Math.abs(m.bend - n.bend)));
         if (d < best) { best = d; pick = c; }
       }
     }
+    const s = st.get(pick);
+    if (!s.used) n.first = true;
+    else if (s.owner !== n.part && !s.act.length) n.take = true;
+    if (!s.act.length || !s.used) s.owner = n.part;
+    s.used = true;
+    s.act.push(n);
     n.ch = pick;
-    busy.get(pick).push(n);
   }
   return notes;
 }
@@ -85,8 +94,15 @@ const meta = (type, bytes) => [0xff, type, ...vlq(bytes.length), ...bytes];
 /** Eseri MIDI dosyasına çevir (Uint8Array). events verilmezse tekrarlar açılmış sıra kullanılır. */
 export function toMidi(doc, events = expandRepeats(doc)) {
   const tempo = doc.tempo || 90;
+  events = soundEvents(doc, events); // göçüren çalgılar duyulan seste; olaylara parti eklenir
   const perf = performNotes(events, tempo);
   const { tempos, toTick } = tempoMap(events, perf.tm);
+
+  // parçalar: çok partili eserde parti başına bir parça (partisyon sırasıyla); değilse tek parça
+  const parts = Array.isArray(doc.parts) && doc.parts.length > 1 && doc.layout === 'scroll' && !doc.print ? doc.parts : null;
+  const tracks = parts ? parts.map(p => ({ id: p.id, part: p, evs: [] })) : [{ id: undefined, part: (doc.parts || [])[0] || null, evs: [] }];
+  const trackOf = id => (parts && tracks.find(t => t.id === id)) || tracks[0];
+  const progOf = id => partProgram(trackOf(id).part);
 
   // sesler: en yakın yarım ses + sapma; glissando kayması bükme aralığını belirler
   let range = 2;
@@ -100,32 +116,35 @@ export function toMidi(doc, events = expandRepeats(doc)) {
       glide = { at: Math.max(on, toTick(n.start + n.dur * n.glide.from)), to: n.glide.to - key };
       range = Math.max(range, Math.min(24, Math.ceil(Math.abs(glide.to) + 0.01)));
     }
-    return { midi: n.midi, key, on, off, vel, glide };
+    return { midi: n.midi, key, on, off, vel, glide, part: parts ? n.part : undefined };
   }).sort((a, b) => a.on - b.on || a.key - b.key);
   notes.forEach(n => { n.bend = bendOf(n.midi - n.key, range); });
   assignChannels(notes);
 
-  // eş zamanlı olayların sırası: susturma, bükme, basma
-  const OFF = 0, BEND = 1, ON = 2;
-  const evs = [];
-  const used = [...new Set(notes.map(n => n.ch))].sort((a, b) => a - b);
+  // eş zamanlı olayların sırası: susturma, ses (program) değişikliği, bükme, basma
+  const OFF = 0, PROG = 0.5, BEND = 1, ON = 2;
   const name = (doc.title || '').trim();
-  if (name) evs.push({ tick: 0, ord: -3, bytes: meta(0x03, utf8(name)) });
-  for (const c of used) {
-    // piyano; bükme aralığı (RPN 0) ± range yarım ses; RPN kapatılır
-    evs.push({ tick: 0, ord: -2, bytes: [0xc0 | c, 0] });
+  if (parts) tracks.forEach(t => { const nm = partName(t.part); if (nm) t.evs.push({ tick: 0, ord: -3, bytes: meta(0x03, utf8(nm)) }); });
+  else if (name) tracks[0].evs.push({ tick: 0, ord: -3, bytes: meta(0x03, utf8(name)) });
+  for (const n of notes) {
+    if (!n.first && !n.take) continue;
+    const evs = trackOf(n.part).evs, c = n.ch;
+    if (n.take) { evs.push({ tick: n.on, ord: PROG, bytes: [0xc0 | c, progOf(n.part)] }); continue; }
+    // kanalın ilk sahibi: çalgı sesi; bükme aralığı (RPN 0) ± range yarım ses; RPN kapatılır
+    evs.push({ tick: 0, ord: -2, bytes: [0xc0 | c, progOf(n.part)] });
     [[101, 0], [100, 0], [6, range], [38, 0], [101, 127], [100, 127]].forEach(([cc, v], k) =>
       evs.push({ tick: 0, ord: -2 + k / 10, bytes: [0xb0 | c, cc, v] }));
   }
   const bendNow = new Map();
-  const bend = (tick, c, v) => {
+  const bend = (evs, tick, c, v) => {
     if (bendNow.get(c) === v) return;
     bendNow.set(c, v);
     evs.push({ tick, ord: BEND, bytes: [0xe0 | c, v & 0x7f, (v >> 7) & 0x7f] });
   };
   // bükmeler zaman sırasıyla verilmeli: notalar başlangıç sırasında; kayan nota kanalı kendine ayırır
   for (const n of notes) {
-    bend(n.on, n.ch, n.bend);
+    const evs = trackOf(n.part).evs;
+    bend(evs, n.on, n.ch, n.bend);
     evs.push({ tick: n.on, ord: ON, bytes: [0x90 | n.ch, n.key, n.vel] });
     evs.push({ tick: n.off, ord: OFF, bytes: [0x80 | n.ch, n.key, 0] });
     if (n.glide) {
@@ -151,6 +170,7 @@ export function toMidi(doc, events = expandRepeats(doc)) {
   }
   if (name) cond.push({ tick: 0, ord: -1, bytes: meta(0x03, utf8(name)) });
 
-  const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, 0, 2, (PPQ >> 8) & 255, PPQ & 255];
-  return new Uint8Array([...head, ...track(cond), ...track(evs)]);
+  const n = 1 + tracks.length;
+  const head = [0x4d, 0x54, 0x68, 0x64, 0, 0, 0, 6, 0, 1, (n >> 8) & 255, n & 255, (PPQ >> 8) & 255, PPQ & 255];
+  return new Uint8Array([...head, ...track(cond), ...tracks.flatMap(t => track(t.evs))]);
 }

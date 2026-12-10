@@ -98,9 +98,10 @@ export function playEvents(events, tempo, onTick, onEnd, fromTime = 0, opts = {}
       schedule(passes * loopSec); passes++;
       timeline = timeline.filter(t => t.end > now - 1);
     }
-    const cur = timeline.find(t => now >= t.start && now < t.end);
-    const key = cur ? cur.ids.join(',') : '';
-    if (key !== current) { current = key; onTick(cur ? cur.ids : []); }
+    // çok partili eserde aynı anda çalan bütün partilerin notaları (tek partide olaylar art arda, örtüşmez)
+    const ids = timeline.filter(t => now >= t.start && now < t.end).flatMap(t => t.ids);
+    const key = ids.join(',');
+    if (key !== current) { current = key; onTick(ids); }
     last = timeline.length ? timeline[timeline.length - 1].end : t0;
     if (!loopBeats && now > last + 0.2) { stop(); onEnd && onEnd(); return; }
     raf = requestAnimationFrame(tick);

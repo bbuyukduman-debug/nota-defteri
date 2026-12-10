@@ -1,6 +1,8 @@
 // MIDI dışa aktarımı: üretilen dosya küçük bir okuyucuyla geri okunup denetlenir.
 import { newDoc } from '../js/model.js';
 import { toMidi, PPQ } from '../js/midi.js';
+import { addPart, soundEvents } from '../js/parts.js';
+import { expandRepeats } from '../js/model.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -121,6 +123,67 @@ const notesOf = m => m.tracks[1].filter(e => e.type === 'on');
   check('rampa artarak yükselir', bends.every((b, i) => !i || b >= bends[i - 1]) && bends.length > 3, true);
   check('rampa hedefe varır', Math.round(cents(bends[bends.length - 1], range)), 500);
   check('başlıksız eserde ad yazılmaz', m.tracks[0].some(e => e.meta === 3), false);
+}
+
+// --- çok partili: parti başına parça, kanal, çalgı sesi; göçürme; koma bükmeleri partiler arasında çakışmaz ---
+{
+  const d = newDoc('scroll');
+  d.system = 'aeu'; d.tempo = 60; d.title = 'Partisyon';
+  d.parts[0] = { id: 'p1', instr: 'ney', name: 'Ney', abbr: 'Ney', program: 73 };
+  addPart(d, 'clarinet-bb'); // p2: Si♭ klarnet, yazılandan iki yarım ses pes
+  addPart(d, 'cello');       // p3
+  const nt = (id, staff, x, p, acc = null) => ({ id, type: 'note', staff, x, dur: 'h', dots: 0, heads: [{ p, acc }] });
+  d.symbols.push(nt('a', 0, 14, 4, 'b1'), nt('b', 1, 14, 4, 'b1'), nt('c', 2, 14, 6), nt('a2', 0, 18, 3), nt('b2', 1, 18, 3), nt('c2', 2, 18, 5));
+  const m = readMidi(toMidi(d));
+  check('yönetim + parti başına parça', [m.ntracks, m.tracks.length], [4, 4]);
+  const tname = k => { const e = m.tracks[k].find(x => x.meta === 3); return e ? new TextDecoder().decode(new Uint8Array(e.data)) : null; };
+  check('parça adları parti adları', [tname(0), tname(1), tname(2), tname(3)], ['Partisyon', 'Ney', 'Klarnet (Si♭)', 'Viyolonsel']);
+  check('parti başına çalgı sesi', [1, 2, 3].map(k => m.tracks[k].filter(e => e.type === 'prog').map(e => e.b === null ? e.a : e.a)), [[73], [71], [42]]);
+  const chans = [1, 2, 3].map(k => new Set(m.tracks[k].filter(e => e.type === 'on' || e.type === 'bend').map(e => e.ch)));
+  const overlap = chans.some((a, i) => chans.some((b, j) => i < j && [...a].some(c => b.has(c))));
+  check('partilerin kanalları ayrı (koma bükmeleri çakışmaz)', overlap, false);
+  check('vurmalı kanalı kullanılmaz', chans.some(c => c.has(9)), false);
+  const key = k => m.tracks[k].find(e => e.type === 'on').a;
+  check('klarnet duyulan seste: yazılandan iki yarım ses pes', key(1) - key(2), 2);
+  check('belgede notalar yazıldığı gibi', d.symbols.find(s => s.id === 'b').heads[0].p, 4);
+  const bend = k => m.tracks[k].find(e => e.type === 'bend').bend;
+  check('koma sapması her partide kendi kanalında', [bend(1) === bend(2), bend(1) !== 8192], [true, true]);
+  // sessiz/tek çalma yalnız çalarken; MIDI'ye bütün partiler yazılır
+  d.parts[1].mute = true;
+  check('sessize alınan parti MIDI’de yine var', readMidi(toMidi(d)).tracks[2].filter(e => e.type === 'on').length, 2);
+  const ev = soundEvents(d, expandRepeats(d), { mix: true });
+  const sounding = ev.filter(e => e.kind === 'note').map(e => e.part);
+  check('çalarken sessiz parti susar', [sounding.includes('p2'), sounding.includes('p1'), ev.some(e => e.muted && e.syms[0].id === 'b')], [false, true, true]);
+  d.parts[1].mute = false; d.parts[2].solo = true;
+  check('tek çalma: yalnız o parti', [...new Set(soundEvents(d, expandRepeats(d), { mix: true }).filter(e => e.kind === 'note').map(e => e.part))], ['p3']);
+  check('mix olmadan hepsi çalar', [...new Set(soundEvents(d, expandRepeats(d)).filter(e => e.kind === 'note').map(e => e.part))].sort(), ['p1', 'p2', 'p3']);
+}
+// tek partili eserde parça sayısı ve ad değişmez; tek kalan göçüren çalgı duyulan seste
+{
+  const d = newDoc('scroll'); d.system = 'west'; d.title = 'Tek';
+  d.symbols.push({ id: 'n', type: 'note', staff: 0, x: 14, dur: 'q', dots: 0, heads: [{ p: 4, acc: null }] });
+  const a = readMidi(toMidi(d));
+  check('tek partili: iki parça, eser adı', [a.ntracks, new TextDecoder().decode(new Uint8Array(a.tracks[1].find(e => e.meta === 3).data))], [2, 'Tek']);
+  d.parts[0] = { id: 'p1', instr: 'clarinet-bb', name: 'Klarnet', abbr: 'Kl.' };
+  const b = readMidi(toMidi(d));
+  check('tek partili klarnet: göçürülür, klarnet sesi', [notesOf(a)[0].a - notesOf(b)[0].a, b.tracks[1].find(e => e.type === 'prog').a], [2, 71]);
+}
+// kanal sıkışınca boşta duran kanal başka partiye geçer (program değişikliğiyle)
+{
+  const d = newDoc('scroll'); d.system = 'aeu'; d.tempo = 60;
+  d.parts[0] = { id: 'p1', instr: 'violin', name: 'A', abbr: '' };
+  const accs = [null, 'b1', 'b4', 'b5', 'd1', 'd4', 'd5', 'b8'];
+  for (let k = 1; k < 3; k++) addPart(d, 'violin');
+  // p1: 8 farklı sapmalı akor sesi (8 kanal), p2: 8 tane daha → 15 kanal dolar; p3 sonra çalar
+  let i = 0;
+  for (const st of [0, 1]) d.symbols.push({ id: 'x' + i++, type: 'note', staff: st, x: 14, dur: 'q', dots: 0, heads: accs.map((acc, j) => ({ p: j * 2 - 2, acc })) });
+  d.symbols.push({ id: 'bar', type: 'bar', staff: 0, x: 17, kind: 'single' });
+  d.symbols.push({ id: 'late', type: 'note', staff: 2, x: 19, dur: 'q', dots: 0, heads: [{ p: 4, acc: 'b1' }] });
+  d.symbols.push({ id: 'late2', type: 'note', staff: 0, x: 19, dur: 'q', dots: 0, heads: [{ p: 2, acc: null }] });
+  const m = readMidi(toMidi(d));
+  const late = m.tracks[3].find(e => e.type === 'on');
+  const prog = m.tracks[3].filter(e => e.type === 'prog' && e.ch === late.ch);
+  check('geç gelen partiye kanal: program değişikliğiyle, notadan önce', [m.tracks.slice(1).flatMap(t => t.filter(e => e.type === 'prog' && e.tick === 0)).length, prog.some(e => e.tick > 0 && e.tick <= late.tick)], [15, true]);
 }
 
 console.log(`MIDI: ${pass} geçti, ${fail} kaldı`);
