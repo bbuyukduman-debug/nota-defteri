@@ -246,6 +246,7 @@ export function keyMapOf(keysig, clef) {
  * Donanım satırdan satıra geçer; ölçü içi arıza ölçü çizgisine (ya da satır sonuna) kadar geçerlidir.
  */
 export function buildEvents(doc) {
+  if (isMultiDoc(doc)) return scoreEvents(doc).merged;
   const system = doc.system || 'aeu';
   const syms = ordered(doc).filter(s => !MARK_TYPES.has(s.type));
   const events = [];
@@ -472,7 +473,9 @@ const posOf = ev => ({ staff: ev.syms[0].staff, x: ev.syms[0].x });
  * - 1. son yalnız ilk geçişte, 2. son yalnız ikinci geçişte çalınır.
  * Süre sırası (time) baştan hesaplanır; olaylar kopyalanır.
  */
-export function expandRepeats(doc, events = buildEvents(doc)) {
+export function expandRepeats(doc, events) {
+  if (!events && isMultiDoc(doc)) return expandScore(doc);
+  events = events || buildEvents(doc);
   const voltas = doc.symbols.filter(s => s.type === 'volta').map(v => {
     let end = v.endX;
     if (end == null) {
@@ -544,6 +547,105 @@ export function expandRepeats(doc, events = buildEvents(doc)) {
       if (k === 'repStart' || k === 'repBoth') { start = i + 1; pass = 1; tail = false; } // yeni tekrar bölümü
     }
   }
+  return out;
+}
+
+// ---------- çok partili eserler: portelerin zaman çizgileri ----------
+// Her porte kendi zaman çizgisinde okunur (donanım, ölçü içi arıza, bağ, nüans portenin kendisinde); partisyon
+// işaretleri (ölçü çizgisi, ölçü işareti, volta, dönüş, tempo) bütün portelerde geçerlidir. Porteler ölçü ölçü
+// eşitlenir: her ölçü, portelerdeki en uzun içerik kadar sürer (hepsi boşsa ölçü işaretinin süresi kadar);
+// kısa kalan ya da henüz yazılmamış portelerin ölçüsü sessiz dolgu ile tamamlanır.
+
+/** Birden çok portesi olan kaydırmalı eser (satırlı düzende ve yazdırma belgesinde porteler satırdır; tam partisyon yazdırması adım 9) */
+export const isMultiDoc = doc => !!doc && doc.layout === 'scroll' && !doc.print && (doc.staves || []).length > 1;
+const GLOBAL_TYPES = new Set(['bar', 'timesig', 'volta', 'nav']);
+const GLOBAL_TEXT = new Set(['tempo', 'rit', 'atempo']);
+/** Sembol partisyona mı ait (ölçü çizgisi, ölçü işareti, volta, dönüş, prova harfi, tempo yazısı)? */
+export function isGlobal(s) {
+  if (GLOBAL_TYPES.has(s.type)) return true;
+  if (s.type === 'text') return !!s.reh || GLOBAL_TEXT.has(textRole(s.text).kind);
+  return false;
+}
+/**
+ * Tek portelik görünüm: k. portenin kendi sembolleri ve partisyon işaretleri, porte 0'daymış gibi.
+ * En üst portede (k = 0) semboller aynı nesnelerdir; ötekilerde kimliği aynı kopyalardır.
+ */
+export function staffView(doc, k) {
+  const symbols = [];
+  for (const s of doc.symbols) {
+    const g = isGlobal(s);
+    if (g || s.staff === k) symbols.push(s.staff === 0 ? s : { ...s, staff: 0 });
+  }
+  return { ...doc, staves: [doc.staves[k]], symbols };
+}
+const isMus = e => e.kind === 'note' || e.kind === 'rest';
+/**
+ * Portelerin ölçü ölçü eşitlenmiş olayları.
+ * Döndürür: { views, streams (porte başına, görünüm koordinatlarında, dolgulu), measures: [{ start, beats, expected }],
+ *   merged (bütün porteler zaman sırasıyla; semboller belgedeki asılları, staff gerçek porte) }
+ */
+export function scoreEvents(doc) {
+  const views = doc.staves.map((_, k) => staffView(doc, k));
+  const raw = views.map(v => buildEvents(v));
+  // ölçülere böl (ölçü çizgileri bütün portelerde aynı)
+  const split = raw.map(evs => {
+    const out = [{ evs: [], bar: null }];
+    for (const e of evs) { if (e.kind === 'bar') { out[out.length - 1].bar = e; out.push({ evs: [], bar: null }); } else out[out.length - 1].evs.push(e); }
+    return out;
+  });
+  const M = Math.max(...split.map(s => s.length));
+  const measures = [];
+  let expected = null, start = 0;
+  for (let m = 0; m < M; m++) {
+    for (const e of (split[0][m] || { evs: [] }).evs) if (e.kind === 'timesig' && e.num && e.den) expected = e.num * 4 / e.den;
+    let len = 0;
+    for (const sp of split) { const seg = sp[m]; if (seg) len = Math.max(len, seg.evs.reduce((a, e) => a + (isMus(e) ? e.beats : 0), 0)); }
+    const hasBar = split.some(sp => sp[m] && sp[m].bar);
+    if (len < 1e-9 && hasBar) len = expected || 0;
+    measures.push({ start, beats: len, expected });
+    start += len;
+  }
+  const streams = split.map((sp, k) => {
+    const out = [];
+    let lastX = 0;
+    sp.forEach((seg, m) => {
+      let t = measures[m].start;
+      for (const e of seg.evs) { e.time = t; t += isMus(e) ? e.beats : 0; out.push(e); lastX = e.syms[0].x; }
+      const end = measures[m].start + measures[m].beats;
+      if (seg.bar && end - t > 1e-9) { // sessiz dolgu: ölçü bu portede kısa ya da boş
+        const x = seg.bar.syms[0].x - 0.01;
+        out.push({ kind: 'rest', time: t, beats: end - t, syms: [{ id: `pad${k}.${m}`, type: 'rest', staff: 0, x, pad: true }], staff: 0, pitches: [], pad: true });
+      }
+      if (seg.bar) { seg.bar.time = end; out.push(seg.bar); lastX = seg.bar.syms[0].x; }
+    });
+    return out;
+  });
+  const byId = new Map(doc.symbols.map(s => [s.id, s]));
+  const merged = [];
+  streams.forEach((evs, k) => {
+    evs.forEach((e, i) => {
+      if (k > 0 && (e.kind === 'bar' || e.kind === 'timesig')) return; // partisyon işareti bir kez
+      merged.push({ ...e, staff: k, syms: e.syms.map(s => byId.get(s.id) || { ...s, staff: k }), _o: k * 1e6 + i });
+    });
+  });
+  const rank = e => (e.kind === 'bar' ? 0 : isMus(e) ? 2 : 1);
+  merged.sort((a, b) => a.time - b.time || rank(a) - rank(b) || a._o - b._o);
+  for (const e of merged) delete e._o;
+  return { views, streams, measures, merged };
+}
+/** Çok partili eserin tekrarları açılmış çalma sırası: her porte ayrı açılır, sonra zamana göre birleşir */
+function expandScore(doc) {
+  const { views, streams } = scoreEvents(doc);
+  const byId = new Map(doc.symbols.map(s => [s.id, s]));
+  const out = [];
+  streams.forEach((evs, k) => {
+    expandRepeats(views[k], evs).forEach((e, i) => {
+      if (k > 0 && (e.kind === 'bar' || e.kind === 'timesig')) return;
+      out.push({ ...e, staff: k, syms: e.syms.map(s => byId.get(s.id) || { ...s, staff: k }), _o: k * 1e6 + i });
+    });
+  });
+  out.sort((a, b) => a.time - b.time || (a.kind === 'bar' ? 0 : 1) - (b.kind === 'bar' ? 0 : 1) || a._o - b._o);
+  for (const e of out) delete e._o;
   return out;
 }
 

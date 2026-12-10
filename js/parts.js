@@ -1,21 +1,13 @@
 // Çok partili eserler: partiler, porteler ve partisyona ait (bütün portelerde geçerli) işaretler.
 // Belge biçimi model.js ensureParts açıklamasındadır. Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma çağıranın işidir.
 
-import { textRole, ensureParts } from './model.js';
+import { ensureParts, isMultiDoc, isGlobal } from './model.js';
 import { instrument } from './instruments.js';
 
 /** Birden çok portesi olan kaydırmalı eser (satırlı düzende porteler satırdır, çok partililik yoktur) */
-export const isMulti = doc => !!doc && doc.layout === 'scroll' && (doc.staves || []).length > 1;
-
-// Partisyona ait işaretler: en üst portede saklanır, bütün portelerde geçerlidir
-const GLOBAL_TYPES = new Set(['bar', 'timesig', 'volta', 'nav']);
-const GLOBAL_TEXT = new Set(['tempo', 'rit', 'atempo']);
-/** Sembol partisyona mı ait (ölçü çizgisi, ölçü işareti, volta, dönüş, prova harfi, tempo yazısı)? */
-export function isGlobal(s) {
-  if (GLOBAL_TYPES.has(s.type)) return true;
-  if (s.type === 'text') return !!s.reh || GLOBAL_TEXT.has(textRole(s.text).kind);
-  return false;
-}
+export const isMulti = isMultiDoc;
+/** Partisyona ait işaretler (ölçü çizgisi, ölçü işareti, volta, dönüş, prova harfi, tempo): en üst portede saklanır */
+export { isGlobal };
 
 /** Portenin partisi */
 export function partOf(doc, k) {

@@ -1,6 +1,6 @@
 // Tek porte (kaydırmalı) düzen: satırlı belgeyi tek porteye çevirme, ölçü numaraları.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { isHeaderKeysig, clefAt, keyMapOf, ensureParts } from './model.js';
+import { isHeaderKeysig, clefAt, keyMapOf, ensureParts, isMultiDoc, scoreEvents } from './model.js';
 import { zonesFor } from './render.js';
 import { ACCS } from './accidentals.js';
 import { checkMeasures } from './measures.js';
@@ -88,12 +88,33 @@ export function toSingleStaff(doc, newId) {
  * Ölçü numaraları: her ölçünün başında { staff, x, n }. Eksik ilk ölçü (anacrusis) 0 sayılır ve numarası yazılmaz.
  */
 export function measureNumbers(doc) {
+  if (isMultiDoc(doc)) return scoreMeasureNumbers(doc);
   const ms = checkMeasures(doc);
   const out = [];
   let n = ms.length && ms[0].status === 'pickup' ? 0 : 1;
   ms.forEach((m, i) => {
     const sg = m.segs[0];
     if (sg && n > 0) out.push({ staff: sg.staff, x: sg.fromBar != null ? sg.fromBar : sg.x0, n, first: sg.fromBar == null });
+    n++;
+  });
+  return out;
+}
+
+/**
+ * Çok partili eserde ölçü numaraları partisyon ölçülerinden (ölçü çizgileri ortak; boş ölçüler de sayılır).
+ * İlk ölçü bütün portelerde ölçü işaretinden kısaysa eksik ölçü (anacrusis) sayılır.
+ */
+function scoreMeasureNumbers(doc) {
+  const { measures, streams } = scoreEvents(doc);
+  const bars = streams[0].filter(e => e.kind === 'bar').map(e => e.syms[0].x);
+  const firstX = Math.min(Infinity, ...streams.map(evs => { const e = evs.find(e => (e.kind === 'note' || e.kind === 'rest') && !e.pad); return e ? e.syms[0].x : Infinity; }));
+  const out = [];
+  const m0 = measures[0];
+  let n = m0 && measures.length > 1 && m0.expected != null && m0.beats < m0.expected - 1e-6 ? 0 : 1;
+  measures.forEach((m, i) => {
+    const from = i > 0 ? bars[i - 1] : null;
+    const empty = m.beats < 1e-9 && i >= bars.length; // son çizgiden sonra yazılmamış kısım
+    if (n > 0 && !empty) out.push({ staff: 0, x: from != null ? from : (firstX < Infinity ? firstX : 0), n, first: from == null });
     n++;
   });
   return out;

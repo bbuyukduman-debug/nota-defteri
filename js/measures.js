@@ -1,5 +1,5 @@
 // Ölçü süresi denetimi ve hatırlatma (courtesy) arızaları. Yalnız okur; belgeyi değiştirmez.
-import { buildEvents, isHeaderKeysig, SPANS } from './model.js';
+import { buildEvents, isHeaderKeysig, SPANS, isMultiDoc, staffView } from './model.js';
 
 const EPS = 1e-6;
 
@@ -9,7 +9,10 @@ const EPS = 1e-6;
  * Döndürür: [{ beats, expected, status, closed, segs: [{ staff, x0, x1, fromBar, toBar }], ids }]
  *   status: 'ok' | 'over' | 'under' | 'pickup' (ilk ölçü eksik: anacrusis) | 'open' (son ölçü yazılıyor) | 'free' (ölçü işareti yok)
  */
-export function checkMeasures(doc, events = buildEvents(doc)) {
+export function checkMeasures(doc, events) {
+  // çok partili eserde her porte ayrı denetlenir (ölçüler porte sırasıyla art arda)
+  if (!events && isMultiDoc(doc)) return eachStaff(doc, v => checkMeasures(v));
+  events = events || buildEvents(doc);
   const measures = [];
   let expected = null;
   let cur = null;
@@ -68,6 +71,21 @@ export function checkMeasures(doc, events = buildEvents(doc)) {
   return measures;
 }
 
+/** Çok partili eserde işlevi her portenin görünümünde çalıştırıp ölçü kayıtlarını gerçek portelere taşır */
+function eachStaff(doc, fn) {
+  const out = [];
+  doc.staves.forEach((_, k) => {
+    for (const m of fn(staffView(doc, k))) {
+      // portenin ilk ölçüsü boş geçildiyse sonraki eksik ölçü anacrusis değildir
+      if (m.status === 'pickup' && m.segs[0] && m.segs[0].fromBar != null) m.status = 'under';
+      m.staff = k;
+      for (const sg of m.segs) sg.staff = k;
+      out.push(m);
+    }
+  });
+  return out;
+}
+
 /** Bir ölçünün durumunu kısa Türkçe açıklama olarak ver */
 export function describeMeasure(m) {
   const fmt = b => {
@@ -95,6 +113,10 @@ export function describeMeasure(m) {
 export function courtesyAccs(doc, events) {
   const out = new Map();
   if (!doc.courtesy) return out;
+  if (!events && isMultiDoc(doc)) { // her porte kendi ölçü belleğiyle
+    doc.staves.forEach((_, k) => { for (const [id, a] of courtesyAccs(staffView(doc, k))) out.set(id, a); });
+    return out;
+  }
   events = events || buildEvents(doc);
   let prev = new Map(), cur = new Map(), seen = new Set(), staff = -1;
   const roll = () => { prev = cur; cur = new Map(); seen = new Set(); };
@@ -150,6 +172,7 @@ function leftOf(s) {
  * Döndürür: değişiklik olduysa true.
  */
 export function autoBarlines(doc, newId) {
+  if (isMultiDoc(doc)) return false; // çok partili eserde ortak dizgiyle birlikte (adım 3)
   // türü değiştirilmiş (çift, tekrar, bitiş) otomatik çizgi artık elle çizilmiş sayılır: yeri sabitlenir
   for (const s of doc.symbols) if (s.type === 'bar' && s.auto && s.kind !== 'single') delete s.auto;
   const events = buildEvents(doc);
