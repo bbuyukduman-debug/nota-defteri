@@ -266,6 +266,7 @@ export function buildEvents(doc) {
   let keyRaw = null;    // son donanım sembolü (satır değişince anahtara göre yeniden hesaplanır)
   let lastStaff = -1;
   let curClef = 'treble';
+  let measBeats = null; // geçerli ölçü işaretinin süresi (bütün ölçülük sus bu kadar sürer)
   let i = 0;
   while (i < syms.length) {
     const s = syms[i];
@@ -302,6 +303,7 @@ export function buildEvents(doc) {
       i++; continue;
     }
     if (s.type === 'timesig') {
+      if (s.num && s.den) measBeats = s.num * 4 / s.den;
       events.push({ kind: 'timesig', time, beats: 0, syms: [s], staff: s.staff, num: s.num, den: s.den });
       i++; continue;
     }
@@ -312,7 +314,7 @@ export function buildEvents(doc) {
     while (j < syms.length && syms[j].staff === s.staff && syms[j].type === 'note' && s.type === 'note' && Math.abs(syms[j].x - s.x) < 0.8 && !(s.beam && syms[j].beam === s.beam)) {
       chord.push(syms[j]); j++;
     }
-    const ev = { kind: s.type, time, beats: beatsOf(s), syms: chord, staff: s.staff, pitches: [], clef };
+    const ev = { kind: s.type, time, beats: s.type === 'rest' && s.measure && measBeats ? measBeats : beatsOf(s), syms: chord, staff: s.staff, pitches: [], clef };
     // perde: yazılı arıza > ölçü içi arıza > donanım
     const accFor = (d, written) => {
       if (written) { measureAcc[d] = written; return written; }
@@ -644,7 +646,25 @@ const isMus = e => e.kind === 'note' || e.kind === 'rest';
  * Döndürür: { views, streams (porte başına, görünüm koordinatlarında, dolgulu), measures: [{ start, beats, expected }],
  *   merged (bütün porteler zaman sırasıyla; semboller belgedeki asılları, staff gerçek porte) }
  */
+// Belge değişmeden art arda çağrılarda (bir çizimde ölçü denetimi + ölçü numaraları) partisyon olayları bir kez
+// hesaplansın: eventsScope(fn) süresince belge nesnesine göre saklanır. fn belgeyi değiştirmemeli.
+let seScope = null;
+export function eventsScope(fn) {
+  if (seScope) return fn();
+  seScope = new WeakMap();
+  try { return fn(); } finally { seScope = null; }
+}
 export function scoreEvents(doc) {
+  if (seScope) {
+    const hit = seScope.get(doc);
+    if (hit && hit.symbols === doc.symbols && hit.n === doc.symbols.length) return hit.r;
+    const r = scoreEventsRaw(doc);
+    seScope.set(doc, { symbols: doc.symbols, n: doc.symbols.length, r });
+    return r;
+  }
+  return scoreEventsRaw(doc);
+}
+function scoreEventsRaw(doc) {
   const all = scoreLanes(doc);
   const lviews = staffViews(doc, all);
   const raw = lviews.map(v => buildEvents(v));

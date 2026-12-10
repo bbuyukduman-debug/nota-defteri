@@ -4,6 +4,8 @@ import { addPart } from '../js/parts.js';
 import { renderSheet, zonesFor, layoutStaff } from '../js/render.js';
 import { checkMeasures, courtesyAccs, autoBarlines } from '../js/measures.js';
 import { measureNumbers } from '../js/layout.js';
+import { importMusicXML } from '../js/importxml.js';
+import { toMusicXML } from '../js/musicxml.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -88,6 +90,26 @@ function big(parts = 24, measures = 120) {
   ok(`çizim hızlı (${Math.round(t1 - t0)} ms)`, t1 - t0 < 1500);
   ok(`otomatik ölçü çizgisi hızlı (${Math.round(t2 - t1)} ms)`, t2 - t1 < 1500);
   ok('keysigAt', keysigAt(d, 3, 100).id === 'ks3');
+}
+
+{ // Sibelius: 3/4'te bütün ölçülük sus <type>whole</type> + 3 vuruşluk süre; iki nota arası tremolo 2:1 n'lemeli tam notalar
+  const xml = `<?xml version="1.0"?><score-partwise version="3.0"><part-list><score-part id="P1"><part-name>Harp</part-name></score-part></part-list>
+<part id="P1">
+<measure number="1"><attributes><divisions>256</divisions><time><beats>3</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>
+<note><rest /><duration>768</duration><voice>1</voice><type>whole</type></note></measure>
+<measure number="2"><attributes><time><beats>4</beats><beat-type>4</beat-type></time></attributes>
+<note><pitch><step>F</step><octave>5</octave></pitch><duration>512</duration><voice>1</voice><type>whole</type><time-modification><actual-notes>2</actual-notes><normal-notes>1</normal-notes></time-modification><notations><ornaments><tremolo type="start">4</tremolo></ornaments></notations></note>
+<note><pitch><step>B</step><octave>5</octave></pitch><duration>512</duration><voice>1</voice><type>whole</type><time-modification><actual-notes>2</actual-notes><normal-notes>1</normal-notes></time-modification><notations><ornaments><tremolo type="stop">4</tremolo></ornaments></notations></note></measure>
+<measure number="3"><note><rest /><duration>1024</duration><voice>1</voice><type>whole</type></note></measure>
+</part></score-partwise>`;
+  const { doc: d } = importMusicXML(xml, 60);
+  const rests = d.symbols.filter(s => s.type === 'rest');
+  check('3/4 tam sus bütün ölçülük', rests.map(r => [r.dur, !!r.measure]), [['w', true], ['w', false]]);
+  const ms = checkMeasures(d);
+  check('ölçüler taşmaz', ms.map(m => [m.beats, m.status]), [[3, 'ok'], [4, 'ok'], [4, 'ok']]);
+  check('tremolo notaları yarımlık, n\'leme değil', d.symbols.filter(s => s.type === 'note').map(n => [n.dur, !!n.tuplet]), [['h', false], ['h', false]]);
+  ok('MusicXML: bütün ölçülük sus', /<rest measure="yes"\/><duration>3/.test(toMusicXML(d)) || /<rest measure="yes"\/>/.test(toMusicXML(d)));
+  check('otomatik çizgi eklenmez', autoBarlines(d, () => 'q' + id++), false);
 }
 
 console.log(`Büyük partisyon: ${pass} geçti, ${fail} kaldı`);

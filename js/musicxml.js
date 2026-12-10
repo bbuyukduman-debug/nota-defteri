@@ -340,7 +340,8 @@ function staffMeasures(doc, events, o = {}) {
       }
       if (ev.kind === 'rest') {
         const s = ev.syms[0];
-        xml += `      <note><rest/><duration>${dur}</duration>${voiceEl}<type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}${s.tuplet ? timeMod(s) : ''}${staffEl}</note>\n`;
+        if (s.measure) xml += `      <note><rest measure="yes"/><duration>${dur}</duration>${voiceEl}${staffEl}</note>\n`;
+        else xml += `      <note><rest/><duration>${dur}</duration>${voiceEl}<type>${TYPE[s.dur]}</type>${'<dot/>'.repeat(s.dots || 0)}${s.tuplet ? timeMod(s) : ''}${staffEl}</note>\n`;
         for (const d of dirsAfter.get(ev) || []) xml += `      ${onStaff(d)}\n`;
         continue;
       }

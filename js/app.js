@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, soundingMidi, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
@@ -570,9 +570,12 @@ function render(viewOnly = false) {
   drawnView = viewWindow();
   const ckey = [special, scroll, !!settings.autoBars, doc.symbols.length, doc.staves.length].join('|');
   const reuse = viewOnly && !!drawCache && drawCache.doc === doc && drawCache.symbols === doc.symbols && drawCache.key === ckey;
-  if (!reuse) drawCache = { doc, symbols: doc.symbols, key: ckey, mnos: scroll ? measureNumbers(doc) : null };
-  const res = renderSheet(doc, widthSpaces(), { view: drawnView, selected, showInk: settings.showInk, checkMeasures: !special, guide: settings.autoBars && !special, multi,
-    headerAt: scroll ? doc.staves.map(() => headerX()) : null, measureNos: drawCache.mnos, cache: drawCache, reuse });
+  // ölçü numaraları ve ölçü denetimi aynı partisyon olaylarını kullanır (bir kez hesaplanır)
+  const res = eventsScope(() => {
+    if (!reuse) drawCache = { doc, symbols: doc.symbols, key: ckey, mnos: scroll ? measureNumbers(doc) : null };
+    return renderSheet(doc, widthSpaces(), { view: drawnView, selected, showInk: settings.showInk, checkMeasures: !special, guide: settings.autoBars && !special, multi,
+      headerAt: scroll ? doc.staves.map(() => headerX()) : null, measureNos: drawCache.mnos, cache: drawCache, reuse });
+  });
   document.body.classList.toggle('scrollmode', scroll);
   $('addStaff').parentElement.hidden = scroll;
   $('toScroll').hidden = isScroll(doc);

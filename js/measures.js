@@ -11,7 +11,12 @@ const EPS = 1e-6;
  */
 export function checkMeasures(doc, events) {
   // çok partili eserde her porte ayrı denetlenir (ölçüler porte sırasıyla art arda)
-  if (!events && isMultiDoc(doc)) return eachStaff(doc, v => checkMeasures(v));
+  if (!events && isMultiDoc(doc)) {
+    // şeritlerin olayları partisyon olaylarından (dolgusuz): aynı çizimde ölçü numaraları da bunları kullanır
+    const se = scoreEvents(doc);
+    const lane = doc.staves.map((_, k) => se.lanes.findIndex(l => l.staff === k && l.voice === 1));
+    return eachStaff(doc, (v, k) => checkMeasures(v, se.lstreams[lane[k]].filter(e => !e.pad)), lane.map(i => se.lviews[i]));
+  }
   events = events || buildEvents(doc);
   const measures = [];
   let expected = null;
@@ -72,11 +77,10 @@ export function checkMeasures(doc, events) {
 }
 
 /** Çok partili eserde işlevi her portenin görünümünde çalıştırıp ölçü kayıtlarını gerçek portelere taşır */
-function eachStaff(doc, fn) {
+function eachStaff(doc, fn, views = staffViews(doc, doc.staves.map((_, k) => ({ staff: k, voice: 1 })))) {
   const out = [];
-  const views = staffViews(doc, doc.staves.map((_, k) => ({ staff: k, voice: 1 })));
   doc.staves.forEach((_, k) => {
-    for (const m of fn(views[k])) {
+    for (const m of fn(views[k], k)) {
       // portenin ilk ölçüsü boş geçildiyse sonraki eksik ölçü anacrusis değildir
       if (m.status === 'pickup' && m.segs[0] && m.segs[0].fromBar != null) m.status = 'under';
       m.staff = k;
