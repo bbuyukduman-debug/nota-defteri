@@ -1,6 +1,6 @@
 // Tek porte (kaydırmalı) düzen: satırlı belgeyi tek porteye çevirme, ölçü numaraları.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { isHeaderKeysig, clefAt, keyMapOf } from './model.js';
+import { isHeaderKeysig, clefAt, keyMapOf, ensureParts } from './model.js';
 import { zonesFor } from './render.js';
 import { ACCS } from './accidentals.js';
 import { checkMeasures } from './measures.js';
@@ -35,7 +35,7 @@ const sameMap = (a, b) => {
  */
 export function toSingleStaff(doc, newId) {
   doc.layout = 'scroll';
-  if (doc.staves.length <= 1) { if (!doc.staves.length) doc.staves = [{ clef: 'treble' }]; return doc; }
+  if (doc.staves.length <= 1) { if (!doc.staves.length) doc.staves = [{ clef: 'treble' }]; return ensureParts(doc); }
   const zone0 = zonesFor(doc, 0);
   const byStaff = doc.staves.map((_, k) => doc.symbols.filter(s => s.staff === k));
   // geçerli donanım (harf haritası) ve anahtar, satır sonlarında
@@ -81,7 +81,7 @@ export function toSingleStaff(doc, newId) {
   // başka satırların satır başı donanımları atılır (değişiklikse yukarıda satır ortasına taşındı)
   doc.symbols = out;
   doc.staves = [doc.staves[0]];
-  return doc;
+  return ensureParts(doc);
 }
 
 /**

@@ -6,11 +6,16 @@ import { pitchMidi, ACCS, accShort } from './accidentals.js';
 export const CLEFS = {
   treble: { base: 30, label: 'Sol' }, // alt çizgi = Mi4 (4*7+2)
   bass: { base: 18, label: 'Fa' },    // alt çizgi = Sol2 (2*7+4)
+  alto: { base: 24, label: 'Do (alto)' },   // alt çizgi = Fa3 (3*7+3); orta çizgi Do4 (viyola)
+  tenor: { base: 22, label: 'Do (tenor)' }, // alt çizgi = Re3 (3*7+1); dördüncü çizgi Do4
 };
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 export const DUR_BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
 const SHARP_P = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_P = [4, 7, 3, 6, 2, 5, 1];
+// donanım arızalarının porte yerleri anahtara göre (Sol anahtarındaki yerlerden fark; tenor diyezleri ayrı dizilir)
+const KEY_SHIFT = { treble: 0, bass: -2, alto: -1, tenor: 1 };
+const TENOR_SHARP_P = [2, 6, 3, 7, 4, 8, 5];
 
 /**
  * layout: 'lines' (satır satır, eski düzen) | 'scroll' (tek porte, yana kaydırarak; yeni eserler)
@@ -22,10 +27,32 @@ export function newDoc(layout = 'lines') {
     system: 'aeu',
     tempo: 90,
     layout,
-    staves: layout === 'scroll' ? [{ clef: 'treble' }] : [{ clef: 'treble' }, { clef: 'treble' }, { clef: 'treble' }],
+    staves: layout === 'scroll' ? [{ clef: 'treble', part: 'p1' }] : [{ clef: 'treble' }, { clef: 'treble' }, { clef: 'treble' }],
+    ...(layout === 'scroll' ? { parts: [{ id: 'p1', instr: 'melodi', name: '', abbr: '' }], groups: [] } : {}),
     symbols: [],
     nextId: 1,
   };
+}
+
+/**
+ * Partiler (yalnızca kaydırmalı düzende; satırlı düzende doc.staves satırlardır, parti yoktur):
+ * doc.parts = [{ id, instr, name, abbr, transpose?: {chromatic, diatonic}, program? }] partisyon sırasıyla;
+ * doc.staves = partisyonun porteleri yukarıdan aşağı, her biri { clef, part: partId } (piyano gibi çalgıların
+ * partisi art arda birden çok porte); sembolün staff alanı bu listedeki sıradır.
+ * doc.groups = [{ kind: 'bracket' | 'brace' | 'line', first: partId, last: partId, bar: true|false }]: köşeli ayraç,
+ * kıvrık ayraç ve ölçü çizgisinin grup içinde porteler arasından kesintisiz geçmesi.
+ * Partisyona ait işaretler (ölçü çizgisi, ölçü işareti, volta, dönüş, prova harfi, tempo) en üst portede saklanır
+ * ve bütün portelerde geçerlidir (bkz. parts.js isGlobal).
+ */
+export function ensureParts(d) {
+  if (!d || d.layout !== 'scroll') return d;
+  if (!Array.isArray(d.staves) || !d.staves.length) d.staves = [{ clef: 'treble' }];
+  if (!Array.isArray(d.parts) || !d.parts.length) d.parts = [{ id: 'p1', instr: 'melodi', name: '', abbr: '' }];
+  const ids = new Set(d.parts.map(p => p.id));
+  let last = d.parts[0].id;
+  for (const st of d.staves) { if (!ids.has(st.part)) st.part = last; last = st.part; }
+  if (!Array.isArray(d.groups)) d.groups = [];
+  return d;
 }
 
 /** Eski (v1) belgeleri yeni biçime çevir: menüden seçilen donanım/ölçü → porte sembolleri */
@@ -39,6 +66,8 @@ export function migrate(d) {
   // ölçü tekrarı ({type:'mrepeat', staff, x}) yeni sembol türüdür; eski eserlerde yoktur
   // prova işareti: yazının reh: true olanı (kutulu harf); yay işaretleri: artic içinde downbow / upbow
   if (d && !d.layout) d.layout = 'lines'; // düzen bilgisi olmayan eski eserler satırlı kalır
+  // partiler: parti bilgisi olmayan kaydırmalı eserler tek partilidir ('melodi', adsız)
+  ensureParts(d);
   if (!d || d.version >= 2) return d;
   d.version = 2;
   d.system = d.system || 'aeu'; // uygulama Türk mûsikîsi (AEU) odaklı; gerekirse araç çubuğundan Batı'ya geçilir
@@ -117,7 +146,8 @@ const FLAT_L = [6, 2, 5, 1, 4, 0, 3], SHARP_L = [3, 0, 4, 1, 5, 2, 6];
 export const isFlatAcc = a => ['flat', 'b1', 'b4', 'b8'].includes(a);
 /** Donanımda bir harfin geleneksel porte yeri (natürel: bemolün ya da diyezin yeri, flatFamily'ye göre) */
 export function keyPos(letter, acc, clef, flatFamily = isFlatAcc(acc)) {
-  const shift = clef === 'bass' ? -2 : 0; // fa anahtarında aynı harfler iki basamak aşağıda
+  const shift = KEY_SHIFT[clef] || 0; // ör. fa anahtarında aynı harfler iki basamak aşağıda
+  if (!flatFamily && clef === 'tenor') return TENOR_SHARP_P[SHARP_L.indexOf(letter)];
   return flatFamily ? FLAT_P[FLAT_L.indexOf(letter)] + shift : SHARP_P[SHARP_L.indexOf(letter)] + shift;
 }
 /** Anahtar değişince donanım arızalarını aynı harflerle yeni anahtarın yerlerine taşı */
