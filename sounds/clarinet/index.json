@@ -1,0 +1,86 @@
+{
+ "name": "Klarnet (VSCO-2 CE, Clarinet susLong)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "D3.flac",
+   "midi": 50,
+   "cents": 1.5,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F3.flac",
+   "midi": 53,
+   "cents": 0.6,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "As3.flac",
+   "midi": 58,
+   "cents": 0.8,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "D4.flac",
+   "midi": 62,
+   "cents": 0.5,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F4.flac",
+   "midi": 65,
+   "cents": 3.9,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "As4.flac",
+   "midi": 70,
+   "cents": 1.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "D5.flac",
+   "midi": 74,
+   "cents": 1.6,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F5.flac",
+   "midi": 77,
+   "cents": 2.3,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "As5.flac",
+   "midi": 82,
+   "cents": 1.2,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "D6.flac",
+   "midi": 86,
+   "cents": 3.9,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "F6.flac",
+   "midi": 89,
+   "cents": -0.4,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  }
+ ]
+}

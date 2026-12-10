@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
@@ -13,7 +13,8 @@ import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
 import { applyTemplate } from './scoretemplates.js';
 import { initNewScreen } from './newscreen.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
-import { ensureAudio, preview, playEvents } from './audio.js';
+import { ensureAudio, preview, playEvents, loadSet, missingSets } from './audio.js';
+import { timbreMap, timbreAtStaff } from './timbres.js';
 import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import * as Lib from './library.js';
@@ -32,7 +33,8 @@ import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './me
 import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase, freshEvents, seenFrom } from './input.js';
-import { PALETTE_TABS, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
+import { isChordText } from './chords.js';
+import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
@@ -58,7 +60,7 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -1286,7 +1288,7 @@ function finalizeGroup() {
   if (res.label) toast(res.label);
   if (settings.sound && soundIds.length) {
     const midis = soundIds.flatMap(id => soundingPitches(id));
-    if (midis.length) preview(midis, 0.45);
+    if (midis.length) preview(midis, 0.45, timbreOfSym(soundIds[0]));
   }
 }
 
@@ -1497,7 +1499,7 @@ function handleSelectTap(pt) {
     let bh = sym.heads[0], bd = Infinity;
     for (const h of hit.g.heads) { const d = Math.abs(h.y - lp.y); if (d < bd) { bd = d; bh = h; } }
     selectedHeadP = bh.p;
-    if (settings.sound) preview(soundingPitches(sym.id), 0.4);
+    if (settings.sound) preview(soundingPitches(sym.id), 0.4, timbreOfSym(sym.id));
   }
   render();
   openEditor();
@@ -1818,7 +1820,7 @@ function pitchDragMove(c, pt) {
   pitchDragApply(doc, c.snap, steps);
   if (!multi.size) selectedHeadP = c.nh.p + steps;
   render();
-  if (settings.sound) preview(soundingPitches(c.nh.id), 0.3);
+  if (settings.sound) preview(soundingPitches(c.nh.id), 0.3, timbreOfSym(c.nh.id));
 }
 function pitchDragEnd(c) {
   if (!c.snap) { if (multi.has(c.nh.id)) return; handleSelectTap(c.tap); return; }
@@ -1883,6 +1885,7 @@ function updateMultiBar() {
   const noteSyms = doc.symbols.filter(s => multi.has(s.id) && s.type === 'note'), notes = noteSyms.length;
   $('mArtRow').style.display = notes ? '' : 'none';
   $('mStemRow').style.display = noteSyms.some(s => s.dur !== 'w') ? '' : 'none';
+  $('mHeadRow').style.display = notes ? '' : 'none';
   $('mVoiceRow').style.display = isMultiDoc(doc) && doc.symbols.some(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest')) ? '' : 'none';
   if (notes) buildMultiArtic(noteSyms);
   const music = doc.symbols.filter(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest'));
@@ -2028,6 +2031,8 @@ function openEditor() {
   $('edDelHead').style.display = isNote && s.heads.length > 1 ? '' : 'none';
   $('edTie').classList.toggle('on', !!s.tie);
   $('edStemRow').style.display = isNote && s.dur !== 'w' ? '' : 'none';
+  $('edHeadRow').style.display = isNote ? '' : 'none';
+  if (isNote) document.querySelectorAll('[data-head]').forEach(b => b.classList.toggle('on', b.dataset.head === (s.head || 'normal')));
   $('edVoiceRow').style.display = (isNote || isRest) && isMultiDoc(doc) ? '' : 'none';
   if (isNote || isRest) document.querySelectorAll('[data-voice]').forEach(b => b.classList.toggle('on', +b.dataset.voice === voiceOf(s)));
   if (isNote) document.querySelectorAll('[data-stem]').forEach(b => b.classList.toggle('on', b.dataset.stem === (s.stem || 'auto')));
@@ -2079,7 +2084,8 @@ function openEditor() {
   else if (s.type === 'slur') info = 'Legato bağı';
   else if (s.type === 'text') {
     const r = textRole(s.text);
-    info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
+    if (s.chord) info = `Akor sembolü: ${s.text}${isChordText(s.text) ? '' : ' (okunamadı, çalınmaz)'} · dokunup düzenleyin, kalemle sürükleyerek taşıyın`;
+    else info = (s.place === 'below' ? 'Alttaki yazı' : 'Üstteki yazı') + ': ' + s.text + ({ dyn: ' · nüans', tempo: ` · tempo ♩ = ${r.bpm}`, rit: ' · yavaşlayarak', atempo: ' · ilk tempoya dönüş', cresc: ' · kuvvetlenerek', dim: ' · hafifleyerek', pizz: ' · parmakla çalınır (arco yazılana kadar)', arco: ' · yayla çalınır' }[r.kind] || '') + ' · kalemle sürükleyerek taşıyın';
   } else if (s.type === 'hairpin') info = (s.kind === 'dim' ? 'Decrescendo çatalı (>)' : 'Crescendo çatalı (<)') + ' · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın';
   else if (s.type === 'ottava') info = `${OTTAVA_LABELS[s.shift || 1]} · ${(s.shift || 1) > 0 ? (s.shift === 2 ? 'iki oktav tiz' : 'bir oktav tiz') : 'bir oktav pes'} çalınır · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın`;
   else if (s.type === 'pedal') info = 'Pedal · altındaki sesler pedalın sonuna kadar uzar · uçlarından sürükleyerek uzatın ya da kısaltın';
@@ -2174,12 +2180,12 @@ $('editor').addEventListener('click', e => {
       setTimeout(() => toast(`Düzeltildi — bu yazımı "${accLabel(next, doc.system)}" olarak öğrendim`), 50);
     }
     h.acc = next;
-    if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.4));
+    if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.4, timbreOfSym(s.id)));
   });
 });
 $('edDot').onclick = () => editSel(s => { s.dots = s.dots ? 0 : 1; });
-$('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35)); });
-$('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35)); });
+$('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
+$('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
 $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
@@ -2223,7 +2229,7 @@ function buildOrnButtons(s) {
   }
 }
 // ---------- artikülasyon (düzenleyici ve toplu seçim) ----------
-const ARTIC_ICON = { staccato: [0, 0.6, '-0.9 -0.4 1.8 1.6'], tenuto: [0, 0.6, '-0.9 -0.4 1.8 1.6'], accent: [0, 0.6, '-0.9 -0.4 1.8 1.6'], fermata: [0, 1.6, '-1.3 -0.1 2.6 1.9'], downbow: [0, 1.3, '-0.9 0.1 1.8 1.5'], upbow: [0, 1.3, '-0.9 0.1 1.8 1.5'] };
+const ARTIC_ICON = { staccato: [0, 0.6, '-0.9 -0.4 1.8 1.6'], tenuto: [0, 0.6, '-0.9 -0.4 1.8 1.6'], accent: [0, 0.6, '-0.9 -0.4 1.8 1.6'], fermata: [0, 1.6, '-1.3 -0.1 2.6 1.9'], downbow: [0, 1.3, '-0.9 0.1 1.8 1.5'], upbow: [0, 1.3, '-0.9 0.1 1.8 1.5'], breath: [0, 1.0, '-0.7 0 1.4 1.2'], trem1: [0, 0, '-0.9 -0.9 1.8 1.8'], trem2: [0, 0, '-0.9 -0.9 1.8 1.8'], trem3: [0, 0, '-0.9 -0.9 1.8 1.8'] };
 function articButton(kind, on, onclick) {
   const b = document.createElement('button');
   const [x, y, vb] = ARTIC_ICON[kind];
@@ -2644,6 +2650,10 @@ function stemDirOf(id) {
 }
 const STEM_MSG = { flip: 'Saplar çevrildi', up: 'Saplar yukarı', down: 'Saplar aşağı', auto: 'Sap yönü kendiliğinden' };
 document.querySelectorAll('[data-stem]').forEach(b => { b.onclick = () => { editSel(s => setStems(doc, [s.id], b.dataset.stem, stemDirOf)); toast(STEM_MSG[b.dataset.stem]); }; });
+// nota başı biçimi (çarpı, baklava, üçgen, eğik çizgi); olağan baş alanı siler
+const setHead = (n, h) => { if (h === 'normal') delete n.head; else n.head = h; };
+document.querySelectorAll('[data-head]').forEach(b => { b.onclick = () => { editSel(s => setHead(s, b.dataset.head)); toast(`Baş: ${NOTEHEAD_LABELS[b.dataset.head]}`); }; });
+document.querySelectorAll('[data-mhead]').forEach(b => { b.onclick = () => { multiEdit(ids => { for (const n of doc.symbols) if (ids.includes(n.id) && n.type === 'note') setHead(n, b.dataset.mhead); }); toast(`Seçili notaların başı: ${NOTEHEAD_LABELS[b.dataset.mhead]}`); }; });
 document.querySelectorAll('[data-mstem]').forEach(b => { b.onclick = () => { multiEdit(ids => setStems(doc, ids, b.dataset.mstem, stemDirOf)); toast(STEM_MSG[b.dataset.mstem]); }; });
 // porte başına iki ses: seçili nota/sus (kirişli notada bütün kiriş grubu) öbür sese geçer
 document.querySelectorAll('[data-voice]').forEach(b => { b.onclick = () => { editSel(s => setVoice(doc, [s.id], +b.dataset.voice)); toast(b.dataset.voice === '2' ? '2. ses' : '1. ses'); }; });
@@ -2652,7 +2662,7 @@ $('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEa
 // ---------- yazı (nüans, tempo, ifade) ve çatal ----------
 // Seç modunda portenin üstüne ya da altına uzun basılınca yazı kutusu açılır; yeri türünü belirler
 // (üst: tempo, bölüm, saz; alt: nüans, ifade). Yazıya dokununca düzenleyici; seçili yazı kalemle sürüklenir.
-const TILES_UP = ['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 'Ağır', 'Ağırca', 'Orta', 'Yürükçe', 'Yürük', 'rit.', 'a tempo', '( Saz…… )', 'Zemin', 'Nakarat', 'Meyan', 'Aranağme'];
+const TILES_UP = ['♩ = 60', '♩ = 72', '♩ = 88', '♩ = 100', '♩ = 120', 'Ağır', 'Ağırca', 'Orta', 'Yürükçe', 'Yürük', 'rit.', 'a tempo', 'pizz.', 'arco', '( Saz…… )', 'Zemin', 'Nakarat', 'Meyan', 'Aranağme'];
 const TILES_DN = ['pp', 'p', 'mp', 'mf', 'f', 'ff', '<', '>', 'cresc.', 'dim.', 'rit.', 'a tempo', 'espressivo'];
 const BOXED = new Set(['Zemin', 'Nakarat', 'Meyan', 'Aranağme']);
 let textEd = null; // { id|null, staff, x, place, bold, italic, box }
@@ -2665,16 +2675,20 @@ function openTextAt(pt) {
   openTextDlg(null, { staff, x: snapX(staff, lp.x), place: lp.y < 2 ? 'above' : 'below' });
 }
 function openTextDlg(sym, at) {
-  textEd = sym ? { id: sym.id, staff: sym.staff, x: sym.x, place: sym.place || 'above', bold: sym.bold, italic: !!sym.italic, box: !!sym.box }
-    : { id: null, ...at, bold: undefined, italic: false, box: false };
+  textEd = sym ? { id: sym.id, staff: sym.staff, x: sym.x, place: sym.place || 'above', bold: sym.bold, italic: !!sym.italic, box: !!sym.box, chord: !!sym.chord }
+    : { id: null, ...at, bold: undefined, italic: false, box: false, chord: undefined };
   $('textIn').value = sym ? sym.text : '';
   $('textDel').hidden = !sym;
   textDlgSync();
   $('textDlg').showModal();
   setTimeout(() => $('textIn').focus(), 50);
 }
+/** Yazı kutusundaki yazı akor sembolü mü: elle seçilmediyse üstteki, akor gibi okunan yazı akor sayılır */
+const textIsChord = (t, v) => (t.chord != null ? t.chord : t.place === 'above' && isChordText(v) && !TILES_UP.includes(v.trim()));
 function textDlgSync() {
   const t = textEd, up = t.place === 'above';
+  const chord = textIsChord(t, $('textIn').value);
+  $('textChord').classList.toggle('on', chord);
   $('textDlgTitle').textContent = up ? 'Yazı — portenin üstü (tempo, bölüm, saz)' : 'Yazı — portenin altı (nüans, ifade)';
   $('textPlace').textContent = up ? 'Alta al' : 'Üste al';
   $('textLyric').hidden = up || !!t.id;
@@ -2683,7 +2697,7 @@ function textDlgSync() {
   $('textB').classList.toggle('on', bold);
   $('textI').classList.toggle('on', t.italic);
   $('textBox').classList.toggle('on', t.box);
-  $('textTiles').innerHTML = (up ? TILES_UP : TILES_DN).map(v => {
+  $('textTiles').innerHTML = (chord ? CHORD_TILES : up ? TILES_UP : TILES_DN).map(v => {
     const cls = DYNAMICS.includes(v) ? ' class="dyn"' : '';
     const label = v === '<' ? '&lt; çatal' : v === '>' ? 'çatal &gt;' : v;
     return `<button type="button"${cls} data-tile="${v.replace(/"/g, '&quot;')}">${label}</button>`;
@@ -2705,7 +2719,9 @@ function textApply(text) {
   if (!v) { if (old) { pushUndo(); doc.symbols = doc.symbols.filter(q => q !== old); changed(); } return; }
   pushUndo();
   const sym = old || { id: newId(), type: 'text', staff: t.staff, x: t.x };
-  sym.text = v; sym.place = t.place;
+  const chord = textIsChord(t, v);
+  sym.text = v; sym.place = chord ? 'above' : t.place;
+  if (chord) sym.chord = true; else delete sym.chord;
   if (t.bold != null) sym.bold = t.bold; else delete sym.bold;
   if (t.italic) sym.italic = true; else delete sym.italic;
   if (t.box || (!old && text != null && BOXED.has(v))) sym.box = true; else delete sym.box;
@@ -2733,6 +2749,7 @@ function renderPalette() {
   const it = palArmed && paletteItem(palArmed);
   $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
     : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Kement seçimi varken dokunmak hepsine ekler.'
+    : palTab === 'chord' ? 'Akoru başladığı notanın üstüne sürükleyin ya da dokunup porteye dokunun. Başka bir akor için porte üstüne uzun basıp yazın (ör. F#m7b5, Bb/D) ve Akor düğmesini açın.'
     : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır. 8va ve pedal çizgileri Seç modunda uçlarından uzatılır. Ölçü tekrarı boş ölçüye konur.'
     : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
 }
@@ -2825,6 +2842,7 @@ $('textPlace').onclick = () => { textEd.place = textEd.place === 'above' ? 'belo
 $('textB').onclick = () => { const role = textRole($('textIn').value); const cur = textEd.bold != null ? textEd.bold : role.kind === 'tempo'; textEd.bold = !cur; textDlgSync(); };
 $('textI').onclick = () => { textEd.italic = !textEd.italic; textDlgSync(); };
 $('textBox').onclick = () => { textEd.box = !textEd.box; textDlgSync(); };
+$('textChord').onclick = () => { textEd.chord = !textIsChord(textEd, $('textIn').value); if (textEd.chord) textEd.place = 'above'; textDlgSync(); };
 $('textLyric').onclick = () => { $('textDlg').close(); textEd = null; $('sozDlg').showModal(); };
 $('textDlg').addEventListener('close', () => { textEd = null; });
 $('edText').onclick = () => { const s = selSym(); if (s && s.type === 'text') openTextDlg(s); };
@@ -2932,12 +2950,31 @@ function soundingPitches(id) {
   const sh = s ? soundShift(doc, s.staff) : 0;
   return pitchesForNote(doc, id).map(p => p.midi + sh);
 }
-function startPlayback(fromId = null) {
+/** Notanın partisinin tınısı (yazarken/düzenlerken duyulan ses) */
+function timbreOfSym(id) {
+  const s = doc.symbols.find(x => x.id === id);
+  return timbreAtStaff(doc, s ? s.staff : 0);
+}
+let loadingSounds = false;
+async function startPlayback(fromId = null) {
   finalizeGroup();
   if (stopPlayback) { stopPlayback(); stopPlayback = null; return; }
+  if (loadingSounds) return;
   // tekrarlar ve 1./2. sonlar açılmış sıra; partiler: göçüren çalgılar duyulan seste, sessiz/tek çalma
   let events = soundEvents(doc, expandRepeats(doc), { mix: true });
   if (!events.some(e => e.kind === 'note')) { toast('Çalınacak nota yok'); return; }
+  // gerçek kayıtlı çalgılar (piyano, yaylılar, nefesliler, kemençe): ilk çalışta indirilir, sonra önbellekten gelir
+  const tmap = timbreMap(doc);
+  const missing = missingSets(Object.keys(tmap).length ? tmap : { _: 'piano' }); // partisiz eser piyanoyla çalar
+  if (missing.length) {
+    loadingSounds = true;
+    ensureAudio();
+    const t = setTimeout(() => toast('Çalgı sesleri yükleniyor…'), 300);
+    const ok = await Promise.all(missing.map(n => loadSet(n)));
+    clearTimeout(t);
+    loadingSounds = false;
+    if (ok.includes(false)) toast('Çalgı sesleri yüklenemedi, sentezle çalınıyor');
+  }
   let loopBeats = 0;
   if (loop.start && !fromId) {
     // döngü: başlangıçtan sona kadar olan bölüm, kesintisiz tekrar
@@ -2973,7 +3010,7 @@ function startPlayback(fromId = null) {
         if (top < sheet.scrollTop || top + SYS_H * S() > sheet.scrollTop + sheet.clientHeight) sheet.scrollTo({ top: Math.max(0, top - 20), behavior: 'smooth' });
       }
     }
-  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats });
+  }, () => { stopPlayback = null; btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); }, loopBeats ? 0 : from, { loopBeats, timbres: timbreMap(doc), metronome: settings.metronome, countIn: settings.countIn, chords: settings.playChords !== false, system: doc.system || 'aeu' });
   if (loopBeats) toast('Döngü çalınıyor — durdurmak için ■');
   const origStop = stopPlayback;
   stopPlayback = () => { origStop(); btn.classList.remove('playing'); setButton(btn, 'play', 'Çal'); };
@@ -3055,6 +3092,9 @@ function syncMenu() {
   $('courtesy').checked = !!doc.courtesy;
   $('verseNums').checked = !!doc.verseNums;
   $('sound').checked = settings.sound;
+  $('metronome').checked = !!settings.metronome;
+  $('countIn').checked = !!settings.countIn;
+  $('playChords').checked = settings.playChords !== false;
   $('finger').checked = settings.finger;
 }
 function saveSettings() { store.set('nd.settings', veri ? veri.stash.settings : settings); } // oturumda kullanıcının kendi ayarları korunur
@@ -3085,6 +3125,9 @@ $('respaceBtn').onclick = () => {
   toast('Notalar süreye göre dizildi (geri alınabilir)');
 };
 $('sound').onchange = () => { settings.sound = $('sound').checked; saveSettings(); };
+$('metronome').onchange = () => { settings.metronome = $('metronome').checked; saveSettings(); };
+$('countIn').onchange = () => { settings.countIn = $('countIn').checked; saveSettings(); };
+$('playChords').onchange = () => { settings.playChords = $('playChords').checked; saveSettings(); };
 $('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };
 $('helpBtn').onclick = () => { $('menu').close(); $('help').showModal(); };
 

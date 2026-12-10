@@ -3,6 +3,7 @@
 // Türk mûsikîsi dosyalarında koma bemolü çoğu kez "Stein çeyrek ton bemolü" (ters bemol) glifiyle yazılır;
 // bu glif AEU koma bemolü olarak okunur.
 
+import { harmonyXml } from './chords.js';
 import { parseCredits, creditsXml } from './kunye.js';
 import { parseXML, unzipEntries, importMusicXML, assembleScore, guessInstrument, isAeuXml } from './importxml.js';
 import { ACCS } from './accidentals.js';
@@ -272,6 +273,18 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
       }
       if (el.name === 'Tuplet') { tuplet = { first: true, n: parseInt(txt(el, 'actualNotes') || '3', 10), normal: parseInt(txt(el, 'normalNotes') || '2', 10) }; continue; }
       if (el.name === 'endTuplet') { if (noteRecs.length) noteRecs[noteRecs.length - 1].tupletStop = true; tuplet = null; continue; }
+      if (el.name === 'Harmony') { // akor sembolü (MuseScore 4.4+: <harmonyInfo> içinde)
+        const hi = kid(el, 'harmonyInfo') || el;
+        const rt = txt(hi, 'root'), bs = txt(hi, 'base') ?? txt(hi, 'bass');
+        const nm = (txt(hi, 'name') || '').trim();
+        const a = v => (v > 0 ? '#' : v < 0 ? 'b' : '');
+        const note = t => { const r = fromTpc(parseInt(t, 10)); return STEP[r.letter] + a(r.alter); };
+        const text = rt != null ? note(rt) + nm + (bs != null ? '/' + note(bs) : '') : /^N\.?C\.?$/i.test(nm) ? 'N.C.' : '';
+        const hx = text ? harmonyXml(text, ' placement="above"') : '';
+        if (hx) pendDirs.push(hx);
+        continue;
+      }
+      if (el.name === 'Breath') { if (noteRecs.length) noteRecs[noteRecs.length - 1].breath = true; continue; } // nefes işareti notadan sonra gelir
       if (el.name !== 'Chord' && el.name !== 'Rest') continue;
       const grace = ['acciaccatura', 'appoggiatura', 'grace4', 'grace16', 'grace32', 'grace8after', 'grace16after', 'grace32after'].some(g => kid(el, g));
       let type = TYPE[txt(el, 'durationType')] || null, dots = parseInt(txt(el, 'dots') || '0', 10);
@@ -343,7 +356,15 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
         if (/Tenuto/.test(st) || /^tenuto/i.test(st)) arts.add('tenuto');
         if (/Accent|Marcato/.test(st) || /^(sforzato|marcato)/i.test(st)) arts.add('accent');
       }
+      if (rec.breath) arts.add('breath-mark');
       if (arts.size) chordNota += `<articulations>${[...arts].map(a => `<${a}/>`).join('')}</articulations>`;
+      // tremolo: <Tremolo><subtype>r8 | r16 | r32</subtype> (tek notalık; iki nota arası c8… atlanır)
+      const tremSt = kid(el, 'Tremolo') ? txt(kid(el, 'Tremolo'), 'subtype') || '' : '';
+      const tremN = { r8: 1, r16: 2, r32: 3, r64: 3 }[tremSt];
+      if (tremN) {
+        const tx = `<tremolo type="single">${tremN}</tremolo>`;
+        chordNota = chordNota.includes('</ornaments>') ? chordNota.replace('</ornaments>', tx + '</ornaments>') : chordNota + `<ornaments>${tx}</ornaments>`;
+      }
       if (rec.fermata) chordNota += '<fermata type="upright"/>';
       if (rec.tupletStart) chordNota += '<tuplet type="start"/>';
       if (rec.tupletStop) chordNota += '<tuplet type="stop"/>';
@@ -357,6 +378,7 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
         const ext = kid(ly, 'ticks_f') || kid(ly, 'ticks') ? '<extend/>' : '';
         lyric += `<lyric number="${no + 1}"><syllabic>${syl}</syllabic><text>${esc(t)}</text>${ext}</lyric>`;
       }
+      const MS_HEAD = { cross: 'x', xcircle: 'x', 'withx': 'x', diamond: 'diamond', 'diamond-old': 'diamond', 'triangle-up': 'triangle', 'triangle-down': 'triangle', slash: 'slash' };
       kids(el, 'Note').forEach((n, k) => {
         const tpc = parseInt((tr ? txt(n, 'tpc2') : undefined) ?? txt(n, 'tpc') ?? '14', 10), pitch = parseInt(txt(n, 'pitch') ?? '60', 10) - tr;
         const { letter, alter } = fromTpc(tpc);
@@ -377,7 +399,7 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
         if (kid(n, 'Tie')) { tie += '<tie type="start"/>'; tied += '<tied type="start"/>'; } // MuseScore 3
         const nota = (k === 0 ? chordNota : '') + tied;
         notes += `<note>${rec.grace ? '<grace slash="yes"/>' : ''}${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letter]}</step>${altVal ? `<alter>${altVal.toFixed(4)}</alter>` : ''}<octave>${octave}</octave></pitch>` +
-          `${rec.grace ? '' : '<duration>1</duration>'}${tie}<voice>1</voice><type>${rec.type}</type>${dot}${accXml}${tm}${k === 0 && /^(up|down)$/.test(txt(rec.el, 'StemDirection') || '') ? `<stem>${txt(rec.el, 'StemDirection')}</stem>` : ''}${k === 0 ? beam : ''}${nota ? `<notations>${nota}</notations>` : ''}${k === 0 ? lyric : ''}</note>`;
+          `${rec.grace ? '' : '<duration>1</duration>'}${tie}<voice>1</voice><type>${rec.type}</type>${dot}${accXml}${tm}${k === 0 && /^(up|down)$/.test(txt(rec.el, 'StemDirection') || '') ? `<stem>${txt(rec.el, 'StemDirection')}</stem>` : ''}${MS_HEAD[txt(n, 'head') || ''] ? `<notehead>${MS_HEAD[txt(n, 'head')]}</notehead>` : ''}${k === 0 ? beam : ''}${nota ? `<notations>${nota}</notations>` : ''}${k === 0 ? lyric : ''}</note>`;
       });
     }
 

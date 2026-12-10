@@ -1,0 +1,100 @@
+{
+ "name": "Viyolonsel grubu (VSCO-2 CE, Cello Section susvib)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "C2.flac",
+   "midi": 36,
+   "cents": -0.0,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "E2.flac",
+   "midi": 40,
+   "cents": -2.3,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "G2.flac",
+   "midi": 43,
+   "cents": -0.2,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "B2.flac",
+   "midi": 47,
+   "cents": -0.3,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "D3.flac",
+   "midi": 50,
+   "cents": 0.3,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "F3.flac",
+   "midi": 53,
+   "cents": 1.1,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "A3.flac",
+   "midi": 57,
+   "cents": -0.8,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "C4.flac",
+   "midi": 60,
+   "cents": -0.3,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "E4.flac",
+   "midi": 64,
+   "cents": -0.7,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "G4.flac",
+   "midi": 67,
+   "cents": 2.0,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "B4.flac",
+   "midi": 71,
+   "cents": 1.6,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "D5.flac",
+   "midi": 74,
+   "cents": 1.9,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  },
+  {
+   "file": "F5.flac",
+   "midi": 77,
+   "cents": -1.1,
+   "loopStart": 1.3,
+   "loopEnd": 3.6
+  }
+ ]
+}

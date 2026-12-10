@@ -1,0 +1,100 @@
+{
+ "name": "Kontrbas (VSCO-2 CE, Solo Contrabass SusVib)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "Fs1.flac",
+   "midi": 30,
+   "cents": 0.0,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "G1.flac",
+   "midi": 31,
+   "cents": 0.2,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "As1.flac",
+   "midi": 34,
+   "cents": 0.0,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "C2.flac",
+   "midi": 36,
+   "cents": 1.4,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "D2.flac",
+   "midi": 38,
+   "cents": -0.6,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "E2.flac",
+   "midi": 40,
+   "cents": 0.4,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Fs2.flac",
+   "midi": 42,
+   "cents": 1.1,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Gs2.flac",
+   "midi": 44,
+   "cents": 0.2,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "A2.flac",
+   "midi": 45,
+   "cents": -0.4,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Cs3.flac",
+   "midi": 49,
+   "cents": 0.6,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "E3.flac",
+   "midi": 52,
+   "cents": -0.3,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "Gs3.flac",
+   "midi": 56,
+   "cents": 0.6,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "B3.flac",
+   "midi": 59,
+   "cents": -0.4,
+   "loopStart": 1.1,
+   "loopEnd": 3.0
+  }
+ ]
+}

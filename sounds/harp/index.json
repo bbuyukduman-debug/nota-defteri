@@ -1,0 +1,119 @@
+{
+ "name": "Arp (VSCO-2 CE, Harp)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": true,
+ "notes": [
+  {
+   "file": "E1.flac",
+   "midi": 28,
+   "cents": -19.8
+  },
+  {
+   "file": "G1.flac",
+   "midi": 31,
+   "cents": -21.9
+  },
+  {
+   "file": "B1.flac",
+   "midi": 35,
+   "cents": -15.2
+  },
+  {
+   "file": "D2.flac",
+   "midi": 38,
+   "cents": -5.8
+  },
+  {
+   "file": "F2.flac",
+   "midi": 41,
+   "cents": -7.5
+  },
+  {
+   "file": "A2.flac",
+   "midi": 45,
+   "cents": -4.6
+  },
+  {
+   "file": "C3.flac",
+   "midi": 48,
+   "cents": -2.8
+  },
+  {
+   "file": "E3.flac",
+   "midi": 52,
+   "cents": -4.7
+  },
+  {
+   "file": "G3.flac",
+   "midi": 55,
+   "cents": -8.0
+  },
+  {
+   "file": "B3.flac",
+   "midi": 59,
+   "cents": -12.8
+  },
+  {
+   "file": "D4.flac",
+   "midi": 62,
+   "cents": -12.7
+  },
+  {
+   "file": "F4.flac",
+   "midi": 65,
+   "cents": -0.8
+  },
+  {
+   "file": "A4.flac",
+   "midi": 69,
+   "cents": -11.5
+  },
+  {
+   "file": "C5.flac",
+   "midi": 72,
+   "cents": -11.1
+  },
+  {
+   "file": "E5.flac",
+   "midi": 76,
+   "cents": -10.6
+  },
+  {
+   "file": "G5.flac",
+   "midi": 79,
+   "cents": -6.6
+  },
+  {
+   "file": "B5.flac",
+   "midi": 83,
+   "cents": -8.9
+  },
+  {
+   "file": "D6.flac",
+   "midi": 86,
+   "cents": -7.8
+  },
+  {
+   "file": "F6.flac",
+   "midi": 89,
+   "cents": -5.6
+  },
+  {
+   "file": "A6.flac",
+   "midi": 93,
+   "cents": -16.6
+  },
+  {
+   "file": "B6.flac",
+   "midi": 95,
+   "cents": 11.2
+  },
+  {
+   "file": "D7.flac",
+   "midi": 98,
+   "cents": -5.4
+  }
+ ]
+}

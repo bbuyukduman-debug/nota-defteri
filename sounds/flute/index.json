@@ -1,0 +1,79 @@
+{
+ "name": "Flüt (VSCO-2 CE, Flute susvib)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "C4.flac",
+   "midi": 60,
+   "cents": -0.7,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "E4.flac",
+   "midi": 64,
+   "cents": 0.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "A4.flac",
+   "midi": 69,
+   "cents": -2.5,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "C5.flac",
+   "midi": 72,
+   "cents": 2.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "E5.flac",
+   "midi": 76,
+   "cents": -1.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "A5.flac",
+   "midi": 81,
+   "cents": 1.8,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "C6.flac",
+   "midi": 84,
+   "cents": -3.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "E6.flac",
+   "midi": 88,
+   "cents": 1.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "A6.flac",
+   "midi": 93,
+   "cents": -1.8,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "C7.flac",
+   "midi": 96,
+   "cents": 1.8,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  }
+ ]
+}

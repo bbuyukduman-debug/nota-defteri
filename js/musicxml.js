@@ -2,12 +2,13 @@
 // Duyulan yükseklik <alter> ile (yarım ton cinsinden ondalık), görünen işaret <accidental smufl="…"> ile taşınır.
 
 import { kunyeOf, creditsXml } from './kunye.js';
-import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole, spanEnd, isMultiDoc, scoreEvents, isGlobal } from './model.js';
+import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole, spanEnd, isMultiDoc, scoreEvents, isGlobal, tremOf } from './model.js';
 import { partName, partTranspose, partProgram, partStaves } from './parts.js';
 import { instrument } from './instruments.js';
 const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
 import { ACCS, accCents, ornAccs } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
+import { harmonyXml } from './chords.js';
 import { getLyric, verseCount } from './lyrics.js';
 
 const DIV = 96; // dörtlük başına bölüm (üçlemeler ve otuzikilikler tam sayı olsun)
@@ -193,6 +194,7 @@ function staffMeasures(doc, events, o = {}) {
         add(lastUpTo((t.staff || 0) * 1e6 + (t.endX != null ? t.endX : t.x + 6)), `<direction placement="${place}"><direction-type><wedge type="stop" number="${n}"/></direction-type></direction>`);
         continue;
       }
+      if (t.chord && harmonyXml(t.text)) { add(nearest(key(t)), harmonyXml(t.text)); continue; } // akor sembolü
       const role = textRole(t.text);
       let dt;
       if (t.reh) dt = `<rehearsal enclosure="square">${esc(t.text)}</rehearsal>`;
@@ -203,7 +205,7 @@ function staffMeasures(doc, events, o = {}) {
         dt = m ? `<metronome><beat-unit>quarter</beat-unit><per-minute>${m[1]}</per-minute></metronome>`
           : `<words${bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''}${t.box ? ' enclosure="rectangle"' : ''}>${esc(t.text)}</words>`;
       }
-      const snd = role.kind === 'tempo' ? `<sound tempo="${role.bpm}"/>` : '';
+      const snd = role.kind === 'tempo' ? `<sound tempo="${role.bpm}"/>` : role.kind === 'pizz' ? '<sound pizzicato="yes"/>' : role.kind === 'arco' ? '<sound pizzicato="no"/>' : '';
       add(nearest(key(t)), `<direction placement="${place}"><direction-type>${dt}</direction-type>${snd}</direction>`);
     }
   }
@@ -341,6 +343,7 @@ function staffMeasures(doc, events, o = {}) {
         xml += `      <note><grace slash="yes"/><pitch><step>${STEP[letterOf(g.d)]}</step>${galt ? `<alter>${galt}</alter>` : ''}<octave>${octaveOf(g.d)}</octave></pitch>` +
           `${voiceEl}<type>eighth</type>${gh && gh.acc ? accidentalXml(gh.acc, system) : ''}${staffEl}</note>\n`;
       }
+      const HEAD_XML = { x: 'x', diamond: 'diamond', triangle: 'triangle', slash: 'slash' };
       const ORN_XML = { trill: '<trill-mark/>', mordent: '<inverted-mordent/>', mordentLower: '<mordent/>', turn: '<turn/>' };
       ev.pitches.forEach((p, k) => {
         const sym = ev.syms.find(s => s.id === p.symId) || first;
@@ -352,11 +355,14 @@ function staffMeasures(doc, events, o = {}) {
           if (glissStop.get(first.id)) nota += glissEl(glissStop.get(first.id), 'stop');
           if (first.gliss) nota += glissEl(first.gliss, 'start');
           if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
+          const trem = tremOf(first);
+          const tremEl = trem ? `<tremolo type="single">${trem}</tremolo>` : '';
           if (first.orn && ORN_XML[first.orn]) {
             const oa = ornAccs(first);
-            nota += `<ornaments>${ORN_XML[first.orn]}${oa.up ? accidentalMarkXml(oa.up, 'above', system) : ''}${oa.down ? accidentalMarkXml(oa.down, 'below', system) : ''}</ornaments>`;
-          }
-          const art = (first.artic || []).filter(a => a !== 'fermata' && a !== 'downbow' && a !== 'upbow');
+            nota += `<ornaments>${ORN_XML[first.orn]}${oa.up ? accidentalMarkXml(oa.up, 'above', system) : ''}${oa.down ? accidentalMarkXml(oa.down, 'below', system) : ''}${tremEl}</ornaments>`;
+          } else if (tremEl) nota += `<ornaments>${tremEl}</ornaments>`;
+          const art = (first.artic || []).filter(a => ['staccato', 'tenuto', 'accent'].includes(a));
+          if ((first.artic || []).includes('breath')) art.push('breath-mark');
           if (art.length) nota += `<articulations>${art.map(a => `<${a}/>`).join('')}</articulations>`;
           const bow = (first.artic || []).filter(a => a === 'downbow' || a === 'upbow');
           if (bow.length) nota += `<technical>${bow.map(a => (a === 'downbow' ? '<down-bow/>' : '<up-bow/>')).join('')}</technical>`;
@@ -371,7 +377,7 @@ function staffMeasures(doc, events, o = {}) {
         const alter = alterOf(p.acc, system);
         const beams = k === 0 ? (beamState.get(first.id) || []).map(b => `<beam number="${b.num}">${b.val}</beam>`).join('') : '';
         xml += `      <note>${k > 0 ? '<chord/>' : ''}<pitch><step>${STEP[letterOf(p.d)]}</step>${alter ? `<alter>${alter}</alter>` : ''}<octave>${octaveOf(p.d)}</octave></pitch>` +
-          `<duration>${dur}</duration>${tieEl}${voiceEl}<type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${first.stem && first.dur !== 'w' ? `<stem>${first.stem}</stem>` : ''}${staffEl}${beams}${notations}${lyric}</note>\n`;
+          `<duration>${dur}</duration>${tieEl}${voiceEl}<type>${TYPE[first.dur]}</type>${'<dot/>'.repeat(first.dots || 0)}${shown}${tup}${first.stem && first.dur !== 'w' ? `<stem>${first.stem}</stem>` : ''}${sym.head && HEAD_XML[sym.head] ? `<notehead>${HEAD_XML[sym.head]}</notehead>` : ''}${staffEl}${beams}${notations}${lyric}</note>\n`;
       });
       for (const d of dirsAfter.get(ev) || []) xml += `      ${onStaff(d)}\n`;
     }

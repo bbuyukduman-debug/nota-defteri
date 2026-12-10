@@ -4,6 +4,7 @@
 // Çok bölümlü (ya da çok porteli) dosya çok partili eser olur: her porte ayrı okunur, ölçü ölçü hizalanır.
 
 import { parseCredits } from './kunye.js';
+import { chordTextFrom } from './chords.js';
 import { newDoc, CLEFS, ARTICS, keyPos, isGlobal, isHeaderKeysig, ensureParts } from './model.js';
 import { ACCS, ORN_AUX } from './accidentals.js';
 import { setLyric } from './lyrics.js';
@@ -45,6 +46,18 @@ const num = (el, name) => { const t = txt(el, name); return t === undefined ? un
  * <direction> → yazı/çatal öğeleri: { text, place, bold?, italic?, box? } | { wedge: 'cresc'|'dim'|'stop', n, place }.
  * Senyö/coda/D.C./Fin ayrıca okunur (burada atlanır); eserin başındaki tek başına metronom eserin temposudur.
  */
+/** <harmony> → akor yazısı (C, Am7, Bb/D…) */
+function harmonyText(el) {
+  const r = kid(el, 'root'), k = kid(el, 'kind'), b = kid(el, 'bass');
+  const h = {
+    step: r ? txt(r, 'root-step') : null, alter: r ? num(r, 'root-alter') || 0 : 0,
+    kind: k ? k.text.trim() : 'major', kindText: k && k.attrs.text != null ? k.attrs.text : null,
+    bassStep: b ? txt(b, 'bass-step') : null, bassAlter: b ? num(b, 'bass-alter') || 0 : 0,
+    degrees: kids(el, 'degree').map(d => ({ value: num(d, 'degree-value'), alter: num(d, 'degree-alter') || 0, type: txt(d, 'degree-type') })),
+  };
+  return chordTextFrom(h);
+}
+
 function directionItems(el, atStart) {
   const out = [];
   const place = el.attrs.placement === 'below' ? 'below' : el.attrs.placement === 'above' ? 'above' : null;
@@ -151,7 +164,8 @@ export async function unzipMxl(buf) {
 const STEPS = { C: 0, D: 1, E: 2, F: 3, G: 4, A: 5, B: 6 };
 const TYPES = { whole: 'w', half: 'h', quarter: 'q', eighth: '8', '16th': '16', '32nd': '32', breve: 'w', '64th': '32' };
 const SMUFL = Object.fromEntries(Object.entries(ACCS).map(([k, v]) => [v.smufl, k]));
-const ARTIC_XML = { staccato: ['staccato'], staccatissimo: ['staccato'], spiccato: ['staccato'], tenuto: ['tenuto'], accent: ['accent'], 'strong-accent': ['accent'], 'detached-legato': ['staccato', 'tenuto'] };
+const ARTIC_XML = { staccato: ['staccato'], staccatissimo: ['staccato'], spiccato: ['staccato'], tenuto: ['tenuto'], accent: ['accent'], 'strong-accent': ['accent'], 'detached-legato': ['staccato', 'tenuto'], 'breath-mark': ['breath'] };
+const HEAD_IN = { x: 'x', cross: 'x', diamond: 'diamond', triangle: 'triangle', 'inverted triangle': 'triangle', slash: 'slash' };
 const ORN = { 'trill-mark': 'trill', 'inverted-mordent': 'mordent', mordent: 'mordentLower', turn: 'turn' };
 const SHARP_P = { 3: 8, 0: 5, 4: 9, 1: 6, 5: 3, 2: 7, 6: 4 }; // harf → sol anahtarında diyez konumu
 const FLAT_P = { 6: 4, 2: 7, 5: 3, 1: 6, 4: 2, 0: 5, 3: 1 };
@@ -413,6 +427,11 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
     };
     // notalar
     for (const el of meas.children) {
+      if (el.name === 'harmony') { // akor sembolü: sıradaki notanın üstüne
+        const t = harmonyText(el);
+        if (t && (!txt(el, 'staff') || txt(el, 'staff') === '1')) pendingDirs.push({ text: t, place: 'above', chord: true });
+        continue;
+      }
       if (el.name === 'direction') {
         const ds = directionItems(el, mi === 0 && !seenNoteM);
         pendingDirs.push(...ds);
@@ -471,6 +490,8 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
         if (kids(el, 'tie').some(t => t.attrs.type === 'start')) sym.tie = true;
         const stemTxt = txt(el, 'stem');
         if (stemTxt === 'up' || stemTxt === 'down') sym.stem = stemTxt; // sonunda kendiliğinden yönle aynıysa silinir
+        const headTxt = (txt(el, 'notehead') || '').trim();
+        if (HEAD_IN[headTxt]) sym.head = HEAD_IN[headTxt];
         const nota = kid(el, 'notations');
         if (nota) {
           for (const tie of kids(nota, 'tied')) if (tie.attrs.type === 'start') sym.tie = true;
@@ -505,6 +526,8 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
           if (kid(nota, 'fermata')) got.add('fermata');
           const tech = kid(nota, 'technical');
           if (tech) { if (kid(tech, 'down-bow')) got.add('downbow'); if (kid(tech, 'up-bow')) got.add('upbow'); }
+          const trm = orn && kids(orn, 'tremolo').find(t => !t.attrs.type || t.attrs.type === 'single');
+          if (trm) got.add('trem' + Math.max(1, Math.min(3, parseInt(trm.text, 10) || 3)));
           if (got.size) sym.artic = ARTICS.filter(k => got.has(k));
           for (const t of kids(nota, 'tuplet')) if (t.attrs.type === 'start') { tupletId = 't' + id++; tupletCount = 0; }
         }
@@ -610,7 +633,7 @@ function staffPart(part, s, S) {
         }).map(a => (a.attrs.number ? { ...a, attrs: { ...a.attrs, number: undefined } } : a))
           .map(a => ({ ...a, attrs: Object.fromEntries(Object.entries(a.attrs).filter(([, v]) => v !== undefined)) }));
         if (keep.length) out.push({ ...c, children: keep });
-      } else if (c.name === 'note' || c.name === 'direction') { if (staffNo(c) === String(s)) out.push(noStaff(c)); }
+      } else if (c.name === 'note' || c.name === 'direction' || c.name === 'harmony') { if (staffNo(c) === String(s)) out.push(noStaff(c)); }
       else if (c.name === 'backup' || c.name === 'forward') continue;
       else if (c.name === 'barline' || s === 1) out.push(c);
     }

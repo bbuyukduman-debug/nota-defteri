@@ -1,0 +1,79 @@
+{
+ "name": "Fagot (VSCO-2 CE, Bassoon vib)",
+ "source": "https://github.com/sgossner/VSCO-2-CE",
+ "license": "CC0 1.0",
+ "sampleRate": 44100,
+ "oneshot": false,
+ "notes": [
+  {
+   "file": "G2.flac",
+   "midi": 43,
+   "cents": -0.2,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "A2.flac",
+   "midi": 45,
+   "cents": -0.5,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "C3.flac",
+   "midi": 48,
+   "cents": -0.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "G3.flac",
+   "midi": 55,
+   "cents": -0.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "A3.flac",
+   "midi": 57,
+   "cents": -0.3,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "C4.flac",
+   "midi": 60,
+   "cents": 0.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "E4.flac",
+   "midi": 64,
+   "cents": 0.8,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "G4.flac",
+   "midi": 67,
+   "cents": 0.0,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "A4.flac",
+   "midi": 69,
+   "cents": 0.5,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  },
+  {
+   "file": "C5.flac",
+   "midi": 72,
+   "cents": -0.1,
+   "loopStart": 1.0,
+   "loopEnd": 3.0
+  }
+ ]
+}
