@@ -323,6 +323,7 @@ const REED = {
   clarinet: { w: 'clarinet', a: 0.035, lp: 8, vib: [5, 0, 0], gain: 0.75 },
   bassoon: { w: 'bassoon', a: 0.04, lp: 6, vib: [4.6, 4, 0.3], gain: 0.9 },
   sax: { w: 'sax', a: 0.03, lp: 9, vib: [5.5, 12, 0.3], gain: 0.8 },
+  kazoo: { w: 'sax', a: 0.02, lp: 14, vib: [6, 18, 0.08], gain: 0.7 },
 };
 function reed(c, out, midi, start, dur, vel, glide, t, path) {
   const p = REED[t];
@@ -494,7 +495,42 @@ function sampled(c, out, bank, midi, start, dur, vel, glide, t, path) {
   return { srcs, stop: end + 0.8 };
 }
 
-const BUILD = { piano, organ, mallet, timpani: mallet, pluck, bowed, wind, reed, brass, choir };
+// ---------- perdesiz vurmalılar ----------
+// midi: GM vurmalı tuşu (35 bas davul … 81 açık üçgen). Gürültü + süzgeç + perdesi düşen sinüsle kurulur.
+const DRUM_KIND = k => k === 35 || k === 36 ? 'kick' : k === 38 || k === 40 || k === 37 || k === 39 ? 'snare'
+  : [41, 43, 45, 47, 48, 50].includes(k) ? 'tom' : k === 42 || k === 44 ? 'hatC' : k === 46 ? 'hatO'
+    : [49, 51, 52, 53, 55, 57, 59].includes(k) ? 'cym' : k === 80 || k === 81 ? 'tri' : k === 54 ? 'tamb'
+      : k === 75 || k === 76 || k === 77 ? 'wood' : 'tom';
+function drum(c, out, key, start, dur, vel) {
+  key = Math.round(key);
+  const kind = DRUM_KIND(key), srcs = [];
+  const tone = (f0, f1, dec, amp, type = 'sine') => {
+    const o = c.createOscillator(); o.type = type;
+    o.frequency.setValueAtTime(f0, start); o.frequency.exponentialRampToValueAtTime(f1, start + dec);
+    const g = c.createGain(); g.gain.setValueAtTime(amp, start); g.gain.setTargetAtTime(0.0001, start + 0.005, dec / 2.5);
+    o.connect(g).connect(out); srcs.push(o);
+  };
+  const noise = (type, fr, q, dec, amp) => {
+    const n = noiseSource(c, start);
+    const fl = c.createBiquadFilter(); fl.type = type; fl.frequency.value = fr; fl.Q.value = q;
+    const g = c.createGain(); g.gain.setValueAtTime(amp, start); g.gain.setTargetAtTime(0.0001, start + 0.002, dec / 2.5);
+    n.connect(fl).connect(g).connect(out); srcs.push(n);
+  };
+  let len = 0.4;
+  if (kind === 'kick') { tone(150, 45, 0.35, 1.2); noise('lowpass', 900, 0.7, 0.02, 0.4); len = 0.5; }
+  else if (kind === 'snare') { tone(240, 170, 0.08, 0.5, 'triangle'); noise('highpass', 1200, 0.6, key === 37 ? 0.04 : 0.18, 0.8); len = 0.3; }
+  else if (kind === 'tom') { const f = 70 + (key - 41) * 14; tone(f * 1.5, f, 0.35, 1); noise('lowpass', 1500, 0.7, 0.03, 0.2); len = 0.6; }
+  else if (kind === 'hatC') { noise('highpass', 7000, 0.8, 0.05, 0.5); len = 0.12; }
+  else if (kind === 'hatO') { noise('highpass', 6500, 0.8, 0.5, 0.45); len = 0.7; }
+  else if (kind === 'cym') { const d = key === 51 || key === 59 ? 1.2 : key === 53 ? 0.8 : 2.2; noise('highpass', key === 53 ? 3000 : 5000, 0.5, d, 0.5); if (key === 53) tone(2200, 2200, 0.8, 0.12); len = d + 0.2; }
+  else if (kind === 'tri') { const d = key === 80 ? 0.12 : 2.5; [[4200, 0.25], [6100, 0.12], [8300, 0.08]].forEach(([f, a]) => tone(f, f, d, a)); len = d + 0.1; }
+  else if (kind === 'tamb') { noise('bandpass', 9000, 1.5, 0.25, 0.7); tone(520, 400, 0.04, 0.15, 'triangle'); len = 0.35; }
+  else if (kind === 'wood') { const f = key === 75 ? 2500 : key === 76 ? 1500 : 1000; tone(f, f * 0.95, 0.06, 0.7); noise('bandpass', f, 4, 0.02, 0.3); len = 0.12; }
+  out.gain.setValueAtTime(0.5 * vel, start);
+  return { srcs, stop: start + Math.max(len, 0.1) + 0.05 };
+}
+
+const BUILD = { piano, organ, mallet, timpani: mallet, pluck, bowed, wind, reed, brass, choir, drum };
 
 /**
  * Bir nota: verilen bağlamda (canlı ya da OfflineAudioContext) dest'e bağlı ses kurar.

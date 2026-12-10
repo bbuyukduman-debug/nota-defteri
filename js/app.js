@@ -1,7 +1,7 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
 import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf } from './model.js';
-import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, partName } from './parts.js';
+import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, soundingMidi, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg, ORN_AUX } from './accidentals.js';
@@ -2947,8 +2947,7 @@ function firstMusicOfMeasure(s) {
 /** Notanın duyulan perdeleri (yazarken geri bildirim): göçüren çalgıda duyulan ses */
 function soundingPitches(id) {
   const s = doc.symbols.find(x => x.id === id);
-  const sh = s ? soundShift(doc, s.staff) : 0;
-  return pitchesForNote(doc, id).map(p => p.midi + sh);
+  return pitchesForNote(doc, id).map(p => soundingMidi(doc, s ? s.staff : 0, p));
 }
 /** Notanın partisinin tınısı (yazarken/düzenlerken duyulan ses) */
 function timbreOfSym(id) {

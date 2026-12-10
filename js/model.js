@@ -8,13 +8,14 @@ export const CLEFS = {
   bass: { base: 18, label: 'Fa' },    // alt çizgi = Sol2 (2*7+4)
   alto: { base: 24, label: 'Do (alto)' },   // alt çizgi = Fa3 (3*7+3); orta çizgi Do4 (viyola)
   tenor: { base: 22, label: 'Do (tenor)' }, // alt çizgi = Re3 (3*7+1); dördüncü çizgi Do4
+  perc: { base: 30, label: 'Vurmalı' },  // perdesiz vurmalılar: yerler Sol anahtarındaki gibi (MuseScore)
 };
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 export const DUR_BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
 const SHARP_P = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_P = [4, 7, 3, 6, 2, 5, 1];
 // donanım arızalarının porte yerleri anahtara göre (Sol anahtarındaki yerlerden fark; tenor diyezleri ayrı dizilir)
-const KEY_SHIFT = { treble: 0, bass: -2, alto: -1, tenor: 1 };
+const KEY_SHIFT = { treble: 0, bass: -2, alto: -1, tenor: 1, perc: 0 };
 const TENOR_SHARP_P = [2, 6, 3, 7, 4, 8, 5];
 
 /**

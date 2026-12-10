@@ -233,6 +233,7 @@ function keyToSymbolAccs(list, clef) {
 /** <clef> → anahtar (sol, fa, alto, tenor; oktav işaretli sol/fa anahtarı da sol/fa) */
 function clefOf(c) {
   const sign = txt(c, 'sign'), line = num(c, 'line');
+  if (sign === 'percussion') return 'perc';
   if (sign === 'F') return 'bass';
   if (sign === 'C') return line === 4 ? 'tenor' : 'alto';
   return 'treble';
@@ -313,7 +314,7 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
 
   let id = 1;
   const nid = () => 's' + (id++);
-  let clef = 'treble', keyList = [], divisions = 1, time = null;
+  let clef = 'treble', keyList = [], divisions = 1, time = null, staffLines = 5;
   let line = -1, cursor = 0;
   let voice = null, hasStaff2 = false, multiVoice = false;
   const notesSeq = [];      // asıl notalar (okuma sırasıyla)
@@ -332,7 +333,7 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
 
   const startLine = (withKey) => {
     line++;
-    doc.staves.push({ clef });
+    doc.staves.push(staffLines !== 5 ? { clef, lines: staffLines } : { clef });
     if (withKey && keyList.length) doc.symbols.push({ id: nid(), type: 'keysig', staff: line, x: CLEF_END + 0.4, accs: keyToSymbolAccs(keyList, clef) });
     cursor = zonesFor(doc, line).musicStart + 1.0;
   };
@@ -355,6 +356,7 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
         if (nc !== clef) { clef = nc; if (line >= 0) needLine = true; }
       }
       if (num(at, 'staves') > 1) hasStaff2 = true;
+      for (const sd of kids(at, 'staff-details')) if ((sd.attrs.number || '1') === '1' && num(sd, 'staff-lines')) staffLines = num(sd, 'staff-lines');
       for (const ms of kids(at, 'measure-style')) for (const r of kids(ms, 'measure-repeat')) mrepActive = r.attrs.type === 'start';
     }
     if (keyChanged && line >= 0) needLine = true;
@@ -446,9 +448,12 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
       if (v !== voice) { multiVoice = true; continue; }
       if (txt(el, 'staff') && txt(el, 'staff') !== '1') continue;
       const isChord = !!kid(el, 'chord'), isGrace = !!kid(el, 'grace'), isRest = !!kid(el, 'rest');
-      const pitch = kid(el, 'pitch');
+      const pitch = kid(el, 'pitch'), unp = kid(el, 'unpitched');
       let p = null, acc = null;
-      if (pitch) {
+      if (unp) { // perdesiz vurmalı: porte yeri; tek çizgili portede hep çizginin üstünde
+        const st = txt(unp, 'display-step'), oc = num(unp, 'display-octave');
+        p = staffLines === 1 || !st || oc == null ? 4 : oc * 7 + STEPS[st] - CLEFS[clef].base;
+      } else if (pitch) {
         const d = parseInt(txt(pitch, 'octave'), 10) * 7 + STEPS[txt(pitch, 'step')];
         p = d - CLEFS[clef].base;
         const alter = num(pitch, 'alter');
@@ -653,10 +658,27 @@ const SOUND = {
   'keyboard.organ.pipe': 'organ', 'pluck.guitar': 'guitar', 'voice.soprano': 'soprano', 'voice.alto': 'alto-voice', 'voice.tenor': 'tenor-voice',
   'voice.bass': 'bass-voice', 'voice.vocals': 'voice', 'voice.female': 'women', 'voice.male': 'men', 'wind.flutes.ney': 'ney', 'pluck.oud': 'ud', 'strings.violin': 'violin', 'strings.viola': 'viola',
   'strings.cello': 'cello', 'strings.contrabass': 'contrabass',
+  'wind.reed.saxophone.soprano': 'soprano-sax', 'wind.reed.saxophone.baritone': 'baritone-sax', 'brass.cornet': 'cornet-bb',
+  'pitched-percussion.vibraphone': 'vibraphone', 'pitched-percussion.marimba': 'marimba', 'pitched-percussion.tubular-bells': 'chimes',
+  'pitched-percussion.crotales': 'crotales', 'pitched-percussion.handbells': 'handbells', 'metal.bells.handbell': 'handbells',
+  'drum.bass-drum': 'bass-drum', 'drum.snare-drum': 'snare', 'drum.group.set': 'drumset', 'metal.cymbal.suspended': 'susp-cymbal',
+  'metal.cymbal.crash': 'cymbals', 'metal.cymbal': 'cymbals', 'metal.triangle': 'triangle', 'wood.claves': 'claves', 'wood.wood-block': 'wood-blocks',
+  'drum.tambourine': 'tambourine', 'keyboard.harpsichord': 'harpsichord', 'pluck.guitar.electric': 'electric-guitar',
+  'pluck.guitar.acoustic': 'acoustic-guitar', 'pluck.guitar.nylon-string': 'guitar', 'pluck.bass.electric': 'bass-guitar', 'pluck.bass': 'bass-guitar',
+  'pluck.banjo': 'banjo', 'pluck.ukulele': 'ukulele', 'voice.mezzo-soprano': 'mezzo', 'voice.baritone': 'baritone', 'voice.kazoo': 'kazoo',
+  'strings.group': 'violins', 'pluck.kanun': 'kanun', 'pluck.tanbur': 'tanbur', 'strings.kemence': 'kemence',
 };
 const NAME_RE = [
   [/pi[ck]{1,2}olo|pikolo/, 'piccolo'], [/bass?\s*clar|bas\s*klarnet/, 'bass-clarinet'], [/contra-?bassoon|kontrfagot/, 'contrabassoon'],
   [/english\s*horn|cor\s*anglais|ingiliz\s*korno/, 'english-horn'], [/clarinet.*\ba\b|klarnet.*\bla\b|a-clarinet/, 'clarinet-a'], [/clarinet|klarnet/, 'clarinet-bb'],
+  [/soprano\s*sa[kx]/, 'soprano-sax'], [/bariton[e]?\s*sa[kx]/, 'baritone-sax'], [/cornet|kornet/, 'cornet-bb'],
+  [/vibra/, 'vibraphone'], [/marimba/, 'marimba'], [/tubular|chimes/, 'chimes'], [/crotal|krotal/, 'crotales'], [/handbell|el çan/, 'handbells'],
+  [/bass\s*drum|bas\s*davul/, 'bass-drum'], [/snare|trampet/, 'snare'], [/drum\s*set|drum\s*kit|davul\s*seti|bateri/, 'drumset'],
+  [/susp.*cymbal|askıda\s*zil/, 'susp-cymbal'], [/cymbal|\bzil/, 'cymbals'], [/triangle|üçgen/, 'triangle'], [/claves|tahta\s*çubuk/, 'claves'],
+  [/wood\s*block|ahşap\s*blok/, 'wood-blocks'], [/tambourine|\btef\b/, 'tambourine'], [/harpsichord|klavsen/, 'harpsichord'],
+  [/bass\s*guitar|bas\s*gitar/, 'bass-guitar'], [/electric\s*guitar|elektro\s*gitar/, 'electric-guitar'], [/acoustic\s*guitar|akustik\s*gitar/, 'acoustic-guitar'],
+  [/banjo/, 'banjo'], [/ukulele/, 'ukulele'], [/mezzo/, 'mezzo'], [/bariton/, 'baritone'], [/kazoo/, 'kazoo'], [/pipe\s*organ|borulu\s*org/, 'pipe-organ'],
+  [/violins\b|kemanlar/, 'violins'], [/violas\b|viyolalar/, 'violas'], [/cellos\b|violoncellos|viyolonseller/, 'cellos'], [/contrabasses|kontrbaslar/, 'contrabasses'],
   [/flute|flüt/, 'flute'], [/oboe|obua/, 'oboe'], [/bassoon|fagot/, 'bassoon'], [/alto\s*sax/, 'alto-sax'], [/tenor\s*sax/, 'tenor-sax'],
   [/\bhorn|korno/, 'horn-f'], [/trumpet.*\bc\b|trompet.*\bdo\b|c-trumpet/, 'trumpet-c'], [/trumpet|trompet/, 'trumpet-bb'],
   [/bass\s*trombone|bas\s*trombon/, 'bass-trombone'], [/trombon/, 'trombone'], [/tuba/, 'tuba'], [/timpan/, 'timpani'],
@@ -754,7 +776,12 @@ export function assembleScore(xmls, unitPart, parts, groups, { system, lineWidth
     if (p.program != null) q.program = p.program;
     return q;
   });
-  doc.staves = docs.map((d, k) => ({ clef: (d.staves[0] || {}).clef || 'treble', part: doc.parts[unitPart[k]].id }));
+  doc.staves = docs.map((d, k) => {
+    const st = { clef: (d.staves[0] || {}).clef || 'treble', part: doc.parts[unitPart[k]].id };
+    const ln = (d.staves[0] || {}).lines;
+    if (ln && ln !== 5) st.lines = ln;
+    return st;
+  });
   doc.groups = groups.filter(g => g.first !== g.last).map(g => ({ kind: g.kind, first: doc.parts[g.first].id, last: doc.parts[g.last].id, bar: g.bar !== false }));
   // ölçü sınırları: her birimin ölçü çizgileri; notalar en üst portenin aynı ölçüsüne orantıyla taşınır
   const barsOf = d => d.symbols.filter(s => s.type === 'bar').map(s => s.x).sort((a, b) => a - b);

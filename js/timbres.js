@@ -13,6 +13,12 @@ export const TIMBRES = {
   glock: { name: 'Glockenspiel', kind: 'mallet' },
   timpani: { name: 'Timpani', kind: 'timpani' },
   guitar: { name: 'Gitar', kind: 'pluck' },
+  'bass-guitar': { name: 'Bas gitar', kind: 'pluck' },
+  banjo: { name: 'Banjo', kind: 'pluck' },
+  ukulele: { name: 'Ukulele', kind: 'pluck' },
+  harpsichord: { name: 'Harpsichord', kind: 'pluck' },
+  drums: { name: 'Vurmalılar (perdesiz)', kind: 'drum' },
+  kazoo: { name: 'Kazoo', kind: 'reed' },
   harp: { name: 'Arp', kind: 'pluck' },
   pizz: { name: 'Pizzicato', kind: 'pluck' },
   ud: { name: 'Ud', kind: 'pluck' },
@@ -56,7 +62,8 @@ export function setsFor(timbres) {
 }
 
 // Türk mûsikîsi çalgıları GM'de yok: MIDI'deki yaklaşık sesinden (ney→flüt, ud→banjo) değil, kendi tınısından çalar
-const BY_INSTR = { ney: 'ney', ud: 'ud', tanbur: 'tanbur', kanun: 'kanun', kemence: 'kemence', 'klasik-keman': 'violin' };
+const BY_INSTR = { ney: 'ney', ud: 'ud', tanbur: 'tanbur', kanun: 'kanun', kemence: 'kemence', 'klasik-keman': 'violin',
+  banjo: 'banjo', ukulele: 'ukulele', harpsichord: 'harpsichord', kazoo: 'kazoo' };
 
 /** General MIDI program numarasından (0'dan) tını */
 export function timbreOfProgram(p) {
@@ -65,7 +72,8 @@ export function timbreOfProgram(p) {
   if (p === 9) return 'glock';
   if (p <= 15) return 'mallet';
   if (p <= 23) return 'organ';
-  if (p <= 39) return 'guitar';
+  if (p <= 31) return 'guitar';
+  if (p <= 39) return 'bass-guitar';
   if (p === 40 || p === 110) return 'violin';
   if (p === 41) return 'viola';
   if (p === 42) return 'cello';
@@ -91,10 +99,13 @@ export function timbreOfProgram(p) {
 
 /** Partinin tınısı: elle seçilmiş ses (part.program) önce, sonra Türk çalgıları, sonra çalgının GM sesi */
 // yaylılar topluluğu sesi (GM 48–51) seçilmiş yaylı partisi: kendi grubunun kaydıyla
-const SECTION = { violin: 'violin-ens', viola: 'viola', cello: 'cello', contrabass: 'contrabass' };
+const SECTION = { violin: 'violin-ens', viola: 'viola', cello: 'cello', contrabass: 'contrabass', violins: 'violin-ens', violas: 'viola', cellos: 'cello', contrabasses: 'contrabass' };
 export function timbreOf(part) {
   if (!part) return 'piano';
-  if (part.program == null && BY_INSTR[part.instr]) return BY_INSTR[part.instr];
+  const ins = instrument(part.instr);
+  if (ins.unpitched) return 'drums';
+  // elle başka ses seçilmemişse (program yok ya da çalgının kendi sesi) çalgının kendi tınısı
+  if ((part.program == null || part.program === ins.program) && BY_INSTR[part.instr]) return BY_INSTR[part.instr];
   const t = timbreOfProgram(partProgram(part));
   if (t === 'strings' && SECTION[part.instr]) return SECTION[part.instr];
   return t;
@@ -125,6 +136,10 @@ export const PLUCK = {
   // tanbur: uzun ince sap, ince tel, uzun ve parlak tınlama
   tanbur: { t60: 4.5, bright: 0.75, pos: 0.08, course: 1, gain: 0.85, body: [[260, 1, 2], [2400, 1.5, 4]], lp: 9000, pick: 0.08 },
   // kanun: üç telli dizi, parlak; tırnak (mızrap) vuruşu
+  'bass-guitar': { t60: 2.5, bright: 0.25, pos: 0.2, course: 1, gain: 1.1, body: [[80, 1, 4]], lp: 2500, pick: 0.03 },
+  banjo: { t60: 0.9, bright: 0.8, pos: 0.1, course: 1, gain: 0.9, body: [[500, 1, 6], [2200, 1.5, 4]], lp: 8000, pick: 0.12 },
+  ukulele: { t60: 1.2, bright: 0.5, pos: 0.2, course: 1, gain: 0.95, body: [[400, 1, 4], [2000, 1.5, 2]], lp: 6000, pick: 0.03 },
+  harpsichord: { t60: 2, bright: 0.9, pos: 0.07, course: 2, gain: 0.8, body: [[250, 1, 2], [3000, 1.5, 3]], lp: 9000, pick: 0.08 },
   kanun: { t60: 4, bright: 0.85, pos: 0.15, course: 3, gain: 0.85, body: [[350, 1, 3], [2200, 1.5, 3]], lp: 7500, pick: 0.1 },
 };
 

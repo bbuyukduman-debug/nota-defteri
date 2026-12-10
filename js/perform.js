@@ -33,6 +33,7 @@ export function performNotes(events, tempo, fromTime = 0, opts = {}) {
   const add = (ei, midi, start, dur, vel, glide = null, rep = false) => {
     const n = { midi, start, dur, vel, glide, ei, part: events[ei].part };
     if (events[ei].pizz) n.timbre = 'pizz';
+    if (events[ei].drum) n.drum = true; // perdesiz vurmalı: midi GM vurmalı tuşudur (10. kanal)
     if (rep) n.rep = true;
     notes.push(n);
   };

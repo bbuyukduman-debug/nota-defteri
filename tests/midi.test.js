@@ -137,7 +137,7 @@ const notesOf = m => m.tracks[1].filter(e => e.type === 'on');
   const m = readMidi(toMidi(d));
   check('yönetim + parti başına parça', [m.ntracks, m.tracks.length], [4, 4]);
   const tname = k => { const e = m.tracks[k].find(x => x.meta === 3); return e ? new TextDecoder().decode(new Uint8Array(e.data)) : null; };
-  check('parça adları parti adları', [tname(0), tname(1), tname(2), tname(3)], ['Partisyon', 'Ney', 'Klarnet (Si♭)', 'Viyolonsel']);
+  check('parça adları parti adları', [tname(0), tname(1), tname(2), tname(3)], ['Partisyon', 'Ney', 'Si♭ Klarnet', 'Viyolonsel']);
   check('parti başına çalgı sesi', [1, 2, 3].map(k => m.tracks[k].filter(e => e.type === 'prog').map(e => e.b === null ? e.a : e.a)), [[73], [71], [42]]);
   const chans = [1, 2, 3].map(k => new Set(m.tracks[k].filter(e => e.type === 'on' || e.type === 'bend').map(e => e.ch)));
   const overlap = chans.some((a, i) => chans.some((b, j) => i < j && [...a].some(c => b.has(c))));

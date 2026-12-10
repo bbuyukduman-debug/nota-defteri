@@ -116,10 +116,14 @@ export function toMidi(doc, events = expandRepeats(doc)) {
       glide = { at: Math.max(on, toTick(n.start + n.dur * n.glide.from)), to: n.glide.to - key };
       range = Math.max(range, Math.min(24, Math.ceil(Math.abs(glide.to) + 0.01)));
     }
-    return { midi: n.midi, key, on, off, vel, glide, part: parts ? n.part : undefined };
+    const o = { midi: n.midi, key, on, off, vel, glide, part: parts ? n.part : undefined };
+    if (n.drum) { o.drum = true; o.glide = null; o.midi = key; }
+    return o;
   }).sort((a, b) => a.on - b.on || a.key - b.key);
   notes.forEach(n => { n.bend = bendOf(n.midi - n.key, range); });
-  assignChannels(notes);
+  // perdesiz vurmalılar 10. kanalda (9), ses (program) ve bükme gönderilmeden
+  assignChannels(notes.filter(n => !n.drum));
+  for (const n of notes) if (n.drum) n.ch = 9;
 
   // eş zamanlı olayların sırası: susturma, ses (program) değişikliği, bükme, basma
   const OFF = 0, PROG = 0.5, BEND = 1, ON = 2;
@@ -127,7 +131,7 @@ export function toMidi(doc, events = expandRepeats(doc)) {
   if (parts) tracks.forEach(t => { const nm = partName(t.part); if (nm) t.evs.push({ tick: 0, ord: -3, bytes: meta(0x03, utf8(nm)) }); });
   else if (name) tracks[0].evs.push({ tick: 0, ord: -3, bytes: meta(0x03, utf8(name)) });
   for (const n of notes) {
-    if (!n.first && !n.take) continue;
+    if (n.drum || (!n.first && !n.take)) continue;
     const evs = trackOf(n.part).evs, c = n.ch;
     if (n.take) { evs.push({ tick: n.on, ord: PROG, bytes: [0xc0 | c, progOf(n.part)] }); continue; }
     // kanalın ilk sahibi: çalgı sesi; bükme aralığı (RPN 0) ± range yarım ses; RPN kapatılır
@@ -144,7 +148,7 @@ export function toMidi(doc, events = expandRepeats(doc)) {
   // bükmeler zaman sırasıyla verilmeli: notalar başlangıç sırasında; kayan nota kanalı kendine ayırır
   for (const n of notes) {
     const evs = trackOf(n.part).evs;
-    bend(evs, n.on, n.ch, n.bend);
+    if (!n.drum) bend(evs, n.on, n.ch, n.bend);
     evs.push({ tick: n.on, ord: ON, bytes: [0x90 | n.ch, n.key, n.vel] });
     evs.push({ tick: n.off, ord: OFF, bytes: [0x80 | n.ch, n.key, 0] });
     if (n.glide) {
