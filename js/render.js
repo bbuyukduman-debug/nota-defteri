@@ -8,6 +8,8 @@ import { getLyric, verseCount, verseStarts } from './lyrics.js';
 import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS, isMultiDoc } from './model.js';
 import { partOf, partName, staffRows } from './parts.js';
 import { chordDisplay } from './chords.js';
+import { USER_CLEFS } from './userclefs.js';
+import { drawKind } from './clefdraw.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -374,7 +376,12 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       geoms.set(s.id, { type: 'keysig', sym: s, items });
     } else if (s.type === 'clef') {
       // satır ortasında anahtar değişikliği (küçük boy)
-      box = s.clef === 'bass' ? { minX: s.x - 0.2, maxX: s.x + 2.0, minY: -0.2, maxY: 3.4 } : { minX: s.x - 0.2, maxX: s.x + 1.5, minY: -0.6, maxY: 4.8 };
+      const cc = customClef(s.clef);
+      if (cc) {
+        // küçük boy (0.75) anahtar kendi çizgisinin çevresinde: kutu da aynı ölçekle
+        const k = 0.75, cy = C_CLEF_Y[s.clef] != null ? C_CLEF_Y[s.clef] : s.clef === 'bass' ? 1 : 3, ty = cy - cy * k;
+        box = { minX: s.x + cc.box.minX * k - 0.2, maxX: s.x + cc.box.maxX * k + 0.1, minY: ty + (cc.box.minY + cc.dy) * k, maxY: ty + (cc.box.maxY + cc.dy) * k };
+      } else box = s.clef === 'bass' ? { minX: s.x - 0.2, maxX: s.x + 2.0, minY: -0.2, maxY: 3.4 } : { minX: s.x - 0.2, maxX: s.x + 1.5, minY: -0.6, maxY: 4.8 };
       geoms.set(s.id, { type: 'clef', sym: s });
     } else if (s.type === 'timesig') {
       const w = Math.max(String(s.num || '?').length, String(s.den || '?').length) * 1.25;
@@ -862,7 +869,18 @@ function smoothPath(pts) {
 
 // Do anahtarının ortası: alto orta çizgide (y=2), tenor dördüncü çizgide (y=1)
 const C_CLEF_Y = { alto: 2, tenor: 1 };
+// elle çizilmiş anahtarlar: uygulamanın gömülü çizimleri, üzerine cihazdaki önizleme (setCustomClefs)
+let customClefs = { ...USER_CLEFS };
+/** Anahtar çizimlerini değiştir ({ treble|bass|c|perc: { d, box } }); boş tür yerleşik çizime döner */
+export function setCustomClefs(map) { customClefs = { ...USER_CLEFS, ...(map || {}) }; }
+/** Elle çizilmiş anahtarın şekli ve dikey kayması (tenor do anahtarı alto çiziminden bir çizgi yukarı) */
+export function customClef(clef) {
+  const c = customClefs[drawKind(clef)];
+  return c && c.d ? { ...c, dy: clef === 'tenor' ? -1 : 0 } : null;
+}
 function clefSvg(clef, x) {
+  const cc = customClef(clef);
+  if (cc) return `<path transform="translate(${f(x)} ${f(cc.dy)})" d="${cc.d}" fill="currentColor"/>`;
   // vurmalı anahtarı: orta çizginin çevresinde iki kalın dikey çubuk
   if (clef === 'perc') return `<rect x="${f(x + 0.45)}" y="1" width="0.4" height="2" fill="currentColor"/><rect x="${f(x + 1.25)}" y="1" width="0.4" height="2" fill="currentColor"/>`;
   if (C_CLEF_Y[clef] != null) {
