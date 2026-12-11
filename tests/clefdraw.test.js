@@ -2,6 +2,8 @@
 import { buildClef, strokeOutline, resample, MAX_W, drawKind } from '../js/clefdraw.js';
 import { renderSheet, setCustomClefs, customClef } from '../js/render.js';
 import { newDoc } from '../js/model.js';
+import { USER_CLEFS } from '../js/userclefs.js';
+const NONE = { treble: null, bass: null, c: null, perc: null };
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -35,11 +37,14 @@ check('do anahtarı türü', [drawKind('alto'), drawKind('tenor'), drawKind('tre
 // --- çizimde kullanılması ---
 const doc = () => { const d = newDoc(); d.system = 'west'; d.staves = [{ clef: 'treble' }]; d.symbols.push({ id: 'c1', type: 'clef', staff: 0, x: 20, clef: 'bass' }); return d; };
 {
+  // uygulamaya gömülü el çizimleri varsayılandır
+  for (const k of Object.keys(USER_CLEFS)) check(`gömülü ${k} anahtarı varsayılan`, customClef(k === 'c' ? 'alto' : k).d, USER_CLEFS[k].d);
+  setCustomClefs(NONE);
   const before = (r => r.svg + r.heads)(renderSheet(doc(), 600));
   check('yerleşik anahtar (özel yok)', customClef('treble'), null);
   const t = buildClef('treble', [spiral, dot]), b = buildClef('bass', [[[0, 1, 0.5], [1, 0.3, 0.5], [1.6, 1.5, 0.5], [0.2, 3.3, 0.5]], [[2, 0.5, 0.5]], [[2, 1.5, 0.5]]]);
   const c = buildClef('c', [[[0, 0, 0.5], [0, 4, 0.5]], [[0.6, 0, 0.5], [1.6, 1, 0.5], [0.6, 2, 0.5], [1.6, 3, 0.5], [0.6, 4, 0.5]]]);
-  setCustomClefs({ treble: t, bass: b, c });
+  setCustomClefs({ ...NONE, treble: t, bass: b, c });
   const full = r => r.svg + r.heads;
   const svg = full(renderSheet(doc(), 600));
   check('satır başında elle çizilmiş sol anahtarı', svg.includes(t.d), true);
@@ -52,9 +57,11 @@ const doc = () => { const d = newDoc(); d.system = 'west'; d.staves = [{ clef: '
   const lay = renderSheet(doc(), 600);
   const geo = JSON.stringify(lay.layouts || '');
   check('çizim katmanı üretildi', geo.length > 0, true);
-  setCustomClefs({});
+  setCustomClefs(NONE);
   check('yerleşiğe dönüş', full(renderSheet(doc(), 600)), before);
 }
 
+setCustomClefs({});
+check('cihaz çizimi yoksa gömülü çizim', customClef('treble').d, USER_CLEFS.treble.d);
 console.log(`clefdraw: ${pass} geçti, ${fail} başarısız`);
 if (fail) process.exit(1);

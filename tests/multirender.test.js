@@ -3,6 +3,7 @@
 import { newDoc, keysigAt } from '../js/model.js';
 import { addPart, setHidden } from '../js/parts.js';
 import { renderSheet, zonesFor, layoutStaff, joinedStaves, SYS_H } from '../js/render.js';
+import { USER_CLEFS } from '../js/userclefs.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -49,7 +50,7 @@ function score() {
   check('ölçü çizgisi grupta ve piyanoda alttaki porteye geçer', joinedStaves(d), [true, false, true, false]);
   const through = g => count(g, new RegExp(`y1="4" x2="19" y2="${SYS_H}"`, 'g'));
   check('porteler arası çizgi parçası: keman→viyola, piyano üst→alt', r.staffSvgs.map(through), [1, 0, 1, 0]);
-  check('alto anahtarı Do anahtarı olarak çizilir', /<rect x="1.02" y="0" width="0.38" height="4"/.test(r.staffHeads[1]), true);
+  check('alto anahtarı Do anahtarı olarak çizilir', r.staffHeads[1].includes(USER_CLEFS.c ? USER_CLEFS.c.d : '<rect x="1.02" y="0" width="0.38" height="4"'), true);
 
   const rs = renderSheet(d, 60, { headerAt: d.staves.map(() => 40) });
   check('sağa kaydırınca kısa adlar', rs.staffHeads.map(h => (h.match(/class="partname"[^>]*>([^<]*)</) || [])[1] || null), ['Kmn.', 'Vla.', 'Pya.', null]);
@@ -69,7 +70,7 @@ function score() {
   d.symbols.push({ id: 'c1', type: 'clef', staff: 1, x: 23, clef: 'tenor' });
   const lay = layoutStaff(d, 1);
   check('satır ortasında tenor anahtarı katmanda', lay.geoms.get('c1').type, 'clef');
-  check('küçük tenor anahtarı çizilir', /data-id="c1"[^]*?<rect/.test(renderSheet(d, 60, {}).staffSvgs[1]), true);
+  check('küçük tenor anahtarı çizilir', (USER_CLEFS.c ? /data-id="c1"[^]*?translate\(0 -1\)/ : /data-id="c1"[^]*?<rect/).test(renderSheet(d, 60, {}).staffSvgs[1]), true);
 }
 
 {
