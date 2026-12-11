@@ -301,7 +301,9 @@ function isScribbleErase(strokes) {
 }
 
 function accRefY(cls, box) {
-  return FLAT_FAMILY.has(cls) ? box.maxY - 0.7 : box.cy;
+  // bemolün perdesi halkasının ortası: halka ≈ yüksekliğin alt üçte biri. Küçük yazılan bemolde sabit 0,7 aralık
+  // halkanın üstüne düşüyordu (Samsung kaydı 11.12, Uşşak donanımı: si'ye yazılan koma bemolü do'ya gidiyordu)
+  return FLAT_FAMILY.has(cls) ? box.maxY - Math.min(0.7, 0.35 * (box.maxY - box.minY)) : box.cy;
 }
 
 // ---------- grup tanıma ----------
@@ -319,6 +321,25 @@ export function awaitingStems(strokes) {
   const fs = strokes.map(s => strokeFeatures(s));
   const tall = fs.filter(f => f.h > 1.4);
   if (tall.length) {
+    // yalnız arıza boyunda (≤ 1,8 aralık) uzun çizgiler: başlar arızalarıyla birlikte yazılmış, saplar ve kiriş
+    // sonra gelecek (Samsung kaydı 11.12: ♯ ve ♭'li dört baş, saplar çizilmeden dörtlük/birlik sanılıyordu)
+    if (tall.every(f => f.h <= 1.8)) {
+      const hf = fs.filter(f => f.h <= 1.4 && f.maxDim >= 0.35 && f.maxDim <= 1.3 && f.h >= 0.3 && f.w / Math.max(0.05, f.h) <= 2.5);
+      // kısa sap da olabilir: ucu bir başa değen (aşağı sap başın tepesinden, yukarı sap başın sağ yanından) uzun çizgi saptır
+      const attached = tall.some(t => {
+        const st = strokes[fs.indexOf(t)], top = st.reduce((a, q) => (q.y < a.y ? q : a)), bot = st.reduce((a, q) => (q.y > a.y ? q : a));
+        // çizginin kutusunun içinde kalan "baş" aynı işaretin parçasıdır (♭ halkası, koma çizgisi)
+        return hf.some(h => {
+          if (Math.abs(h.cx - t.cx) < t.w / 2 && Math.abs(h.cy - t.cy) < t.h / 2) return false;
+          const x0 = h.cx - h.w / 2 - 0.3, x1 = h.cx + h.w / 2 + 0.3, y0 = h.cy - h.h / 2 - 0.4, y1 = h.cy + h.h / 2 + 0.4;
+          const inBox = q => q.x >= x0 && q.x <= x1 && q.y >= y0 && q.y <= y1;
+          return inBox(top) || (inBox(bot) && bot.x >= h.cx - 0.15);
+        });
+      });
+      const hs = hf.map(f => f.cx).sort((a, b) => a - b);
+      const cols = hs.filter((x, i) => i === 0 || x - hs[i - 1] >= 0.8);
+      if (!attached && cols.length >= 2 && cols[cols.length - 1] - cols[0] >= 1.5) return true;
+    }
     // saplar yazılmaya başlanmış ama bazı başlar hâlâ sapsız (iPad kaydı: üç baş, iki sap çizilip duraklanınca
     // grup dörtlük olarak bitiyordu): yalnız dar dikeyler varken sapsız baş sütunu kaldıysa bekle
     if (tall.some(f => f.w > Math.max(0.6, 0.45 * f.h))) return false; // (eğik çekilmiş sap da olur)
@@ -412,6 +433,13 @@ export function recognizeGroup(strokes, ctx) {
     if (ar) return ar;
   }
 
+  // 2c') 1./2. son: parantez çizgisi portenin üstünde; altına yazılan rakam ve noktası üst çizgiye değebilir.
+  //      Parantez + rakam n'leme rakamı, yalnız parantez kiriş/akor sanılmasın diye n'lemeden önce (Samsung kaydı 11.12)
+  {
+    const v = recognizeVolta(strokes, gbox, ctx);
+    if (v) return v;
+  }
+
   // 2d) n'leme rakamı notaların baş tarafına (sap yukarıysa altına, aşağıysa üstüne) yazılır; porte içinde de olabilir.
   //     Yanında yay ya da köşeli parantez çizilmiş olabilir.
   {
@@ -419,11 +447,6 @@ export function recognizeGroup(strokes, ctx) {
     if (tp) return tp;
   }
 
-  // 3a) 1./2. son: parantez çizgisi portenin üstünde; altına yazılan rakam ve noktası üst çizgiye değebilir
-  {
-    const v = recognizeVolta(strokes, gbox, ctx);
-    if (v) return v;
-  }
 
   // 3) portenin üstünde/altında: üçleme rakamı "3", 1./2. son ("1", "2" ve parantez çizgisi)
   // üste yazılan sözcük (rit., a tempo) üst çizgiye değecek kadar alçak olabilir
@@ -442,6 +465,16 @@ export function recognizeGroup(strokes, ctx) {
     if (nav) return nav;
     const ab = recognizeAboveBelow(strokes, gbox, ctx);
     if (ab) return ab;
+    // portenin belirgin üstünde tek başına "1"/"2" (ve noktası): 1./2. son. Rakam tanıması arızaya kaydığında
+    // (tepesi bayraklı "1" koma diyezi, "2" bakiye diyezi sanılıyordu; Samsung kaydı 11.12) arıza değildir
+    if (gbox.maxY < -0.6 && strokes.length <= 3) {
+      const ds = strokes.filter(st => { const b = bbox(st); return Math.max(b.w, b.h) >= 0.3; });
+      const db = ds.length ? bbox(ds.flat()) : null;
+      if (db && ds.length <= 2 && db.h >= 0.6 && db.h <= 2.6 && db.w <= 2.2) {
+        const n = recognizeVoltaDigit(ds, ctx, false);
+        if (n) return { ops: [{ op: 'addSymbol', symbol: { type: 'volta', x: db.minX - 0.4, endX: null, n } }], label: `${n}. son` };
+      }
+    }
   }
 
   // 4) ölçü rakamları (satır başında ya da ölçü çizgisinden hemen sonra)
@@ -451,7 +484,9 @@ export function recognizeGroup(strokes, ctx) {
     // orada tek rakam, nota ya da arıza gibi görünüyorsa rakam sayılmaz (natürel "4", aşağı saplı sekizlik "5" olmasın)
     if (tz && !(tz === 'bar' && notDigitAfterBar(strokes, gbox, ctx))) {
       const ts = recognizeTimeSig(strokes, gbox, ctx);
-      if (ts) return ts;
+      // ölçü içinde x/1 olmaz: ölçü çizgisinden sonra yazılan, tepesinde çizgi başı olan dörtlük "7/1" sanılıyordu (Samsung kaydı 11.12)
+      const ts1 = ts && ts.ops[0] && ts.ops[0].symbol && ts.ops[0].symbol.den === 1;
+      if (ts && !(tz === 'bar' && ts1)) return ts;
     }
   }
 
@@ -946,7 +981,8 @@ function recognizeNav(strokes, gbox, ctx) {
     if (strokes.length < 2) return null;
     if (res.name === 'coda') {
       // halkanın dışına taşan dikey ve yatay çizgi
-      const lines = strokes.map(st => bbox(st)).filter(b => b.h >= 0.75 * gbox.h || b.w >= 0.75 * gbox.w);
+      // (dik ya da yatık düz çizgi: geniş kıvrımlı "2" coda sanılmasın; Samsung kaydı 11.12)
+      const lines = strokes.map(st => bbox(st)).filter(b => (b.h >= 0.75 * gbox.h && b.w <= 0.4 * b.h) || (b.w >= 0.75 * gbox.w && b.h <= 0.4 * b.w));
       if (!lines.length) return null;
     }
     const near = (ctx.notes || []).slice().sort((a, b) => Math.abs(a.x - gbox.cx) - Math.abs(b.x - gbox.cx))[0];
@@ -1242,23 +1278,64 @@ function recognizeDynamic(strokes, gbox, ctx) {
 // ---------- 1./2. son ----------
 // Parantez (uzun yatay çizgi, solunda aşağı kanca) + altında "1"/"2" ve çoğu zaman nokta. Rakam ve nokta porte üst
 // çizgisine değebilir. Kancası ayrı çizilmiş olabilir; noktalar sayılmaz.
+/**
+ * 1./2. son parantezi: portenin üstünde uzun yatay çizgi, sol (çoğu zaman sağ) ucunda aşağı inen kanca.
+ * Kiriş değildir (kirişin ucunda aşağı uzun kanca olmaz). Döndürür: parantez çizgisinin kutusu ya da null.
+ */
+export function voltaBracket(st) {
+  const b = bbox(st);
+  if (b.w < 2.5 || b.maxY > 0.3) return null;
+  const mid = st.filter(q => q.x > b.minX + 0.2 * b.w && q.x < b.maxX - 0.2 * b.w);
+  if (mid.length < 3) return null;
+  const ys = mid.map(q => q.y).sort((a, c) => a - c), lineY = ys[Math.floor(ys.length / 2)];
+  if (lineY > -0.8 || ys[ys.length - 1] - ys[0] > Math.max(0.8, 0.12 * b.w)) return null;
+  // kanca, ucun hemen yanındaki çizgi parçasından birden aşağı iner (yayın ucu yavaşça kıvrılır)
+  const yNear = (x0, x1) => { const v = st.filter(q => q.x >= x0 && q.x <= x1).map(q => q.y).sort((a, c) => a - c); return v.length ? v[Math.floor(v.length / 2)] : lineY; };
+  const leftDrop = Math.max(...st.filter(q => q.x < b.minX + 0.4).map(q => q.y)) - yNear(b.minX + 0.6, b.minX + 1.6);
+  const rightDrop = Math.max(...st.filter(q => q.x > b.maxX - 0.4).map(q => q.y)) - yNear(b.maxX - 1.6, b.maxX - 0.6);
+  if (leftDrop < 0.6) return null;
+  return { ...b, lineY, rightHook: rightDrop >= 0.6 };
+}
 function recognizeVolta(strokes, gbox, ctx) {
-  if (gbox.minY > -0.8 || gbox.maxY > 0.5 || strokes.length < 2 || strokes.length > 8) return null;
+  if (gbox.minY > -0.8 || gbox.maxY > 0.5 || strokes.length > 8) return null;
   const items = strokes.map(s => ({ s, b: bbox(s) }));
-  const br = items.filter(it => it.b.w >= 2.5 && it.b.h <= Math.max(1.6, 0.5 * it.b.w) && it.b.minY < -0.8).sort((a, b) => b.b.w - a.b.w)[0];
+  // (kancası uzun çekilmiş parantez yassı olmayabilir)
+  const br = items.filter(it => it.b.w >= 2.5 && it.b.minY < -0.8 && (it.b.h <= Math.max(1.6, 0.5 * it.b.w) || voltaBracket(it.s))).sort((a, b) => b.b.w - a.b.w)[0];
   if (!br) return null;
   const B = br.b;
   const rest = items.filter(it => it !== br);
   const isDot = it => Math.max(it.b.w, it.b.h) < 0.3;
-  const isHook = it => it.b.w < 0.4 && it.b.h < 1.8 && Math.abs(it.b.cx - B.minX) < 0.5 && it.b.minY < B.minY + 0.5;
+  // kanca: parantezin sol ucundan aşağı inen kısa dikey; kalem kayınca çizgiden kopuk kalabilir (Samsung kaydı 11.12)
+  const isHook = it => it.b.w < 0.4 && it.b.h < 1.8 && Math.abs(it.b.cx - B.minX) < 0.5 && it.b.minY < B.maxY + 1.6 && it.b.maxY > B.minY + 0.3;
   const digits = rest.filter(it => !isDot(it) && !isHook(it));
-  if (!digits.length) return null;
+  const hooked = voltaBracket(br.s);
+  if (!digits.length) {
+    // yalnız parantez (rakamı sonra yazılacak ya da var olan sona uzunluk veriyor): kiriş, akor ya da süsleme sayılmasın
+    if (!hooked) return null;
+    const v = (ctx.voltas || []).find(v => Math.abs(v.x - B.minX) < 2.5);
+    if (v) return { ops: [{ op: 'modify', id: v.id, changes: { endX: B.maxX } }], label: `${v.n}. son` };
+    return { ops: [], label: '1./2. son parantezi: altına rakamını yazın', bracket: { minX: B.minX, maxX: B.maxX, minY: B.minY, maxY: B.maxY } };
+  }
+  if (strokes.length < 2) return null;
   const db = unionBox(digits.map(d => d.b));
-  // rakam parantezin altında, sol yarısında
-  if (db.minY < B.minY - 0.3 || db.cx > B.minX + 0.5 * B.w || db.h < 0.5 || db.h > 2.4) return null;
-  const n = recognizeDigitParts(digits.map(d => d.s), ctx);
-  if (n !== 1 && n !== 2) return null;
+  // rakam parantezin altında, sol yanında (n'leme rakamı parantezin ortasındadır)
+  if (db.minY < B.minY - 0.3 || db.cx > B.minX + Math.min(0.5 * B.w, Math.max(2.2, 0.4 * B.w)) || db.h < 0.5 || db.h > 2.4) return null;
+  const n = recognizeVoltaDigit(digits.map(d => d.s), ctx);
+  if (n !== 1 && n !== 2) return hooked ? { ops: [], label: null } : null;
   return { ops: [{ op: 'addSymbol', symbol: { type: 'volta', x: B.minX, endX: B.maxX, n } }], label: `${n}. son` };
+}
+/** 1./2. son rakamı: yalnız "1" ya da "2" olabilir. Tepesi bayraklı "1" tek başına rakam tanımasında "4"/"7" sanılabiliyor. */
+function recognizeVoltaDigit(digitStrokes, ctx, loose = true) {
+  const n = recognizeDigitParts(digitStrokes, ctx);
+  if (n === 1 || n === 2) return n;
+  if (n && !loose) return null;
+  const res = ctx.pd.recognize(digitStrokes, ['n1', 'n2']);
+  if (res && res.score < PD_THRESHOLD * (loose ? 1 : 0.9)) return res.name === 'n1' ? 1 : 2;
+  if (!loose) return null;
+  // "1": tek, dik, dar çizim (tepesinde kısa bayrak olabilir)
+  const b = bbox(digitStrokes.flat());
+  if (digitStrokes.length <= 2 && b.h >= 0.8 && b.w <= 0.6 * b.h) return 1;
+  return null;
 }
 
 // ---------- süsleme işaretleri (tril, mordan, ters mordan, grupetto) ----------
@@ -1510,14 +1587,15 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
     parts.forEach((q, j) => { if (j === i) return; const d = Math.max(0, q.box.minX - pt.box.maxX, pt.box.minX - q.box.maxX); if (d < bd) { bd = d; best = q; } });
     if (best && bd < 0.8) { best.strokes.push(...pt.strokes); best.box = unionBox([best.box, pt.box]); parts.splice(i, 1); }
   }
-  // bitişik yazılmış "1x" (ör. 12): en soldaki ince dikey çizgi ayrı rakam
+  // bitişik yazılmış "1x" (ör. 12): en soldaki ince dikey çizgi ayrı rakam (sağındaki de rakam boyundaysa: dar yazılmış
+  // "5"in gövdesi ile tepe çizgisi "1" + çizgi sanılmasın; Samsung kaydı 11.12, 5/8)
   for (let i = 0; i < parts.length; i++) {
     const pt = parts[i];
     if (pt.strokes.length < 2) continue;
     const sorted = pt.strokes.map(st => ({ st, b: bbox(st) })).sort((a, b) => a.b.minX - b.b.minX);
     const one = sorted[0].b, rest = sorted.slice(1);
     const restBox = unionBox(rest.map(r => r.b));
-    if (one.h >= 0.7 * pt.box.h && one.w <= 0.5 * one.h && restBox.minX > one.minX + 0.3 * one.w && restBox.w >= 0.5) {
+    if (one.h >= 0.7 * pt.box.h && one.w <= 0.5 * one.h && restBox.minX > one.minX + 0.3 * one.w && restBox.w >= 0.5 && restBox.h >= 0.5 * pt.box.h) {
       parts.splice(i, 1, { strokes: [sorted[0].st], box: one }, { strokes: rest.map(r => r.st), box: restBox });
       i++;
     }
@@ -1547,6 +1625,15 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
       if (want && !want.includes(res.name) && want.some(w => digits.includes(w))) {
         const alt = ctx.pd.recognize(part.strokes, want.filter(w => digits.includes(w)));
         if (alt && alt.score < PD_THRESHOLD) res = alt;
+      }
+    }
+    // tek hamlede "5" ya dikey koldan aşağı başlar ya da tepe çizgisinden sola; sağa doğru başlayan çizim "3"tür
+    // (küçük, tepesi düz yazılmış üçleme rakamı "5" sanılıyordu; Samsung kaydı 11.12)
+    if (res && res.name === 'n5' && part.strokes.length === 1 && digits.includes('n3')) {
+      const st = resample(part.strokes[0], 0.05), a = st[0], k = st[Math.max(1, Math.round(0.15 * (st.length - 1)))];
+      if (k.x - a.x > 0.12 * part.box.w && k.x - a.x > Math.abs(k.y - a.y) && a.x < part.box.minX + 0.6 * part.box.w) {
+        const alt = ctx.pd.recognize(part.strokes, ['n3']);
+        if (alt && alt.score < Math.max(PD_THRESHOLD * 0.9, res.score * 1.3)) res = alt;
       }
     }
     // "9"un tepesi kapalı halkadır; "4"ün tepesi iki açık koldur
@@ -1844,7 +1931,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // kısa sap (≈ 1–1,4 aralık) da sap olabilir: ancak bir başın sağında/üstünde duruyorsa (aşağıda stemFits)
   // üstünden geri dönülmüş (iki kez çekilmiş) ince dik çizgi de sap: düz sayılmadığı için "kıvrım" diye ayrılır
   const vlines = prims.filter(p => p.kind === 'vline' || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w) ||
-    (p.kind === 'curve' && p.box.h >= 1.4 && p.box.w <= 0.45 && p.box.w <= 0.3 * p.box.h));
+    (p.kind === 'curve' && p.box.h >= 1.4 && p.box.w <= 0.45 && p.box.w <= 0.3 * p.box.h) ||
+    // kısa ama çok ince (kıl gibi) kıvrım da sap (Samsung kaydı 11.12: kirişli iki sekizlikten ilkinin kısa sapı; akor sanılıyordu)
+    (p.kind === 'curve' && p.box.h >= 1.2 && p.box.w <= 0.2 && p.box.w <= 0.15 * p.box.h));
   // kısa, ucu kıvrık sap (≈ 1–1,4 aralık): yalnız ikinci geçişte, boşta kalan başa gevşek eşleşirse sap olur (Apple kaydı K-BHZ3 10.12)
   const shortCurves = prims.filter(p => p.kind === 'curve' && p.box.h >= 1.0 && p.box.h < 1.4 && p.box.w <= 0.5 && p.box.w <= 0.4 * p.box.h && p.f.straight >= 0.55);
   const stems = [];
@@ -2476,13 +2565,21 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
   // tekrar noktaları (ölçü çizgisinin hemen yanında, porte ortasında)
   if (prims.length && prims.length <= 2 && prims.every(p => p.kind === 'dot')) {
     const d = prims[0].box;
-    const bar = (ctx.barsInfo || []).filter(b => Math.abs(d.cx - b.x) < 1.1 && d.cy > 0.6 && d.cy < 3.4)
+    // üst üste iki nokta (porte ortasının iki yanında) açıkça tekrar işaretidir: ölçü çizgisi biraz daha uzakta da olabilir
+    // (Samsung kaydı 11.12: çizgiden ~1,5 aralık uzağa yazılan noktalar dörtlük sus sanılıyordu)
+    const pair = prims.length === 2 && Math.abs(prims[0].box.cx - prims[1].box.cx) < 0.6 && Math.abs(prims[0].box.cy - prims[1].box.cy) > 0.5 &&
+      Math.abs(prims[0].box.cy - prims[1].box.cy) < 1.8 && Math.min(prims[0].box.cy, prims[1].box.cy) > 0.4 && Math.max(prims[0].box.cy, prims[1].box.cy) < 3.6;
+    const tol = pair ? 2.2 : 1.1;
+    const between = b => (ctx.notes || []).some(n => (n.x - d.cx) * (n.x - b.x) < 0 && Math.abs(n.x - d.cx) > 0.3);
+    const bar = (ctx.barsInfo || []).filter(b => Math.abs(d.cx - b.x) < tol && d.cy > 0.6 && d.cy < 3.4 && (Math.abs(d.cx - b.x) < 1.1 || !between(b)))
       .sort((a, b) => Math.abs(d.cx - a.x) - Math.abs(d.cx - b.x))[0];
     const headClose = notes.some(n => n.heads.some(h => { const dx = d.cx - (h.x + HEAD_RX); return dx > -0.2 && dx < Math.abs(d.cx - (bar ? bar.x : 1e9)) && Math.abs(d.cy - h.y) < 0.8; }));
     if (bar && !headClose) {
       const kind = repeatKind(bar.kind, d.cx < bar.x ? 'end' : 'start');
       return { ops: [{ op: 'modify', id: bar.id, changes: { kind } }], label: kind === 'repStart' ? 'Tekrar başı' : kind === 'repEnd' ? 'Tekrar sonu' : 'Tekrar sonu ve başı' };
     }
+    // ölçü çizgisi yoksa iki nokta sus ya da nota değildir
+    if (pair && !headClose) return { ops: [], label: 'Tekrar noktaları: ölçü çizgisinin hemen yanına yazın' };
   }
 
   // nokta (uzatma noktası)
