@@ -63,6 +63,14 @@ function grainBuf(ctx, rate) {
   return buf;
 }
 
+let clipCurve = null;
+function softClip() {
+  if (clipCurve) return clipCurve;
+  const n = 2048; clipCurve = new Float32Array(n);
+  for (let i = 0; i < n; i++) { const x = (i / (n - 1)) * 2 - 1; clipCurve[i] = Math.tanh(x * 1.6) / Math.tanh(1.6) * 0.85; }
+  return clipCurve;
+}
+
 /**
  * Canlı kalem sesi. getCtx: AudioContext veren işlev (uygulamanın ortak bağlamı).
  * Kullanım: down(e) → move(e)… → up(). setPen(id), setVolume(0–1).
@@ -88,7 +96,7 @@ export function createPenScratch(getCtx) {
     if (P.grain) {
       const g = ctx.createBufferSource(); g.buffer = grainBuf(ctx, P.grainRate); g.loop = true;
       g.loopStart = 0; g.playbackRate.value = 1;
-      const gm = ctx.createGain(); gm.gain.value = P.grain * 2.2;
+      const gm = ctx.createGain(); gm.gain.value = P.grain * 1.6;
       g.connect(gm).connect(hp);
       srcs.push(g);
     }
@@ -100,7 +108,9 @@ export function createPenScratch(getCtx) {
       nmix.connect(tf).connect(tg).connect(out);
       chain = { tf };
     }
-    out.connect(vol).connect(ctx.destination);
+    // yumuşak sınırlayıcı: tıkırtı tepeleri patlamasın (gecikmesiz, kompresörün aksine ileri bakmaz)
+    const clip = ctx.createWaveShaper(); clip.curve = softClip(); clip.oversample = 'none';
+    out.connect(vol).connect(clip).connect(ctx.destination);
     const off = Math.random() * 1.5;
     for (const s of srcs) s.start(now, off);
     chain = { ...(chain || {}), out, vol, bp, srcs, pen: penId };
