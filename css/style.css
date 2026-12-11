@@ -328,18 +328,18 @@ dialog.fullpage[open] { display: flex; }
 /* yazdırma / PDF: uygulamanın dizdiği A4 sayfalar; tarayıcı üst/alt bilgisi basılmaz (@page kenarı 0).
    Sayfa kuralları #print içine bağlıdır (ekranda gizli): PDF dosyası üretilirken sayfalar ekran dışında dizilip ölçülür. */
 .print { display: none; }
-#print { color: #000; background: #fff; --paper: #fff; --ink: #000; --staff: #000; }
-#print .page { width: 210mm; height: 297mm; box-sizing: border-box; padding: 14mm 15mm 16mm; position: relative; overflow: hidden; break-after: page; page-break-after: always; background: #fff; }
-#print .page:last-child { break-after: auto; page-break-after: auto; }
-#print .printhead { margin: 0 0 4mm; height: auto; font-family: Georgia, "Times New Roman", serif; color: #000; }
-#print .printhead h1 { font: 400 21pt/1.15 Georgia, "Times New Roman", serif; margin: 0; letter-spacing: .01em; }
-#print .printhead h2 { font: 400 12pt/1.3 Georgia, "Times New Roman", serif; margin: 1.5mm 0 0; }
-#print .printhead .k-row { font-size: 10pt; line-height: 1.25; margin-top: -3.5mm; }
-#print .printline { display: block; color: #000; }
-#print .printfoot { position: absolute; left: 0; right: 0; bottom: 8mm; text-align: center; font: 9pt Georgia, "Times New Roman", serif; color: #000; }
-#print .printsvg .staffline { stroke: #000; stroke-width: 0.055; }
-#print .printsvg .ledger { stroke-width: 0.08; }
-#print .printsvg .measno { font: italic 1.2px Georgia, "Times New Roman", serif; fill: #000; }
+:is(#print, #layoutPages) { color: #000; background: #fff; --paper: #fff; --ink: #000; --staff: #000; }
+:is(#print, #layoutPages) .page { width: 210mm; height: 297mm; box-sizing: border-box; padding: 14mm 15mm 16mm; position: relative; overflow: hidden; break-after: page; page-break-after: always; background: #fff; }
+:is(#print, #layoutPages) .page:last-child { break-after: auto; page-break-after: auto; }
+:is(#print, #layoutPages) .printhead { margin: 0 0 4mm; height: auto; font-family: Georgia, "Times New Roman", serif; color: #000; }
+:is(#print, #layoutPages) .printhead h1 { font: 400 21pt/1.15 Georgia, "Times New Roman", serif; margin: 0; letter-spacing: .01em; }
+:is(#print, #layoutPages) .printhead h2 { font: 400 12pt/1.3 Georgia, "Times New Roman", serif; margin: 1.5mm 0 0; }
+:is(#print, #layoutPages) .printhead .k-row { font-size: 10pt; line-height: 1.25; margin-top: -3.5mm; }
+:is(#print, #layoutPages) .printline { display: block; color: #000; }
+:is(#print, #layoutPages) .printfoot { position: absolute; left: 0; right: 0; bottom: 8mm; text-align: center; font: 9pt Georgia, "Times New Roman", serif; color: #000; }
+:is(#print, #layoutPages) .printsvg .staffline { stroke: #000; stroke-width: 0.055; }
+:is(#print, #layoutPages) .printsvg .ledger { stroke-width: 0.08; }
+:is(#print, #layoutPages) .printsvg .measno { font: italic 1.2px Georgia, "Times New Roman", serif; fill: #000; }
 #print.pdfmake { display: block; position: fixed; left: -100000px; top: 0; z-index: -1; pointer-events: none; }
 @media print {
   @page { size: A4; margin: 0; }
@@ -347,6 +347,28 @@ dialog.fullpage[open] { display: flex; }
   body > *:not(#print) { display: none !important; }
   #print { display: block; }
 }
+
+/* sayfa düzeni */
+.layouthead { flex-wrap: wrap; }
+.layouthead .lyopt { display: inline-flex; align-items: center; gap: 6px; color: var(--chrome-text); font-size: 14px; }
+.layouthead select, .layouthead input { font: inherit; font-size: 14px; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--chrome-line); background: var(--chrome-2); color: var(--chrome-text); }
+.layouthead input { width: 3.6em; }
+.layouthead .lyopt button, .layouthead .lybtn, .lybar button { font: inherit; font-size: 14px; padding: 7px 12px; border-radius: 999px; border: 1px solid var(--chrome-line); background: transparent; color: var(--chrome-text); }
+.layouthead .lyspace { flex: 1; }
+.lybar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 16px; background: var(--chrome); border-bottom: 1px solid var(--chrome-line); color: var(--chrome-text); }
+.lybar .lyinfo { font-weight: 600; min-width: 9em; }
+.lybar button:disabled { opacity: .4; }
+.lybar button.on { background: var(--accent); color: var(--on-accent, #fff); border-color: var(--accent); }
+.lyscroll { background: var(--body); }
+#layoutPages { zoom: var(--lyz, 1); margin: 0 auto; width: 210mm; }
+#layoutPages .page { margin: 0 0 8mm; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
+#layoutPages .lmeas { fill: transparent; pointer-events: all; cursor: pointer; }
+#layoutPages .lmeas:hover { fill: rgba(26,111,214,.06); }
+#layoutPages .lmeas.sel { fill: rgba(26,111,214,.16); stroke: #1a6fd6; stroke-width: 0.12; }
+#layoutPages .lbrk line { stroke: #c0392b; stroke-width: 0.16; stroke-dasharray: 0.5 0.3; }
+#layoutPages .lbrk text { font: 700 0.95px system-ui, sans-serif; fill: #c0392b; }
+#layoutPages .lbrk.keep line { stroke: #1e8449; }
+#layoutPages .lbrk.keep text { fill: #1e8449; }
 
 /* ---------- ritim toplama (portede) ---------- */
 #rhythmBar { position: fixed; left: 0; right: 0; top: 56px; z-index: 20; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px;
@@ -550,8 +572,8 @@ dialog#printDlg { width: min(480px, calc(100% - 24px)); }
 .partadd { display: flex; gap: 8px; align-items: center; margin: 4px 0 8px; }
 .partadd select { flex: 1; }
 .partadd button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
-#print .printsvg .pname { font: 1.45px Georgia, "Times New Roman", serif; fill: #000; }
-#print .printpart { position: absolute; left: 15mm; top: 7mm; font: italic 11pt Georgia, "Times New Roman", serif; color: #000; }
+:is(#print, #layoutPages) .printsvg .pname { font: 1.45px Georgia, "Times New Roman", serif; fill: #000; }
+:is(#print, #layoutPages) .printpart { position: absolute; left: 15mm; top: 7mm; font: italic 11pt Georgia, "Times New Roman", serif; color: #000; }
 
 /* yeni eser: yana kaydırılan şablon kartları, arka planda şablonun partisyon sayfası */
 dialog.newdlg { background: radial-gradient(120% 90% at 50% 0%, var(--chrome) 0%, var(--body) 70%); color: var(--chrome-text); }

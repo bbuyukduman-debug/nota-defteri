@@ -107,10 +107,11 @@ function staffMeasures(doc, events, o = {}) {
     if (ev.kind === 'bar') {
       const k = ev.barKind;
       evMeasure.set(ev, cur().evs.length ? measures.length - 1 : Math.max(0, measures.length - 2));
+      const brk = ev.syms[0] && ev.syms[0].brk;
       if (cur().evs.length) {
-        cur().barKind = k;
+        cur().barKind = k; cur().brk = brk;
         measures.push({ evs: [], attrs: [] }); fill = 0;
-      } else if (measures.length > 1) measures[measures.length - 2].barKind = k;
+      } else if (measures.length > 1) { measures[measures.length - 2].barKind = k; if (brk) measures[measures.length - 2].brk = brk; }
       if (k === 'repStart' || k === 'repBoth') cur().repStart = true;
       continue;
     }
@@ -286,7 +287,10 @@ function staffMeasures(doc, events, o = {}) {
   let lastKey = null, lastTime = firstTs ? `${firstTs.num}/${firstTs.den}` : null;
   const out = [];
   measures.forEach((m, mi) => {
-    const r = { left: '', right: '', key: '', time: '', clef0: mi === 0 ? currentClef : null, tempo: '', navStart: m.navStart.map(d => `      ${onStaff(d)}\n`).join(''), navEnd: m.navEnd.map(d => `      ${onStaff(d)}\n`).join(''), body: '', dur: 0 };
+    // elle düzen kırılması: önceki ölçüden sonra yeni satır/sayfa (satırda tut: new-system="no")
+    const pb = mi > 0 && measures[mi - 1].brk;
+    const print = pb === 'page' ? '      <print new-page="yes"/>\n' : pb === 'line' ? '      <print new-system="yes"/>\n' : pb === 'keep' ? '      <print new-system="no"/>\n' : '';
+    const r = { print, left: '', right: '', key: '', time: '', clef0: mi === 0 ? currentClef : null, tempo: '', navStart: m.navStart.map(d => `      ${onStaff(d)}\n`).join(''), navEnd: m.navEnd.map(d => `      ${onStaff(d)}\n`).join(''), body: '', dur: 0 };
     out.push(r);
     let xml = '';
     const voltaStarts = m.volta && (mi === 0 || measures[mi - 1].volta !== m.volta);
@@ -420,7 +424,7 @@ export function toMusicXML(doc) {
   const ms = staffMeasures(doc, buildEvents(doc));
   let xml = HEAD(doc, '<part-list><score-part id="P1"><part-name>Melodi</part-name></score-part></part-list>') + '  <part id="P1">\n';
   ms.forEach((r, mi) => {
-    xml += `    <measure number="${mi + 1}">\n` + r.left;
+    xml += `    <measure number="${mi + 1}">\n` + r.print + r.left;
     if (mi === 0) xml += `      <attributes><divisions>${DIV}</divisions>${r.key}${r.time}${clefXml(r.clef0)}</attributes>\n` + r.tempo;
     else if (r.key || r.time) xml += `      <attributes>${r.key}${r.time}</attributes>\n`;
     xml += r.navStart + r.body + r.navEnd + r.right + '    </measure>\n';
@@ -475,8 +479,8 @@ function multiXML(doc) {
     const pxStart = xml.length;
     xml += `  <part id="${pid(i)}">\n`;
     for (let mi = 0; mi < M; mi++) {
-      const r0 = per[0][mi] || { left: '', right: '', key: '', time: '', tempo: '', navStart: '', navEnd: '', body: '', dur: 0 };
-      xml += `    <measure number="${mi + 1}">\n` + r0.left;
+      const r0 = per[0][mi] || { print: '', left: '', right: '', key: '', time: '', tempo: '', navStart: '', navEnd: '', body: '', dur: 0 };
+      xml += `    <measure number="${mi + 1}">\n` + r0.print + r0.left;
       if (mi === 0) {
         xml += `      <attributes><divisions>${DIV}</divisions>${r0.key}${r0.time}${multi ? `<staves>${ks.length}</staves>` : ''}` +
           per.filter(r => r.lane.voice === 1).map(r => clefXml(r[0] ? r[0].clef0 : 'treble', multi ? r.lane.j + 1 : 0)).join('') +

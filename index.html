@@ -200,6 +200,7 @@
         <div class="mlist">
           <button type="button" id="kunyeBtn"><i data-icon="info"></i><span>Künye<small>başlık, usûl, beste, güfte</small></span></button>
           <button type="button" id="partsBtn"><i data-icon="settings"></i><span>Partiler<small>çalgı ekle, sırala, gizle, grupla</small></span></button>
+          <button type="button" id="layoutBtn"><i data-icon="layout"></i><span>Sayfa düzeni<small>satır ve sayfa sonları, nota boyutu</small></span></button>
           <button type="button" id="pdfDoc"><i data-icon="pdf"></i><span>PDF indir<small>A4, İndirilenler klasörüne</small></span></button>
           <button type="button" id="printDoc"><i data-icon="print"></i><span>Yazdır</span></button>
           <button type="button" id="saveDoc"><i data-icon="export"></i><span>Yedekle (.json)<small>bu eserin dosyası</small></span></button>
@@ -407,6 +408,34 @@
   </dialog>
 
   <!-- defter -->
+  <!-- sayfa düzeni: yazım bittikten sonra baskı görünümünde satır/sayfa sonları -->
+  <dialog id="layoutDlg" class="fullpage">
+    <div class="libpage layoutpage">
+      <header class="libhead layouthead">
+        <span class="libbrand"><i data-icon="layout"></i><h2>Sayfa düzeni</h2></span>
+        <select id="lyTarget" title="Hangi baskının düzeni gösterilsin" hidden></select>
+        <label class="lyopt">Nota boyutu
+          <select id="lyScale"><option value="0.7">%70</option><option value="0.8">%80</option><option value="0.9">%90</option><option value="1" selected>%100</option><option value="1.1">%110</option><option value="1.2">%120</option><option value="1.3">%130</option></select>
+        </label>
+        <label class="lyopt">Her satırda <input id="lyEvery" type="number" min="1" max="32" value="4" inputmode="numeric"> ölçü <button type="button" id="lyEveryBtn">Uygula</button></label>
+        <button type="button" id="lyClear" class="lybtn">Kırılmaları kaldır</button>
+        <span class="lyspace"></span>
+        <button type="button" id="lyUndo" class="icobtn" title="Geri al" aria-label="Geri al"><i data-icon="undo"></i></button>
+        <button type="button" id="lyPdf" class="icobtn" title="PDF indir" aria-label="PDF indir"><i data-icon="pdf"></i></button>
+        <button type="button" id="lyClose" class="icobtn" title="Kapat" aria-label="Kapat"><i data-icon="close"></i></button>
+      </header>
+      <div class="lybar" id="lyBar">
+        <span id="lyInfo" class="lyinfo">Bir ölçüye dokunun</span>
+        <button type="button" data-ly="down" title="Bu ölçü yeni satırla başlar">Alt satıra al</button>
+        <button type="button" data-ly="up" title="Bu ölçü önceki satırın sonuna alınır (sığarsa)">Üst satıra al</button>
+        <button type="button" data-ly="line" title="Bu ölçüden sonra satır biter">Satır sonu</button>
+        <button type="button" data-ly="page" title="Bu ölçüden sonra yeni sayfa başlar">Sayfa sonu</button>
+        <button type="button" data-ly="keep" title="Bu ölçüden sonra satır kırılmaz">Satırda tut</button>
+      </div>
+      <div class="libscroll lyscroll" id="lyScroll"><div id="layoutPages"></div></div>
+    </div>
+  </dialog>
+
   <dialog id="library" class="fullpage">
     <form method="dialog" class="libpage" tabindex="-1" autofocus>
       <header class="libhead">
@@ -467,6 +496,7 @@
         <li><b>Porte başına iki ses (kapalı partisyon):</b> çok partili eserde araç çubuğundaki <i>2. ses</i> düğmesi açıkken yazdığınız nota ve suslar portenin ikinci sesi olur; kapalıyken birinci sesi. SATB kapalı partisyonda üst portede Soprano 1. ses, Alto 2. ses; alt portede Tenor 1. ses, Bas 2. ses. İki sesin olduğu ölçülerde 1. sesin sapları yukarı, 2. sesinki aşağı çizilir; her ses kendi ritmini yürür, aynı vuruştaki notalar aynı sütuna dizilir. Yazılmış bir nota ya da susun sesini Seç ile <i>Ses</i> satırından değiştirebilirsiniz (kirişli notalar kiriş grubuyla birlikte geçer). MusicXML'e iki ses olarak aktarılır.</li>
         <li><b>Partiler (çok partili yazım):</b> ⋮ Menü → Bu eser → <i>Partiler</i> penceresinden çalgı eklenir (ailesine göre: üflemeliler, vurmalılar, tuşlular, sesler, Türk mûsikîsi çalgıları, yaylılar). Her parti kendi portesinde (piyano, arp, org iki portede, kıvrık ayraçla) üst üste yazılır; adı portenin solunda görünür. Pencerede partinin adı ve kısa adı değiştirilir, ▲ ▼ ile sırası değişir, <i>Sil</i> ile kaldırılır (son parti silinmez). <i>Gizle</i> partiyi ekrandan kaldırır (yine çalınır); <i>Odakla</i> yalnız o partiyi gösterir, yeniden dokununca hepsi görünür. <i>Grup ekle</i> ile ardışık partiler köşeli ya da kıvrık ayraçla gruplanır; "ölçü çizgisi" işaretliyse ölçü çizgileri grubun porteleri arasından kesintisiz geçer. <b>Yazım payı:</b> bir partinin ölçüsü eksik ya da boşsa (ör. üst partide birlik nota varken alt parti henüz yazılmamışsa), o partinin son notasından sonra eksik süre kadar boş yer açılır; yazdıkça daralır, ölçü dolunca kalkar. Pay yalnız ekrandadır: PDF ve yazdırmada ölçüler sıkı dizilir. Gizlenen partiler için pay açılmaz. Bir partiye ölçü atlayarak yazabilirsiniz: ör. alt partide 1. ve 2. ölçüyü boş bırakıp 3. ölçüye yazdığınız nota 3. ölçüde kalır; boş ölçüleri sonra doldurursunuz. Ölçü çizgisi, ölçü işareti, tekrar ve dönüş işaretleri, tempo bütün partisyona aittir: hangi porteye yazılırsa yazılsın en üst portede saklanır. Donanım bir kez yazılır, bütün partilere kopyalanır (göçüren çalgılara göçürülerek). Göçüren çalgılar (ör. Si♭ klarnet) yazıldığı gibi saklanır; çalarken, yazarken çıkan seste ve MIDI'de duyulan sese göçürülür. Pencerede <i>Sessiz</i> partiyi çalarken susturur, <i>Tek</i> yalnız seçilen partileri çaldırır (çalan nota yine işaretlenir; MIDI'ye bütün partiler yazılır). MIDI dosyasında her parti ayrı parça olur, kendi çalgı sesiyle (General MIDI) ve kendi kanallarıyla: koma perdelerinin bükmeleri partiler arasında karışmaz. <i>MusicXML</i> dışa aktarımında her parti ayrı bölüm olur: adı, kısa adı, çalgı sesi, göçürmesi, ayraçları ve (piyano gibi) porteleriyle; MuseScore bunu partisyon olarak açar. Çok bölümlü MusicXML ve çok porteli MuseScore dosyaları (<i>Dosyadan ekle</i>) çok partili eser olarak açılır: her porte kendi partisinde, ölçüleri hizalanmış, göçüren çalgılar yazıldığı gibi; vurmalı porteler atlanır. <i>PDF indir</i> ve <i>Yazdır</i> çok partili eserde ne basılacağını sorar: <i>Partisyon</i> (görünen partiler üst üste, ayraçlarıyla; ilk sistemde partilerin tam adı, sonrakilerde kısa adı; büyük kadrolar sayfaya sığacak kadar küçültülür; gizlenen partiler basılmaz), tek bir partinin nüshası (boş ölçülerde ölçü susu, partinin adı sayfa köşesinde) ya da PDF'te <i>Bütün partiler</i> (her parti ayrı dosya).</li>
         <li><b>Uygulama olarak kurma:</b> Android Chrome'da sağ üstteki ⋮ menüsünden <i>Ana ekrana ekle</i> (ya da <i>Uygulamayı yükle</i>) seçin. Ana ekrandaki simgeden açılınca uygulama tam ekran ve internetsiz çalışır. iPad'de Safari'de <i>Paylaş &gt; Ana Ekrana Ekle</i>.</li>
+        <li><b>Sayfa düzeni:</b> yazım bitince ⋮ Menü → Bu eser → <i>Sayfa düzeni</i> eseri basılacağı gibi A4 sayfalarda gösterir. Bir ölçüye dokunun, üstteki şeritten seçin: <i>Alt satıra al</i> (ölçü yeni satırla başlar), <i>Üst satıra al</i> (ölçü önceki satırın sonuna alınır; sığmazsa alınamaz), <i>Satır sonu</i> ve <i>Sayfa sonu</i> (bu ölçüden sonra yeni satır ya da sayfa), <i>Satırda tut</i> (bu ölçüden sonra satır kırılmaz). Aynı düğmeye yeniden dokunmak kırılmayı kaldırır. Kırmızı kesik çizgi elle konan satır/sayfa sonunu, yeşil "satırda tut"u gösterir (yalnız bu ekranda; baskıda görünmez). <i>Her satırda … ölçü</i> bütün esere aynı sayıda ölçü dizer (sayfa sonları kalır); <i>Kırılmaları kaldır</i> dizgiyi yeniden kendiliğinden yapar. <i>Nota boyutu</i> baskıdaki notaların büyüklüğüdür: küçüldükçe satıra daha çok ölçü sığar. Elle kırılmalar PDF'e, yazdırmaya ve MusicXML'e (MuseScore'da satır/sayfa sonu olarak açılır) geçer; MusicXML ve MuseScore dosyalarındaki satır/sayfa sonları da içe alınır. Yazım ekranı tek kayan portede kalır. Çok partili eserde üstten partisyonu ya da bir partiyi seçip önizleyebilirsiniz; kırılmalar partisyonda ve parti nüshalarında ortaktır. Değişiklikler geri alınabilir.</li>
         <li><b>Künye:</b> Menü &gt; <i>Künye</i> ile başlık, alt başlık, usûl, bestekâr ve güftekâr yazılır. Başlık ve alt başlık ortada, usûl solda, beste ve güfte sağda görünür; boş bırakılan yazılmaz. Künye ekranda notanın üstünde durur (dokununca düzenlenir; menüden gizlenebilir), yazdırmada ve PDF'te ilk sayfanın başına basılır, MusicXML'e aktarılır. MusicXML ve MuseScore dosyalarındaki künye de içe alınır.</li>
         <li><b>PDF:</b> Menü &gt; <i>PDF indir</i> eseri A4 sayfalara dizer ve PDF dosyası olarak İndirilenler klasörüne kaydeder (internet gerekmez; ana ekrana eklenmiş uygulamada da çalışır). Kütüphanedeki her eserin <i>PDF</i> düğmesi de aynısını yapar. <i>Yazdır</i> tarayıcının yazdırma penceresini açar (bilgisayarda yazıcıya göndermek için).</li>
         <li><b>MIDI:</b> Menü &gt; <i>MIDI</i> eseri uygulamanın çaldığı gibi .mid dosyası olarak kaydeder: tekrarlar ve dönüşler açılmış, nüans, süsleme, çarpma, fermata ve tempo değişiklikleriyle. Koma perdeleri, sesi en yakın yarım sese yazıp aradaki farkı perde bükmeyle (pitch bend) ekleyerek korunur; ezgi tek kanalda kalır, aynı anda farklı perdeden çalan akor sesleri ayrı kanallara geçer. Komaları doğru duymak için açtığınız program perde bükmeyi desteklemeli (MuseScore, DAW'lar ve çoğu çalar destekler); desteklemeyen basit çalarlarda sesler en yakın yarım sese yuvarlanır. Notayı başka programa yazılı olarak aktarmak için MusicXML daha uygundur.</li>
