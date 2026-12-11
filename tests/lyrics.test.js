@@ -2,6 +2,7 @@
 import { syllabify, tokenize, detokenize, lyricTargets, applyLyrics, existingUnits, applyPlacements, keyStep, getLyric, setLyric, versesOf, verseCount, verseStarts, lyricChars } from '../js/lyrics.js';
 import { renderSheet } from '../js/render.js';
 import { newDoc } from '../js/model.js';
+import { toMusicXML } from '../js/musicxml.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
 const H = w => syllabify(w).join('-');
@@ -49,10 +50,17 @@ check('mevcut söz', existingUnits(lyricTargets(d, 'a')).length, 1);
   check('klavye: tire bir sonraki notaya uzatır, boş boşluk notayı sözsüz bırakır', L(), 'sa na gon _ _ ca . yor . .');
   check('klavye: imleç sonraki notada', cur, 'i');
   check('klavye: sonda null', keyStep(m, 'j', 'son', ' '), null);
-  // saz düğmesi: nota sözsüz (uzatma da biter), sonraki notaya geçilir
+  // saz düğmesi: ilk basışta SAZ, art arda basıldıkça uzatma (_); sonraki notaya geçilir
   check('klavye saz: sonraki nota', keyStep(m, 'd', '', 'saz'), 'e');
   check('klavye saz: art arda', keyStep(m, 'e', 'xx', 'saz'), 'f');
-  check('klavye saz: notalar sözsüz', L(), 'sa na gon . . ca . yor . son');
+  check('klavye saz: SAZ ve uzatma çizgisi', L(), 'sa na gon SAZ _ ca . yor . son');
+  check('klavye saz: hecenin uzatmasından sonra yeni SAZ', (keyStep(m, 'g', '', '-'), keyStep(m, 'h', '', 'saz'), L()), 'sa na gon SAZ _ ca _ SAZ . son');
+  check('klavye saz: sözsüz notadan sonra yeniden SAZ', (keyStep(m, 'j', '', 'saz'), L()), 'sa na gon SAZ _ ca _ SAZ . SAZ');
+  check('klavye saz: ekranda SAZ ve çizgi', (s => /class="lyric"[^>]*>SAZ</.test(s) && /lyricline/.test(s))(renderSheet(m, 80, {}).staffSvgs[0]), true);
+  {
+    const xml = toMusicXML(m);
+    check('klavye saz: MusicXML SAZ + extend', /<text>SAZ<\/text><extend\/>/.test(xml), true);
+  }
 }
 // --- birden çok kıta ---
 {

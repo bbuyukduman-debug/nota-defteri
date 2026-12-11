@@ -2611,7 +2611,7 @@ $('lyricKey').addEventListener('input', () => {
   render();
   placeKeyBox();
 });
-// Saz düğmesi: bu nota sözsüz, sonraki notaya geç (kutuya yazılmış hece atılır). Odak kutuda kalır, klavye kapanmaz
+// Saz düğmesi: notaya SAZ (art arda basışta uzatma çizgisi) yazılır, sonraki notaya geçilir (kutuya yazılmış hece atılır). Odak kutuda kalır, klavye kapanmaz
 $('lyricKeySaz').addEventListener('pointerdown', e => e.preventDefault());
 $('lyricKeySaz').addEventListener('mousedown', e => e.preventDefault());
 $('lyricKeySaz').onclick = () => {

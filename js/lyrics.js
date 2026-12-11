@@ -155,10 +155,22 @@ export function applyPlacements(doc, items, v = 1) {
   });
 }
 
+export const SAZ_TEXT = 'SAZ';
+/** i. notadan hemen önce (yalnız uzatmalardan geçerek) bir "SAZ" yazısı var mı */
+function sazRunBefore(seq, i, v) {
+  for (let k = i - 1; k >= 0; k--) {
+    const L = getLyric(seq[k], v);
+    if (!L) return false;
+    if (!L.cont) return L.text === SAZ_TEXT;
+  }
+  return false;
+}
+
 /**
  * Klavyeyle nota nota söz. Yazılan hece (text) imleçteki notaya yazılır, sonra:
  *   sep ' ' → sonraki notaya geçilir (hece boşsa nota sözsüz kalır; uzatma notası uzatma kalır)
  *   sep '-' → hece sonraki notaya uzatılır ve ondan sonrakine geçilir (hece boşsa bu nota uzatma olur)
+ *   sep 'saz' → yazılan atılır; nota "SAZ" olur, hemen önünde SAZ varsa onun uzatması (_) olur
  * Döndürür: yeni imleç notasının kimliği (sona gelindiyse null)
  */
 export function keyStep(doc, curId, text, sep, v = 1) {
@@ -167,8 +179,8 @@ export function keyStep(doc, curId, text, sep, v = 1) {
   if (i < 0) return null;
   const t = (text || '').trim(), n = seq[i];
   if (sep === 'saz') {
-    // saz: bu nota sözsüz (önceki hecenin uzatması da biter)
-    setLyric(n, v, null);
+    // saz: ilk basışta notanın altına "SAZ" yazılır; art arda basıldıkça sonraki notalar onu uzatma çizgisiyle (_) sürdürür
+    setLyric(n, v, sazRunBefore(seq, i, v) ? { cont: true } : { text: SAZ_TEXT, hyphen: false });
     i += 1;
   } else if (sep === '-') {
     if (t) {
