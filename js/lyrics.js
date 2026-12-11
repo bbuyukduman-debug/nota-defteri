@@ -131,7 +131,8 @@ export function verseStarts(doc) {
 /**
  * Dokunarak yerleştirme. items: sırayla { id, syl: {text, hyphen} } (hece o notada başlar) ya da { id, gap: true }
  * (söz o notada kesilir, saz). Hece notasına yazılır; sonraki öğenin notasına kadarki notalar heceyi uzatır
- * (araya sus girerse uzatma orada biter); ara öğesinden sonraki notalar sözsüz kalır. Son öğeden sonrasına dokunulmaz.
+ * (araya sus girerse uzatma orada biter); ara öğesinin notasına "SAZ" yazılır, sonraki öğeye kadarki notalar onu
+ * uzatma çizgisiyle sürdürür (suslardan geçerek). Son öğeden sonrasına dokunulmaz.
  */
 export function applyPlacements(doc, items, v = 1) {
   const seq = lyricSeq(doc);
@@ -141,24 +142,36 @@ export function applyPlacements(doc, items, v = 1) {
   its.forEach((it, k) => {
     const i = idx.get(it.id);
     const end = k + 1 < its.length ? Math.max(i + 1, idx.get(its[k + 1].id)) : i + 1;
-    let silent = !!it.gap;
+    let silent = false;
     for (let t = i; t < end; t++) {
       const n = seq[t];
       if (t === i) {
-        setLyric(n, v, it.gap ? null : { text: it.syl.text, hyphen: !!it.syl.hyphen });
+        setLyric(n, v, it.gap ? { text: SAZ_TEXT, hyphen: false } : { text: it.syl.text, hyphen: !!it.syl.hyphen });
         continue;
       }
       const a = readKey(seq[t - 1]), b = readKey(n);
-      if (!silent && rests.some(r => r > a && r < b)) silent = true;
+      if (!it.gap && !silent && rests.some(r => r > a && r < b)) silent = true; // SAZ çizgisi suslardan geçer
       setLyric(n, v, silent ? null : { cont: true });
     }
   });
+}
+
+export const SAZ_TEXT = 'SAZ';
+/** i. notadan hemen önce (yalnız uzatmalardan geçerek) bir "SAZ" yazısı var mı */
+function sazRunBefore(seq, i, v) {
+  for (let k = i - 1; k >= 0; k--) {
+    const L = getLyric(seq[k], v);
+    if (!L) return false;
+    if (!L.cont) return L.text === SAZ_TEXT;
+  }
+  return false;
 }
 
 /**
  * Klavyeyle nota nota söz. Yazılan hece (text) imleçteki notaya yazılır, sonra:
  *   sep ' ' → sonraki notaya geçilir (hece boşsa nota sözsüz kalır; uzatma notası uzatma kalır)
  *   sep '-' → hece sonraki notaya uzatılır ve ondan sonrakine geçilir (hece boşsa bu nota uzatma olur)
+ *   sep 'saz' → yazılan atılır; nota "SAZ" olur, hemen önünde SAZ varsa onun uzatması (_) olur
  * Döndürür: yeni imleç notasının kimliği (sona gelindiyse null)
  */
 export function keyStep(doc, curId, text, sep, v = 1) {
@@ -167,8 +180,8 @@ export function keyStep(doc, curId, text, sep, v = 1) {
   if (i < 0) return null;
   const t = (text || '').trim(), n = seq[i];
   if (sep === 'saz') {
-    // saz: bu nota sözsüz (önceki hecenin uzatması da biter)
-    setLyric(n, v, null);
+    // saz: ilk basışta notanın altına "SAZ" yazılır; art arda basıldıkça sonraki notalar onu uzatma çizgisiyle (_) sürdürür
+    setLyric(n, v, sazRunBefore(seq, i, v) ? { cont: true } : { text: SAZ_TEXT, hyphen: false });
     i += 1;
   } else if (sep === '-') {
     if (t) {
