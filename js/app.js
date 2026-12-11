@@ -3212,14 +3212,17 @@ function layoutSource() {
 function lyRegions() { return [...$('layoutPages').querySelectorAll('rect.lmeas')]; }
 function renderLayout() {
   const sc = $('lyScroll'), ratio = sc.scrollHeight ? sc.scrollTop / sc.scrollHeight : 0;
+  $('layoutPages').classList.toggle('land', doc.printOrient === 'landscape');
   printDoc(layoutSource(), $('layoutPages'), { layout: true });
   lyZoom();
   sc.scrollTop = ratio * sc.scrollHeight;
   $('lyScale').value = String(doc.printScale || 1);
+  $('lyOrient').value = doc.printOrient === 'landscape' ? 'landscape' : 'portrait';
+  $('layoutPages').classList.toggle('land', doc.printOrient === 'landscape');
   lySelect(lySel);
 }
 function lyZoom() {
-  const px = 210 * 96 / 25.4; // A4 genişliği (CSS pikseli)
+  const px = (doc.printOrient === 'landscape' ? 297 : 210) * 96 / 25.4; // A4 genişliği (CSS pikseli)
   const z = Math.max(0.3, Math.min(1.6, ($('lyScroll').clientWidth - 24) / px));
   $('layoutPages').style.setProperty('--lyz', z.toFixed(3));
 }
@@ -3269,6 +3272,10 @@ $('lyTarget').onchange = () => { lyTarget = $('lyTarget').value; lySel = -1; ren
 $('lyScale').onchange = () => {
   const v = parseFloat($('lyScale').value);
   lyEdit(() => { if (v === 1) delete doc.printScale; else doc.printScale = v; });
+};
+$('lyOrient').onchange = () => {
+  const land = $('lyOrient').value === 'landscape';
+  lyEdit(() => { if (land) doc.printOrient = 'landscape'; else delete doc.printOrient; }, land ? 'Yatay sayfa' : 'Dikey sayfa');
 };
 $('lyEveryBtn').onclick = () => {
   const n = Math.round(+$('lyEvery').value);

@@ -71,6 +71,14 @@ const pagesOf = c => (c.innerHTML.match(/class="page"/g) || []).length;
   const small = barsPerLine(buildPrintDoc(d));
   check('küçük nota boyutunda daha az satır', small.length < auto.length, true);
   delete d.printScale;
+  // yatay sayfa: satır daha geniş, sayfa yatay
+  d.printOrient = 'landscape';
+  const land = barsPerLine(buildPrintDoc(d));
+  const cland = {};
+  printDoc(d, cland);
+  check('yatay sayfada satıra daha çok ölçü', land[0] > auto[0], true);
+  check('yatay sayfa işaretli, yazı alanı 267 mm', [/class="page land"/.test(cland.innerHTML), /width="267mm"/.test(cland.innerHTML)], [true, true]);
+  delete d.printOrient;
   check('ölçü listesi sırayla', measureBars(d).slice(0, 3).map(b => b.id), ['b0', 'b1', 'b2']);
 }
 

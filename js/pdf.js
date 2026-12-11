@@ -2,7 +2,7 @@
 // 300 dpi gri tonlu görüntüye çizilir ve elle kurulan küçük bir PDF'e gömülür. Tarayıcının yazdırma penceresine
 // gerek kalmaz (ana ekrana eklenmiş uygulamada Android Chrome window.print()'i açmıyor).
 
-import { printDoc } from './print.js';
+import { printDoc, isLandscape } from './print.js';
 
 const DPI = 300;
 const PAGE_W_MM = 210, PAGE_H_MM = 297;
@@ -87,7 +87,7 @@ export function buildPdf(images, w = PX_W, h = PX_H, title = '') {
   // başlık + ikili dosya işaret satırı
   push(new Uint8Array([...enc.encode('%PDF-1.4\n%'), 0xE2, 0xE3, 0xCF, 0xD3, 10]));
   const obj = (n, body) => { offsets[n] = len; push(`${n} 0 obj\n`); for (const b of [].concat(body)) push(b); push('\nendobj\n'); };
-  const n = images.length, PW = 595.28, PH = 841.89;
+  const n = images.length, PW = w > h ? 841.89 : 595.28, PH = w > h ? 595.28 : 841.89; // A4, yatay ya da dikey
   const pageNo = i => 4 + i * 3;
   const hex = s => '<FEFF' + [...s].map(c => c.charCodeAt(0).toString(16).padStart(4, '0').toUpperCase()).join('') + '>';
   obj(1, `<< /Type /Catalog /Pages 2 0 R >>`);
@@ -116,7 +116,8 @@ export async function renderPages(doc, container, onPage, scale = 1) {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
     const pages = [...container.querySelectorAll('.page')];
     const canvas = document.createElement('canvas');
-    canvas.width = Math.round(PX_W * scale); canvas.height = Math.round(PX_H * scale);
+    const land = isLandscape(doc);
+    canvas.width = Math.round((land ? PX_H : PX_W) * scale); canvas.height = Math.round((land ? PX_W : PX_H) * scale);
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i], origin = page.getBoundingClientRect(), k = canvas.width / origin.width;
@@ -141,7 +142,7 @@ export async function renderPages(doc, container, onPage, scale = 1) {
 export async function makePdf(doc, container, onProgress = () => {}) {
   const images = [];
   await renderPages(doc, container, async (canvas, i, n) => { onProgress(i, n); images.push(await pageImage(canvas)); });
-  return buildPdf(images, PX_W, PX_H, doc.title || '');
+  return isLandscape(doc) ? buildPdf(images, PX_H, PX_W, doc.title || '') : buildPdf(images, PX_W, PX_H, doc.title || '');
 }
 
 /** Tuvaldeki mürekkebin (beyaz olmayan) sınırları: { x0, y0, x1, y1 } ya da null */

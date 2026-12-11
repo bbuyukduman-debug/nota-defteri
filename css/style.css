@@ -330,6 +330,7 @@ dialog.fullpage[open] { display: flex; }
 .print { display: none; }
 :is(#print, #layoutPages) { color: #000; background: #fff; --paper: #fff; --ink: #000; --staff: #000; }
 :is(#print, #layoutPages) .page { width: 210mm; height: 297mm; box-sizing: border-box; padding: 14mm 15mm 16mm; position: relative; overflow: hidden; break-after: page; page-break-after: always; background: #fff; }
+:is(#print, #layoutPages) .page.land { width: 297mm; height: 210mm; page: land; }
 :is(#print, #layoutPages) .page:last-child { break-after: auto; page-break-after: auto; }
 :is(#print, #layoutPages) .printhead { margin: 0 0 4mm; height: auto; font-family: Georgia, "Times New Roman", serif; color: #000; }
 :is(#print, #layoutPages) .printhead h1 { font: 400 21pt/1.15 Georgia, "Times New Roman", serif; margin: 0; letter-spacing: .01em; }
@@ -343,6 +344,7 @@ dialog.fullpage[open] { display: flex; }
 #print.pdfmake { display: block; position: fixed; left: -100000px; top: 0; z-index: -1; pointer-events: none; }
 @media print {
   @page { size: A4; margin: 0; }
+  @page land { size: A4 landscape; margin: 0; }
   html, body { height: auto; overflow: visible; background: #fff; margin: 0; }
   body > *:not(#print) { display: none !important; }
   #print { display: block; }
@@ -361,6 +363,7 @@ dialog.fullpage[open] { display: flex; }
 .lybar button.on { background: var(--accent); color: var(--on-accent, #fff); border-color: var(--accent); }
 .lyscroll { background: var(--body); }
 #layoutPages { zoom: var(--lyz, 1); margin: 0 auto; width: 210mm; }
+#layoutPages.land { width: 297mm; }
 #layoutPages .page { margin: 0 0 8mm; box-shadow: 0 2px 10px rgba(0,0,0,.18); }
 #layoutPages .lmeas { fill: transparent; pointer-events: all; cursor: pointer; }
 #layoutPages .lmeas:hover { fill: rgba(26,111,214,.06); }

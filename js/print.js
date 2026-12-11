@@ -12,15 +12,18 @@ import { lyricChars, versesOf } from './lyrics.js';
 import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, beatsOf, isMultiDoc, isGlobal } from './model.js';
 import { staffRows, partName } from './parts.js';
 
-const PAGE_H = 297;                        // A4 (mm)
 const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
-const PAGE_W_MM = 180;                     // 210 − 2 × 15 mm yazı alanı
+const PAGE_W_MM = 180;                     // 210 − 2 × 15 mm yazı alanı (dikey)
+/** Sayfa yönü (sayfa düzeninde seçilir): dikey A4 ya da yatay A4 */
+export const isLandscape = doc => !!doc && doc.printOrient === 'landscape';
+const pageH = doc => (isLandscape(doc) ? 210 : 297);       // sayfa yüksekliği (mm)
+const textW = doc => (isLandscape(doc) ? 267 : PAGE_W_MM); // yazı alanı genişliği (mm)
 export const SPACE_MM = 1.75;              // porte aralığı (porte yüksekliği 7 mm)
 const W0 = Math.floor(PAGE_W_MM / SPACE_MM); // satır genişliği (aralık), nota boyutu %100
 /** Sayfa düzeninde seçilen nota boyutu (1 = %100; porte aralığı 1,75 mm) */
 export const printScaleOf = doc => Math.max(0.6, Math.min(1.4, +(doc && doc.printScale) || 1));
 /** Yazdırma satır genişliği (aralık): nota küçüldükçe satıra daha çok ölçü sığar */
-const widthOf = doc => Math.floor(PAGE_W_MM / (SPACE_MM * printScaleOf(doc)));
+const widthOf = doc => Math.floor(textW(doc) / (SPACE_MM * printScaleOf(doc)));
 /** Elle düzen kırılması (ölçü çizgisinde, ölçüden sonra): satır sonu, sayfa sonu ya da satırda tut */
 export const BREAKS = ['line', 'page', 'keep'];
 const hardBreak = b => b === 'line' || b === 'page';
@@ -408,7 +411,7 @@ export function printDoc(doc, container, opts = {}) {
 /** Satırları (ya da partisyon sistemlerini) A4 sayfalarına diz ve #print'e yaz */
 function paginate(doc, lines, container) {
   // sayfalara böl
-  const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
+  const usable = pageH(doc) - MARGIN_TOP - MARGIN_BOTTOM;
   const titleBlock = doc.excerpt ? 0 : kunyeHeightMm(doc); // alıntı (resim) künyesiz
   const minGap = 3; // satırlar arası en az boşluk (mm)
   // elle sayfa sonları eseri bölümlere ayırır; her bölüm kendi sayfalarına dizilip kendi içinde dengelenir
@@ -446,11 +449,11 @@ function paginate(doc, lines, container) {
   let html = '';
   pages.forEach((pg, pi) => {
     const gap = gaps[pi];
-    html += `<section class="page">`;
+    html += `<section class="page${isLandscape(doc) ? ' land' : ''}">`;
     if (pg.first && !doc.excerpt) html += partLabel + kunyeHtml(doc, 'printhead kunye');
     else if (partLabel && !doc.excerpt) html += partLabel; // parti nüshasında her sayfanın köşesinde partinin adı
     pg.lines.forEach((l, k) => {
-      html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="${f3(l.x0)} ${l.y0.toFixed(3)} ${f3(l.w)} ${l.h.toFixed(3)}" width="${PAGE_W_MM}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
+      html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="${f3(l.x0)} ${l.y0.toFixed(3)} ${f3(l.w)} ${l.h.toFixed(3)}" width="${textW(doc)}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
     });
     if (pages.length > 1 && !doc.excerpt) html += `<footer class="printfoot">${pi + 1} / ${pages.length}</footer>`;
     html += `</section>`;
@@ -630,11 +633,11 @@ export function buildScore(doc, Wt = W0) {
 /** Partisyon: sistemler sayfa genişliğine; çok porteli sistem sayfaya sığmazsa bütün partisyon küçültülür */
 function printScore(doc, container, opts = {}) {
   const n = staffRows(doc).staffAt.length;
-  const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - (doc.excerpt ? 0 : kunyeHeightMm(doc)) - 4;
+  const usable = pageH(doc) - MARGIN_TOP - MARGIN_BOTTOM - (doc.excerpt ? 0 : kunyeHeightMm(doc)) - 4;
   const sysMm = ((n - 1) * SYS_H + 9) * SPACE_MM;
   const user = printScaleOf(doc);
   const scale = Math.max(0.4, Math.min((n >= 3 ? 0.8 : 1) * user, usable / sysMm));
-  const Wt = W0 / scale;
+  const Wt = Math.floor(textW(doc) / SPACE_MM) / scale;
   const systems = buildScore(doc, Wt);
   const lines = systems.map(sy => {
     const res = renderSheet(sy.doc, Wt - sy.nameW, { showInk: false, openEnd: sy.openEnd });
