@@ -97,6 +97,7 @@ let wlib = null;
 let veri = null;          // veri toplama oturumu (aşağıda); temp: geçici porte (porte boyu / örnekler)
 const tempVeri = () => !!(veri && veri.temp);
 let lastRest = null;       // az önce tanınan kollu sus (geç çizilen kanca eklenebilir)
+let lastBracket = null;    // az önce çizilen, rakamı bekleyen 1./2. son parantezi (mürekkebi ekranda kalır)
 let lastBar = null;        // az önce tanınan tek ölçü çizgisi (arıza sapı olabilir)          // yazım kütüphanesi modu (aşağıda)
 
 // ---------- yardımcılar ----------
@@ -1255,6 +1256,17 @@ function finalizeGroup() {
     }
   }
   lastRest = null;
+  // önce parantezi sonra rakamını yazan 1./2. son: rakam (ve noktası) parantezin sol yanının altına gelirse birlikte tanı
+  if (lastBracket) {
+    const lb = lastBracket, all = strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y);
+    const gb = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
+    lastBracket = null; clearTimeout(lb.timer); lb.els.forEach(el => el.remove());
+    if (lb.staff === g.staff && Date.now() - lb.t < 6000 && gb.minY > lb.box.minY - 0.4 && gb.maxY < 0.6 &&
+      gb.minX > lb.box.minX - 0.8 && gb.maxX < lb.box.minX + 0.5 * (lb.box.maxX - lb.box.minX) + 1.5) {
+      const both = lb.strokes.concat(strokes), ctx2 = contextFor(g.staff), res2 = recognizeGroup(both, ctx2);
+      if (res2.ops.length) { ctx = ctx2; res = res2; strokes = both; }
+    }
+  }
   const rid = newRid();
   const gx = strokes.flat().reduce((a, q) => a + q.x, 0) / Math.max(1, strokes.flat().length);
   const recEntry = {
@@ -1272,6 +1284,11 @@ function finalizeGroup() {
     if (res.label === null) {
       g.strokes.forEach(s => { s.el.classList.add('bad'); setTimeout(() => { s.el.style.opacity = 0; }, 300); setTimeout(() => s.el.remove(), 900); });
       toast('Tanınamadı — Seç ile düzeltebilir ya da Öğret ile tanıtabilirsiniz', true);
+    } else if (res.bracket) {
+      // rakamı gelene kadar parantez ekranda kalır (ardından yazılan rakamla birlikte tanınır)
+      const els = g.strokes.map(s => s.el);
+      lastBracket = { staff: g.staff, strokes, box: res.bracket, t: Date.now(), els, timer: setTimeout(() => { if (lastBracket && lastBracket.els === els) lastBracket = null; els.forEach(el => el.remove()); }, 6000) };
+      toast(res.label);
     } else {
       g.strokes.forEach(s => s.el.remove());
       if (res.label) toast(res.label);
@@ -3081,8 +3098,14 @@ $('undo').onclick = () => {
   if (rhythm || calib || wlib || veri) (rhythm || calib || wlib || veri).undos++;
   doc = restore(undoStack.pop());
   // geri alınan tanıma (yeni oluşan sembol yok oldu): tanıyıcı yanlış anlamış olabilir
-  const now = new Set(doc.symbols.map(x => x.id)), seen = new Set();
+  const now = new Map(doc.symbols.map(x => [x.id, x])), seen = new Set();
   for (const x of prev) if (x.rid && !now.has(x.id) && !seen.has(x.rid)) { seen.add(x.rid); logRec({ kind: 'undo', rid: x.rid, id: x.id, from: symDesc(x) }); }
+  // değiştiren tanımanın (kiriş, süre, tekrar noktası…) geri alınması da kaydedilir: sembol yerinde kalır, eski hâline döner
+  // (Samsung kaydı 11.12: notaları sekizliğe çeviren yanlış "Kiriş" geri alınmış ama kayıtta görünmüyordu)
+  for (const x of prev) {
+    const y = x.rid && now.get(x.id);
+    if (y && y.rid !== x.rid && !seen.has(x.rid)) { seen.add(x.rid); logRec({ kind: 'undo', rid: x.rid, id: x.id, from: symDesc(x), to: symDesc(y) }); }
+  }
   pendingAcc = [];
   pruneMulti();
   updateUndoButtons(); changed();

@@ -314,6 +314,17 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     const y = Math.min(-2.6, ...under.map(g => noteExtent(g, true) - 1.65));
     voltas.set(s.id, { x: s.x, end, y });
   }
+  // art arda gelen 1. ve 2. son aynı yükseklikte (en yükseğine göre) durur; ayrı yüksekliklerde merdiven gibi görünüyordu
+  {
+    const vs = [...voltas.values()].sort((a, b) => a.x - b.x);
+    for (let i = 0; i < vs.length;) {
+      let j = i;
+      while (j + 1 < vs.length && vs[j + 1].x - vs[j].end < 3) j++;
+      const y = Math.min(...vs.slice(i, j + 1).map(v => v.y));
+      for (let k = i; k <= j; k++) vs[k].y = y;
+      i = j + 1;
+    }
+  }
 
   // sınırlayıcı kutular
   for (const s of syms) {
