@@ -2,13 +2,16 @@
 // Kaydet: çizim bu cihazda hemen anahtar olarak kullanılır (ekran, PDF). Dışa aktar: dosyayı geliştiriciye
 // verirsiniz, userclefs.js'e gömülünce uygulamanın herkes için anahtarı olur.
 import { CLEF_KINDS, buildClef, clefsFile, strokeOutline } from './clefdraw.js';
-import { setCustomClefs, customClef } from './render.js';
+import { setCustomClefs, customClef, builtinClefSvg as builtinSvg } from './render.js';
 import { USER_CLEFS } from './userclefs.js';
+import { CLEF_SAMPLES } from './clefsamples.js';
 import { kvGet, kvSet } from './kv.js';
 import { freshEvents, seenFrom } from './input.js';
 
 const KEY = 'nd.clefs';
-const X0 = -2.5, X1 = 5.5, Y0 = -3.5, Y1 = 8.5;  // çizim alanı (porte aralığı birimi)
+// çizim alanı (porte aralığı birimi): en az bu kadarı görünür, pencerenin kalanı da çizilebilir alana katılır
+const MIN_W = 6, MIN_H = 12, CX = 1.25, CY = 2;
+let X0 = -2.5, X1 = 5, Y0 = -5.5, Y1 = 9.5;
 
 /** Açılışta: cihazda kaydedilmiş çizimleri anahtar olarak kullan */
 export function loadDeviceClefs() { setCustomClefs(kvGet(KEY, {})); }
@@ -27,10 +30,13 @@ export function openClefPad(env) {
         <div class="ktabs" id="kTabs">${CLEF_KINDS.map(k => `<button type="button" data-k="${k.id}">${k.name.replace(' anahtarı', '')}</button>`).join('')}</div>
       </div>
       <div class="kbody">
-        <div class="cpad"><svg id="kSvg" viewBox="${X0} ${Y0} ${X1 - X0} ${Y1 - Y0}" preserveAspectRatio="xMidYMid meet"></svg></div>
+        <div class="cpad"><svg id="kSvg"></svg></div>
         <div class="kside">
-          <div class="klabel">Gerçek boyda</div>
-          <svg id="kPrev" viewBox="-0.5 -3 12 11"></svg>
+          <div class="klabel">Örnekler</div>
+          <div class="ksamples" id="kSamples"></div>
+          <label class="klabel kcheck"><input type="checkbox" id="kShowSample" checked> Basılı örneği çizim alanında göster</label>
+          <div class="klabel">Sizin çiziminiz, gerçek boyda</div>
+          <svg id="kPrev" viewBox="-0.5 -4.5 12 14"></svg>
           <label class="klabel">Kalınlık <input type="range" id="kBase" min="0.14" max="0.4" step="0.02"></label>
           <div id="kState" class="chint"></div>
         </div>
@@ -47,16 +53,31 @@ export function openClefPad(env) {
       </div>
     </div>`;
   const $ = id => dlg.querySelector('#' + id);
-  const svg = $('kSvg');
+  const svg = $('kSvg'), pad = dlg.querySelector('.cpad');
   let kind = 'treble', strokes = [], cur = null, base = 0.24;
 
   const kindOf = () => CLEF_KINDS.find(k => k.id === kind);
   // vuruşları çizime göre (sol kenar x=0) değil, çizildiği yerde gösteririz; kaydedilmiş çizim x=0'dan başlar
-  const ghost = () => {
-    const c = customClef(SAMPLE[kind]);
-    return c ? `<path d="${c.d}" class="kghost"/>` : '';
+  const sampleAt = (dy = 0) => `<path transform="translate(0 ${kindOf().anchor + dy})" d="${CLEF_SAMPLES[kind]}"/>`;
+  const ghost = () => $('kShowSample').checked ? `<g class="kghost">${sampleAt()}</g>` : '';
+  // görünür alan: svg'nin tamamı çizilebilir (boş kenar kalmaz), porte ortada
+  const fit = () => {
+    const w = svg.clientWidth || 600, h = svg.clientHeight || 800;
+    const sc = Math.min(w / MIN_W, h / MIN_H), vw = w / sc, vh = h / sc;
+    X0 = CX - vw / 2; X1 = CX + vw / 2; Y0 = CY - vh / 2; Y1 = CY + vh / 2;
+    svg.setAttribute('viewBox', `${X0} ${Y0} ${vw} ${vh}`);
+  };
+  // yan panel: basılı örnek, uygulamada şu an kullanılan ve (do anahtarında) tenor konumu
+  const samples = () => {
+    const staff = w => [0, 1, 2, 3, 4].map(y => `<line x1="-0.3" x2="${w}" y1="${y}" y2="${y}" class="st"/>`).join('');
+    const cur = customClef(SAMPLE[kind]);
+    const card = (title, body) => `<figure><svg viewBox="-0.6 -3.2 4 10.4">${staff(3.4)}${body}</svg><figcaption>${title}</figcaption></figure>`;
+    $('kSamples').innerHTML = card('Basılı', `<g fill="currentColor">${sampleAt()}</g>`) +
+      card(cur ? 'Şu anki (el çizimi)' : 'Şu anki', cur ? `<path transform="translate(0 ${cur.dy})" d="${cur.d}" fill="currentColor"/>` : `<g fill="currentColor">${builtinSvg(SAMPLE[kind])}</g>`) +
+      (kind === 'c' ? card('Tenor', `<g fill="currentColor">${sampleAt(-1)}</g>`) : '');
   };
   const drawPad = () => {
+    fit();
     const k = kindOf();
     const lines = [0, 1, 2, 3, 4].map(y => `<line x1="${X0}" x2="${X1}" y1="${y}" y2="${y}" class="st${y === k.anchor && kind !== 'perc' ? ' kanchor' : ''}"/>`).join('');
     const guide = `<line x1="0.1" x2="0.1" y1="${Y0}" y2="${Y1}" class="kguide"/><line x1="2.5" x2="2.5" y1="${Y0}" y2="${Y1}" class="kguide"/>`;
@@ -64,7 +85,7 @@ export function openClefPad(env) {
     const built = all.length ? buildClef(kind, all, base) : null;
     // çizildiği yerde göster (kaydedilen şekil sola, x=0'a çekilir)
     const ink = all.map(st => `<path d="${strokeOutline(st, base)}" class="kink"/>`).join('');
-    svg.innerHTML = lines + guide + (all.length ? '' : ghost()) + ink;
+    svg.innerHTML = lines + guide + ghost() + ink;
     preview(built);
   };
   const preview = built => {
@@ -85,10 +106,14 @@ export function openClefPad(env) {
     base = (saved[kind] && saved[kind].base) || base;
     $('kBase').value = String(base);
     for (const b of dlg.querySelectorAll('#kTabs button')) b.classList.toggle('on', b.dataset.k === kind);
-    drawPad();
+    samples(); drawPad();
   };
   $('kTabs').onclick = e => { const b = e.target.closest('button'); if (b) select(b.dataset.k); };
   $('kBase').oninput = () => { base = +$('kBase').value; drawPad(); };
+  $('kShowSample').onchange = () => drawPad();
+  const onResize = () => { if (dlg.open) drawPad(); };
+  addEventListener('resize', onResize);
+  dlg.addEventListener('close', () => removeEventListener('resize', onResize), { once: true });
 
   // --- kalem girişi: porte birimli nokta + basınç ---
   const toLocal = e => {
@@ -98,15 +123,15 @@ export function openClefPad(env) {
     return [Math.round(p.x * 1000) / 1000, Math.round(p.y * 1000) / 1000, Math.round(pr * 100) / 100];
   };
   let penSeen = false;
-  svg.addEventListener('pointerdown', e => {
+  pad.addEventListener('pointerdown', e => {
     if (e.pointerType === 'pen') penSeen = true;
     if (e.pointerType === 'touch' && (penSeen || e.width > 45 || e.height > 45)) return; // avuç/parmak: kalem varken çizmez
     e.preventDefault();
-    try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+    try { pad.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
     cur = { id: e.pointerId, pts: [toLocal(e)], seen: seenFrom(e) };
     drawPad();
   });
-  svg.addEventListener('pointermove', e => {
+  pad.addEventListener('pointermove', e => {
     if (!cur || e.pointerId !== cur.id) return;
     for (const ev of freshEvents(e, cur.seen ||= {})) {
       const p = toLocal(ev), q = cur.pts[cur.pts.length - 1];
@@ -118,8 +143,8 @@ export function openClefPad(env) {
     if (!cur || e.pointerId !== cur.id) return;
     strokes.push(cur.pts); cur = null; drawPad();
   };
-  svg.addEventListener('pointerup', end);
-  svg.addEventListener('pointercancel', end);
+  pad.addEventListener('pointerup', end);
+  pad.addEventListener('pointercancel', end);
 
   const apply = () => { setCustomClefs(saved); env.changed(); };
   $('kUndo').onclick = () => { strokes.pop(); drawPad(); };
@@ -129,13 +154,13 @@ export function openClefPad(env) {
     if (!built) { env.toast('Önce anahtarı çizin'); return; }
     saved = { ...saved, [kind]: { ...built, t: Date.now() } };
     if (!kvSet(KEY, saved)) { env.toast('Cihaza kaydedilemedi'); return; }
-    apply(); strokes = []; drawPad();
+    apply(); strokes = []; samples(); drawPad();
     env.toast(`${kindOf().name} kaydedildi. Hepsi bitince Dışa aktar ile bana gönderin.`);
   };
   $('kReset').onclick = () => {
     if (!saved[kind]) { env.toast('Bu anahtar için cihazda çizim yok'); return; }
     const { [kind]: _, ...rest } = saved; saved = rest;
-    kvSet(KEY, saved); apply(); drawPad();
+    kvSet(KEY, saved); apply(); samples(); drawPad();
   };
   $('kExport').onclick = () => {
     if (!Object.keys(saved).length) { env.toast('Henüz kaydedilmiş anahtar yok'); return; }
