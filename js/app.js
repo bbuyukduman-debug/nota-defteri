@@ -19,6 +19,7 @@ import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import * as Lib from './library.js';
 import { printDoc, partDoc } from './print.js';
+import { setBreak, breakBefore, pullUp, breakEvery, clearBreaks } from './pagelayout.js';
 import { makePdf, docImage } from './pdf.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics, lyricSeq, applyPlacements, keyStep, getLyric, setLyric, verseCount } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
@@ -3251,6 +3252,119 @@ function askPrint(kind) {
   $('printDlg').dataset.kind = kind;
   $('printDlg').showModal();
 }
+// ---------- sayfa düzeni: baskı görünümünde elle satır/sayfa sonları ----------
+// Ekrandaki yazım tek kayan portede kalır; kırılmalar ölçü çizgilerine yazılır (bar.brk) ve baskıya, PDF'e,
+// MusicXML'e yansır. Ölçüye dokunulur, üstteki şeritten işlem seçilir.
+let lySel = -1;        // seçili ölçünün sırası (sayfalardaki dokunma alanlarında)
+let lyTarget = 'score'; // çok partili eserde: partisyon ya da parti nüshası
+function layoutSource() {
+  if (!isMultiDoc(doc)) return doc;
+  const src = printCopy(doc);
+  return lyTarget === 'score' || !src.parts.some(p => p.id === lyTarget) ? src : partDoc(src, lyTarget);
+}
+function lyRegions() { return [...$('layoutPages').querySelectorAll('rect.lmeas')]; }
+function renderLayout() {
+  const sc = $('lyScroll'), ratio = sc.scrollHeight ? sc.scrollTop / sc.scrollHeight : 0;
+  $('layoutPages').classList.toggle('land', doc.printOrient === 'landscape');
+  printDoc(layoutSource(), $('layoutPages'), { layout: true });
+  lyZoom();
+  sc.scrollTop = ratio * sc.scrollHeight;
+  $('lyScale').value = String(doc.printScale || 1);
+  $('lyOrient').value = doc.printOrient === 'landscape' ? 'landscape' : 'portrait';
+  $('layoutPages').classList.toggle('land', doc.printOrient === 'landscape');
+  lySelect(lySel);
+}
+function lyZoom() {
+  const px = (doc.printOrient === 'landscape' ? 297 : 210) * 96 / 25.4; // A4 genişliği (CSS pikseli)
+  const z = Math.max(0.3, Math.min(1.6, ($('lyScroll').clientWidth - 24) / px));
+  $('layoutPages').style.setProperty('--lyz', z.toFixed(3));
+}
+function lySelect(i) {
+  const rs = lyRegions();
+  if (i >= rs.length) i = -1;
+  lySel = i;
+  rs.forEach((r, k) => r.classList.toggle('sel', k === i));
+  const own = i >= 0 ? rs[i].dataset.bar : '', prev = i > 0 ? rs[i - 1].dataset.bar : '';
+  const brk = own ? (doc.symbols.find(s => s.id === own) || {}).brk : null;
+  const prevBrk = prev ? (doc.symbols.find(s => s.id === prev) || {}).brk : null;
+  $('lyInfo').textContent = i >= 0 ? `${i + 1}. ölçü` : 'Bir ölçüye dokunun';
+  document.querySelectorAll('[data-ly]').forEach(b => {
+    const k = b.dataset.ly;
+    b.disabled = i < 0 || ((k === 'down' || k === 'up') ? !prev : !own);
+    b.classList.toggle('on', i >= 0 && (k === brk || (k === 'down' && (prevBrk === 'line' || prevBrk === 'page')) || (k === 'up' && prevBrk === 'keep')));
+  });
+}
+function lyEdit(fn, msg) {
+  pushUndo();
+  if (fn() === false) { undoStack.pop(); updateUndoButtons(); return; }
+  changed();
+  renderLayout();
+  if (msg) toast(msg);
+}
+function openLayout() {
+  $('menu').close();
+  finalizeGroup();
+  const multiDoc = isMultiDoc(doc);
+  const sel = $('lyTarget');
+  sel.hidden = !multiDoc;
+  if (multiDoc) {
+    const parts = doc.parts.filter(p => !p.hidden);
+    sel.innerHTML = `<option value="score">Partisyon</option>` + parts.map(p => `<option value="${htmlEsc(p.id)}">${htmlEsc(partName(p) || 'Parti')} (parti)</option>`).join('');
+    if (![...sel.options].some(o => o.value === lyTarget)) lyTarget = 'score';
+    sel.value = lyTarget;
+  }
+  lySel = -1;
+  $('layoutDlg').showModal();
+  renderLayout();
+  $('lyScroll').scrollTop = 0;
+}
+$('layoutBtn').onclick = openLayout;
+$('lyClose').onclick = () => $('layoutDlg').close();
+$('layoutDlg').addEventListener('close', () => { $('layoutPages').innerHTML = ''; });
+$('lyTarget').onchange = () => { lyTarget = $('lyTarget').value; lySel = -1; renderLayout(); };
+$('lyScale').onchange = () => {
+  const v = parseFloat($('lyScale').value);
+  lyEdit(() => { if (v === 1) delete doc.printScale; else doc.printScale = v; });
+};
+$('lyOrient').onchange = () => {
+  const land = $('lyOrient').value === 'landscape';
+  lyEdit(() => { if (land) doc.printOrient = 'landscape'; else delete doc.printOrient; }, land ? 'Yatay sayfa' : 'Dikey sayfa');
+};
+$('lyEveryBtn').onclick = () => {
+  const n = Math.round(+$('lyEvery').value);
+  if (!(n >= 1)) { toast('Ölçü sayısı girin', true); return; }
+  lyEdit(() => breakEvery(doc, n), `Her satırda ${n} ölçü`);
+};
+$('lyClear').onclick = () => lyEdit(() => { if (!doc.symbols.some(s => s.type === 'bar' && s.brk)) return false; clearBreaks(doc); }, 'Kırılmalar kaldırıldı; satırlar kendiliğinden dizilir');
+$('lyUndo').onclick = () => { if (!undoStack.length) return; $('undo').click(); renderLayout(); };
+$('lyPdf').onclick = () => printPiece(layoutSource());
+$('layoutPages').onclick = e => {
+  const r = e.target.closest('rect.lmeas');
+  if (!r) return;
+  const i = lyRegions().indexOf(r);
+  lySelect(i === lySel ? -1 : i);
+};
+document.querySelectorAll('[data-ly]').forEach(b => b.onclick = () => {
+  const rs = lyRegions(), i = lySel;
+  if (i < 0 || !rs[i]) return;
+  const own = rs[i].dataset.bar, prev = i > 0 ? rs[i - 1].dataset.bar : '';
+  const k = b.dataset.ly;
+  if (k === 'down') lyEdit(() => breakBefore(doc, prev), 'Ölçü alt satıra alındı');
+  else if (k === 'up') lyEdit(() => {
+    const p = doc.symbols.find(s => s.id === prev);
+    if (p && p.brk === 'keep') { delete p.brk; return; } // yeniden basınca kalkar
+    return pullUp(doc, prev);
+  });
+  else lyEdit(() => { setBreak(doc, own, k); });
+  // üst satıra alınamadıysa söyle (sığmıyor)
+  if (k === 'up' && lySel > 0) {
+    const r2 = lyRegions();
+    const line = el => el.closest('svg');
+    if (r2[lySel] && r2[lySel - 1] && line(r2[lySel]) !== line(r2[lySel - 1]) && (doc.symbols.find(s => s.id === prev) || {}).brk === 'keep') toast('Ölçü üst satıra sığmıyor; nota boyutunu küçültmeyi deneyin');
+  }
+});
+window.addEventListener('resize', () => { if ($('layoutDlg').open) lyZoom(); });
+
 $('printChoices').onclick = async e => {
   const b = e.target.closest('button[data-print]');
   if (!b) return;

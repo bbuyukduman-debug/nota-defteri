@@ -11,6 +11,15 @@ import { ACCS } from './accidentals.js';
 const kids = (el, name) => el ? el.children.filter(c => c.name === name) : [];
 const kid = (el, name) => el ? el.children.find(c => c.name === name) : undefined;
 const txt = (el, name) => { const k = kid(el, name); return k ? k.text.trim() : undefined; };
+/** MuseScore ölçüsünün düzen kırılması (MuseScore 3/4: <Measure><LayoutBreak><subtype>…) */
+function layoutBreakOf(meas) {
+  const els = [...kids(meas, 'LayoutBreak'), ...kids(meas, 'voice').flatMap(v => kids(v, 'LayoutBreak'))];
+  const subs = els.map(e => txt(e, 'subtype'));
+  if (subs.includes('page')) return 'page';
+  if (subs.includes('line') || subs.includes('section')) return 'line';
+  if (subs.includes('noBreak')) return 'keep';
+  return null;
+}
 const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 
 // MuseScore yazı öğesinin düz metni (<b>, <i>, <font> içi dahil; nota simgeleri ♩ olur)
@@ -406,7 +415,10 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
     if (endRep) right += '<repeat direction="backward"/>';
     if (voltaStops.has(mi)) right = `<ending number="${voltaStops.get(mi)}" type="${voltaStops.get(mi) === 1 || endRep ? 'stop' : 'discontinue'}"/>` + right;
     const barStyle = mi === measures.length - 1 ? 'light-heavy' : endRep ? 'light-heavy' : null;
+    // önceki ölçünün düzen kırılması (LayoutBreak: line, page, section → satır/sayfa sonu; noBreak → satırda tut)
+    const prevBrk = mi > 0 ? layoutBreakOf(measures[mi - 1]) : null;
     measuresXml.push(`<measure number="${mi + 1}">` +
+      (prevBrk === 'page' ? '<print new-page="yes"/>' : prevBrk === 'line' ? '<print new-system="yes"/>' : prevBrk === 'keep' ? '<print new-system="no"/>' : '') +
       (left ? `<barline location="left">${left.includes('forward') ? '<bar-style>heavy-light</bar-style>' : ''}${left}</barline>` : '') +
       (attrs ? `<attributes>${mi === 0 ? '<divisions>1</divisions>' : ''}${attrs}</attributes>` : '') +
       (mi === 0 && tempo ? `<direction><sound tempo="${tempo}"/></direction>` : '') +

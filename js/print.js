@@ -12,11 +12,21 @@ import { lyricChars, versesOf } from './lyrics.js';
 import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, beatsOf, isMultiDoc, isGlobal } from './model.js';
 import { staffRows, partName } from './parts.js';
 
-const PAGE_H = 297;                        // A4 (mm)
 const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
-const PAGE_W_MM = 180;                     // 210 − 2 × 15 mm yazı alanı
+const PAGE_W_MM = 180;                     // 210 − 2 × 15 mm yazı alanı (dikey)
+/** Sayfa yönü (sayfa düzeninde seçilir): dikey A4 ya da yatay A4 */
+export const isLandscape = doc => !!doc && doc.printOrient === 'landscape';
+const pageH = doc => (isLandscape(doc) ? 210 : 297);       // sayfa yüksekliği (mm)
+const textW = doc => (isLandscape(doc) ? 267 : PAGE_W_MM); // yazı alanı genişliği (mm)
 export const SPACE_MM = 1.75;              // porte aralığı (porte yüksekliği 7 mm)
-const W = Math.floor(PAGE_W_MM / SPACE_MM); // satır genişliği (aralık)
+const W0 = Math.floor(PAGE_W_MM / SPACE_MM); // satır genişliği (aralık), nota boyutu %100
+/** Sayfa düzeninde seçilen nota boyutu (1 = %100; porte aralığı 1,75 mm) */
+export const printScaleOf = doc => Math.max(0.6, Math.min(1.4, +(doc && doc.printScale) || 1));
+/** Yazdırma satır genişliği (aralık): nota küçüldükçe satıra daha çok ölçü sığar */
+const widthOf = doc => Math.floor(textW(doc) / (SPACE_MM * printScaleOf(doc)));
+/** Elle düzen kırılması (ölçü çizgisinde, ölçüden sonra): satır sonu, sayfa sonu ya da satırda tut */
+export const BREAKS = ['line', 'page', 'keep'];
+const hardBreak = b => b === 'line' || b === 'page';
 const MARKS = new Set(['slur', 'volta']);
 const FLOAT = new Set(['slur', 'volta', 'nav', 'text', 'hairpin', 'ottava', 'pedal']); // ölçüde yer kaplamayan işaretler
 const SPAN = new Set(['hairpin', 'ottava', 'pedal']); // ucu bittiği notaya göre yeniden hesaplanan işaretler
@@ -34,7 +44,7 @@ function measuresOf(doc, si) {
   let cur = { syms: [] };
   for (const s of syms) {
     cur.syms.push(s);
-    if (s.type === 'bar') { cur.end = s.x + 0.6; out.push(cur); cur = { syms: [] }; }
+    if (s.type === 'bar') { cur.end = s.x + 0.6; cur.bar = s; out.push(cur); cur = { syms: [] }; }
   }
   if (cur.syms.some(s => !FLOAT.has(s.type))) { cur.end = Math.max(...cur.syms.map(s => s.x)) + 2; out.push(cur); }
   // ölçünün başında geçerli anahtar (satır ortasındaki anahtar değişikliklerine göre)
@@ -132,12 +142,16 @@ function breakLines(measures, availFirst, availRest, isDocEnd) {
       if (w > avail && j > i + 1) break;
       const r = avail / Math.max(1, w);
       const last = j === n;
+      const brk = measures[j - 1].brk;
       let cost;
       if (w > avail) cost = 1e6;                                       // tek ölçü bile sığmıyor
+      else if (hardBreak(brk)) cost = 0;                               // elle kırılan satır: kalanı ne kadarsa (önceki satırlar değişmez)
       else if (last && isDocEnd) cost = r > 2.2 ? (r - 2.2) * 30 : 0; // eserin son satırı doğal genişlikte kalabilir
       else cost = (r - 1) ** 2 * 100 + (r > 1.9 ? 800 : 0);
       cost += 12; // daha az satır tercih edilir
+      if (brk === 'keep' && !last) cost += 4000; // satırda tut: sığmazsa yine de kırılır
       if (cost + best[j] < best[i]) { best[i] = cost + best[j]; next[i] = j; }
+      if (hardBreak(brk)) break; // elle satır/sayfa sonu: satır burada biter
     }
   }
   const out = [];
@@ -147,7 +161,8 @@ function breakLines(measures, availFirst, availRest, isDocEnd) {
 
 /** Yazdırma belgesi */
 export function buildPrintDoc(doc) {
-  const out = { ...doc, print: true, staves: [], symbols: [], measureNos: [], staffEnds: [], stretch: [] };
+  const W = widthOf(doc);
+  const out = { ...doc, print: true, staves: [], symbols: [], measureNos: [], staffEnds: [], stretch: [], pageBreaks: [] };
   let nextId = 1;
   const id = () => 'p' + (nextId++);
   const idMap = new Map();
@@ -169,6 +184,7 @@ export function buildPrintDoc(doc) {
       measNo++;
       const parts = splitSpaced(spaceMeasure(m, courtesy), W - headerWidth(keyNow, null) - 1);
       parts.forEach((sp, k) => { sp.src = m; sp.no = measNo; sp.cont = k > 0; seg.measures.push(sp); });
+      if (m.bar && m.bar.brk) parts[parts.length - 1].brk = m.bar.brk;
       const mm = m.syms.find(s => s.mmrest); // çok ölçülük sus: ölçü numaraları atlanır
       if (mm) measNo += mm.mmrest - 1;
     }
@@ -250,6 +266,7 @@ export function buildPrintDoc(doc) {
           c.id = id();
           idMap.set(s.id, c.id);
           c.staff = li;
+          if (c.type === 'bar') c.srcId = s.id; // sayfa düzeni: kırılma özgün çizgiye yazılır
           const x0 = cursor + it.x * r;
           c.x = (it.mark && m === first && cut ? Math.max(start, x0) : x0) + shift(x0);
           if (c.type === 'volta') {
@@ -267,6 +284,7 @@ export function buildPrintDoc(doc) {
         lastBar.kind = lastBar.kind === 'repBoth' ? 'repEnd' : 'single';
         carryRep = true;
       }
+      if (lastM && lastM.brk === 'page' && !docLast) out.pageBreaks[li] = true;
       if (lastBar && lastBarIt) out.staffEnds[li] = lastBar.x + (lastBar.kind === 'final' || lastBar.kind === 'repEnd' ? 0.05 : 0);
     });
   });
@@ -335,25 +353,56 @@ export function balancePages(pages, usable, titleBlock, minGap) {
   return pages;
 }
 
-export function printDoc(doc, container) {
+const BRK_LABEL = { line: 'satır sonu', page: 'sayfa sonu', keep: 'satırda tut' };
+/**
+ * Sayfa düzeni görünümü: satırın (sistemin) ölçülerine dokunma alanları ve elle kırılma işaretleri (yalnız ekranda).
+ * bars: satırdaki ölçü çizgileri [{ x, id (özgün çizgi), brk }]; tail: son çizgiden sonra çizgisiz ölçü var.
+ */
+function layoutOverlay(bars, x0, xEnd, yTop, yBot, tail) {
+  let svg = '';
+  let px = x0;
+  const rect = (a, b, id) => `<rect class="lmeas" data-bar="${id || ''}" x="${f3(a)}" y="${f3(yTop)}" width="${f3(Math.max(0.5, b - a))}" height="${f3(yBot - yTop)}"/>`;
+  for (const b of bars) { svg += rect(px, b.x, b.id); px = b.x; }
+  if (tail && xEnd > px + 0.5) svg += rect(px, xEnd, '');
+  for (const b of bars) if (b.brk && BRK_LABEL[b.brk]) {
+    svg += `<g class="lbrk ${b.brk}"><line x1="${f3(b.x)}" x2="${f3(b.x)}" y1="${f3(yTop)}" y2="${f3(yBot)}"/>` +
+      `<text x="${f3(b.x - 0.3)}" y="${f3(yTop + 0.9)}" text-anchor="end">${BRK_LABEL[b.brk]}</text></g>`;
+  }
+  return svg;
+}
+
+/**
+ * Yazdırma/PDF için A4 sayfaları. opts.layout: sayfa düzeni görünümü (ölçülere dokunma alanları, kırılma işaretleri).
+ */
+export function printDoc(doc, container, opts = {}) {
   if (isMultiDoc(doc)) {
     // çok partili: tek görünen parti kendi parti nüshası olarak, birden çoksa partisyon olarak dizilir
     const vis = (doc.parts || []).filter(p => !p.hidden);
-    if (vis.length === 1 && doc.parts.length > 1) return printDoc(partDoc(doc, vis[0].id), container);
-    return printScore(doc, container);
+    if (vis.length === 1 && doc.parts.length > 1) return printDoc(partDoc(doc, vis[0].id), container, opts);
+    return printScore(doc, container, opts);
   }
   const pdoc = buildPrintDoc(doc);
+  const W = widthOf(doc), scale = printScaleOf(doc);
   const res = renderSheet(pdoc, W, { showInk: false });
 
   // satırlar: görünüm + yükseklik
   const lines = pdoc.staves.map((_, i) => {
     // satırdaki en alt kıta (sözü olmayan ara kıtalar da yer tutar: kıtalar her satırda aynı hizada)
     const verses = Math.max(0, ...pdoc.symbols.filter(s => s.staff === i && s.type === 'note').flatMap(versesOf));
-    const { top, bot } = lineExtent(res.layouts[i], verses);
+    const ext = lineExtent(res.layouts[i], verses);
     const no = pdoc.measureNos[i];
+    const top = i > 0 && no ? Math.min(ext.top, -2.7) : ext.top, bot = ext.bot; // ölçü numarası kesilmesin
     let svgBody = res.staffSvgs[i] + res.staffHeads[i];
     if (i > 0 && no) svgBody += `<g transform="translate(0 ${i * SYS_H + STAFF_TOP})"><text class="measno" x="0.6" y="-1.3">${no}</text></g>`;
-    return { svg: svgBody, y0: i * SYS_H + STAFF_TOP + top, h: bot - top, mm: (bot - top) * SPACE_MM, x0: 0, w: W };
+    if (opts.layout) {
+      const oy = i * SYS_H + STAFF_TOP;
+      const bars = pdoc.symbols.filter(s => s.staff === i && s.type === 'bar').sort((a, b) => a.x - b.x);
+      const lastX = bars.length ? bars[bars.length - 1].x : -Infinity;
+      const tail = pdoc.symbols.some(s => s.staff === i && NOTEISH.has(s.type) && s.x > lastX);
+      const srcBrk = id => (doc.symbols.find(q => q.id === id) || {}).brk;
+      svgBody += layoutOverlay(bars.map(b => ({ x: b.x, id: b.srcId, brk: srcBrk(b.srcId) })), zonesFor(pdoc, i).musicStart, pdoc.staffEnds[i] || W - 0.6, oy - 1.5, oy + 5.5, tail);
+    }
+    return { svg: svgBody, y0: i * SYS_H + STAFF_TOP + top, h: bot - top, mm: (bot - top) * SPACE_MM * scale, x0: 0, w: W, pageBreak: !!pdoc.pageBreaks[i] };
   });
   paginate(doc, lines, container);
   return pdoc;
@@ -362,28 +411,39 @@ export function printDoc(doc, container) {
 /** Satırları (ya da partisyon sistemlerini) A4 sayfalarına diz ve #print'e yaz */
 function paginate(doc, lines, container) {
   // sayfalara böl
-  const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
+  const usable = pageH(doc) - MARGIN_TOP - MARGIN_BOTTOM;
   // alıntı (resim) künyesiz; telif ilk sayfanın altında yer tutar; güfte ve açıklama notanın ardından gelir
   const rights = doc.excerpt ? { html: '', mm: 0 } : copyrightPrint(doc);
   const titleBlock = doc.excerpt ? 0 : kunyeHeightMm(doc) + rights.mm;
   if (!doc.excerpt) lines = [...lines, ...endBlocksPrint(doc)];
   const minGap = 3; // satırlar arası en az boşluk (mm)
+  // elle sayfa sonları eseri bölümlere ayırır; her bölüm kendi sayfalarına dizilip kendi içinde dengelenir
   const pages = [];
-  let page = { lines: [], used: titleBlock, first: true };
-  for (const ln of lines) {
-    const need = ln.mm + (page.lines.length ? minGap : 0);
-    if (page.used + need > usable && page.lines.length) { pages.push(page); page = { lines: [], used: 0, first: false }; }
-    page.used += ln.mm + (page.lines.length ? minGap : 0);
-    page.lines.push(ln);
-  }
-  pages.push(page);
-  balancePages(pages, usable, titleBlock, minGap);
+  let chunk = [];
+  const flush = () => {
+    const firstChunk = !pages.length;
+    const cp = [];
+    let page = { lines: [], used: firstChunk ? titleBlock : 0, first: firstChunk };
+    for (const ln of chunk) {
+      const need = ln.mm + (page.lines.length ? minGap : 0);
+      if (page.used + need > usable && page.lines.length) { cp.push(page); page = { lines: [], used: 0, first: false }; }
+      page.used += ln.mm + (page.lines.length ? minGap : 0);
+      page.lines.push(ln);
+    }
+    cp.push(page);
+    balancePages(cp, usable, firstChunk ? titleBlock : 0, minGap);
+    pages.push(...cp);
+    chunk = [];
+  };
+  lines.forEach((ln, i) => { chunk.push(ln); if (ln.pageBreak && i < lines.length - 1) { flush(); pages[pages.length - 1].forced = true; } });
+  flush();
 
   // dikey yaslama: satırlar sayfaya dengeli yayılır; son sayfa öncekilerden geniş aralıklı olmaz
   const gapOf = (pg, pi) => {
     const avail = usable - (pi === 0 ? titleBlock : 0);
     const content = pg.lines.reduce((a, l) => a + l.mm, 0);
-    return pg.lines.length > 1 ? Math.max(minGap, Math.min(14, (avail - content) / (pg.lines.length - 1))) : minGap;
+    const g = pg.lines.length > 1 ? Math.max(minGap, Math.min(14, (avail - content) / (pg.lines.length - 1))) : minGap;
+    return pg.forced && content / avail < 0.6 ? Math.min(g, 8) : g; // elle sayfa sonu: az satırlı sayfa yayılmaz
   };
   // eser sonu yazısı olan sayfada notalar yayılmaz (yazı notanın hemen ardından gelsin)
   const gaps = pages.map((pg, pi) => (pg.lines.some(l => l.end) ? Math.min(gapOf(pg, pi), 8) : gapOf(pg, pi)));
@@ -393,12 +453,12 @@ function paginate(doc, lines, container) {
   let html = '';
   pages.forEach((pg, pi) => {
     const gap = gaps[pi];
-    html += `<section class="page">`;
+    html += `<section class="page${isLandscape(doc) ? ' land' : ''}">`;
     if (pg.first && !doc.excerpt) html += partLabel + kunyeHtml(doc, 'printhead kunye');
     else if (partLabel && !doc.excerpt) html += partLabel; // parti nüshasında her sayfanın köşesinde partinin adı
     pg.lines.forEach((l, k) => {
       if (l.end) { html += `<div class="printendwrap" style="margin-top:${k && !pg.lines[k - 1].end ? Math.max(gap, 6).toFixed(2) : 0}mm">${l.html}</div>`; return; }
-      html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="${f3(l.x0)} ${l.y0.toFixed(3)} ${f3(l.w)} ${l.h.toFixed(3)}" width="${PAGE_W_MM}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
+      html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="${f3(l.x0)} ${l.y0.toFixed(3)} ${f3(l.w)} ${l.h.toFixed(3)}" width="${textW(doc)}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
     });
     if (pi === 0 && rights.html) html += rights.html;
     if (pages.length > 1 && !doc.excerpt) html += `<footer class="printfoot">${pi + 1} / ${pages.length}</footer>`;
@@ -449,7 +509,7 @@ export function collapseRests(d, start) {
     const empty = rests.length === 1 && inside.length === 1;
     // volta ölçünün başından başlar (x ≤ px); ölçü başındaki işaretler de toplamayı böler
     const breaker = d.symbols.some(s => s.staff === 0 && ['volta', 'nav', 'timesig', 'keysig', 'clef', 'text'].includes(s.type) && s.x > px - 0.7 && s.x < b.x);
-    meas.push({ bar: b, rest: rests[0], empty: empty && !breaker, plainEnd: !b.kind || b.kind === 'single' });
+    meas.push({ bar: b, rest: rests[0], empty: empty && !breaker, plainEnd: (!b.kind || b.kind === 'single') && !hardBreak(b.brk) });
     px = b.x;
   }
   const drop = new Set();
@@ -491,14 +551,14 @@ const NOTEISH = new Set(['note', 'rest', 'mrepeat']);
  * bölünür; her sistem kendi başına çizilecek çok porteli bir belgedir (doc.print + doc.score). Gizli partiler
  * çizilmez. Wt: satır genişliği (aralık; parti adları dahil).
  */
-export function buildScore(doc, Wt = W) {
+export function buildScore(doc, Wt = W0) {
   const rows = staffRows(doc);
   const shown = rows.staffAt;
   const start0 = Math.max(...doc.staves.map((_, k) => zonesFor(doc, k).musicStart));
   const bars = doc.symbols.filter(s => s.type === 'bar' && s.staff === 0).sort((a, b) => a.x - b.x);
   const measures = [];
   let px = start0;
-  for (const b of bars) { measures.push({ x0: px, x1: b.x, width: Math.max(2, b.x - px), bar: b }); px = b.x; }
+  for (const b of bars) { measures.push({ x0: px, x1: b.x, width: Math.max(2, b.x - px), bar: b, brk: b.brk }); px = b.x; }
   const tailX = Math.max(px, ...doc.symbols.filter(s => NOTEISH.has(s.type) && s.x > px).map(s => s.x));
   if (tailX > px) measures.push({ x0: px, x1: tailX + 2.5, width: tailX + 2.5 - px, bar: null });
   measures.forEach((m, i) => { m.no = i + 1; });
@@ -570,18 +630,20 @@ export function buildScore(doc, Wt = W) {
       const nm = partName(p, !first);
       if (nm && nW) names.push({ text: nm, y: ((ks[0] + ks[ks.length - 1]) * SYS_H) / 2 + STAFF_TOP + 2 + 0.5 });
     }
-    systems.push({ doc: sub, nameW: nW, names, no: lm[0].no, openEnd: !last || lastBar?.id !== finalId, shown });
+    const lastM = lm[lm.length - 1];
+    systems.push({ doc: sub, nameW: nW, names, no: lm[0].no, openEnd: !last || lastBar?.id !== finalId, shown, pageBreak: !last && !!lastM.bar && lastM.brk === 'page', tail: !lastM.bar });
   });
   return systems;
 }
 
 /** Partisyon: sistemler sayfa genişliğine; çok porteli sistem sayfaya sığmazsa bütün partisyon küçültülür */
-function printScore(doc, container) {
+function printScore(doc, container, opts = {}) {
   const n = staffRows(doc).staffAt.length;
-  const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM - (doc.excerpt ? 0 : kunyeHeightMm(doc)) - 4;
+  const usable = pageH(doc) - MARGIN_TOP - MARGIN_BOTTOM - (doc.excerpt ? 0 : kunyeHeightMm(doc)) - 4;
   const sysMm = ((n - 1) * SYS_H + 9) * SPACE_MM;
-  const scale = Math.max(0.4, Math.min(n >= 3 ? 0.8 : 1, usable / sysMm));
-  const Wt = W / scale;
+  const user = printScaleOf(doc);
+  const scale = Math.max(0.4, Math.min((n >= 3 ? 0.8 : 1) * user, usable / sysMm));
+  const Wt = Math.floor(textW(doc) / SPACE_MM) / scale;
   const systems = buildScore(doc, Wt);
   const lines = systems.map(sy => {
     const res = renderSheet(sy.doc, Wt - sy.nameW, { showInk: false, openEnd: sy.openEnd });
@@ -596,7 +658,13 @@ function printScore(doc, container) {
     for (const nm of sy.names) svg += `<text class="pname" x="-0.9" y="${f3(nm.y)}" text-anchor="end">${escHtml(nm.text)}</text>`;
     if (sy.no > 1) svg += `<text class="measno" x="0.6" y="${f3(staffRows(sy.doc).row[sy.shown[0]] * SYS_H + STAFF_TOP - 1.3)}">${sy.no}</text>`;
     top = Math.min(top, STAFF_TOP - 3);
-    return { svg, y0: top, h: bot - top, mm: (bot - top) * SPACE_MM * scale, x0: -sy.nameW, w: Wt };
+    if (opts.layout) {
+      const R = staffRows(sy.doc).row;
+      const y0 = R[sy.shown[0]] * SYS_H + STAFF_TOP - 1.5, y1 = R[sy.shown[sy.shown.length - 1]] * SYS_H + STAFF_TOP + 5.5;
+      const bars = sy.doc.symbols.filter(q => q.type === 'bar' && q.staff === 0).sort((a, b) => a.x - b.x).map(b => ({ x: b.x, id: b.id, brk: b.brk }));
+      svg += layoutOverlay(bars, zonesFor(sy.doc, 0).musicStart, Wt - sy.nameW - 0.6, y0, y1, sy.tail);
+    }
+    return { svg, y0: top, h: bot - top, mm: (bot - top) * SPACE_MM * scale, x0: -sy.nameW, w: Wt, pageBreak: sy.pageBreak };
   });
   paginate(doc, lines, container);
   return { systems };

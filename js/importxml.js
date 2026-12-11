@@ -346,7 +346,15 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
   const place = sym => { doc.symbols.push(sym); return sym; };
 
   const measures = kids(part, 'measure');
+  let prevBar = null; // önceki ölçünün çizgisi (elle düzen kırılması ona yazılır)
   measures.forEach((meas, mi) => {
+    // düzen kırılması: <print new-system/new-page> → önceki ölçüden sonra satır/sayfa sonu
+    for (const pr of kids(meas, 'print')) {
+      if (!prevBar) break;
+      if (pr.attrs['new-page'] === 'yes') prevBar.brk = 'page';
+      else if (pr.attrs['new-system'] === 'yes' && prevBar.brk !== 'page') prevBar.brk = 'line';
+      else if (pr.attrs['new-system'] === 'no' && !prevBar.brk) prevBar.brk = 'keep';
+    }
     // ölçü başı: anahtar/donanım değişikliği yeni satır ister
     let needLine = line < 0;
     let keyChanged = false, newTime = null;
@@ -609,7 +617,7 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
       }
     }
     if (mi === measures.length - 1 && kind === 'single') kind = 'final';
-    place({ id: nid(), type: 'bar', staff: line, x: cursor + 0.2, kind });
+    prevBar = place({ id: nid(), type: 'bar', staff: line, x: cursor + 0.2, kind });
     for (const n of navHere.filter(n => n.at === 'end')) place({ id: nid(), type: 'nav', staff: line, x: cursor - 0.1, kind: n.kind, ...(n.text ? { text: n.text } : {}) });
     cursor += 1.0;
     const snd = kids(meas, 'direction').map(d => kid(d, 'sound')).find(s => s && s.attrs.tempo) || kids(meas, 'sound').find(s => s.attrs.tempo);
