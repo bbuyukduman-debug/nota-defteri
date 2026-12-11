@@ -881,6 +881,10 @@ export function customClef(clef) {
 function clefSvg(clef, x) {
   const cc = customClef(clef);
   if (cc) return `<path transform="translate(${f(x)} ${f(cc.dy)})" d="${cc.d}" fill="currentColor"/>`;
+  return builtinClefSvg(clef, x);
+}
+/** Uygulamanın yerleşik (kodla çizilmiş) anahtarı */
+export function builtinClefSvg(clef, x = 0) {
   // vurmalı anahtarı: orta çizginin çevresinde iki kalın dikey çubuk
   if (clef === 'perc') return `<rect x="${f(x + 0.45)}" y="1" width="0.4" height="2" fill="currentColor"/><rect x="${f(x + 1.25)}" y="1" width="0.4" height="2" fill="currentColor"/>`;
   if (C_CLEF_Y[clef] != null) {
