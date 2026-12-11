@@ -130,6 +130,13 @@ check('mscx geri: işaretler', md.symbols.filter(s => s.type === 'nav').sort((a,
   const low = newDoc('scroll'); low.system = 'west';
   low.symbols.push(note('x', 14, 4), { id: 'w', type: 'volta', staff: 0, x: 13.4, n: 1, endX: 18 });
   check('alçak notada volta yerinde', layoutStaff(low, 0).geoms.get('w').y, -2.6);
+  // art arda 1. ve 2. son aynı yükseklikte (Uşşak 11.12: 2. sonun altındaki la yüksek, 1. son alçakta kalıyordu)
+  const two = newDoc('scroll'); two.system = 'west';
+  two.symbols.push(note('p', 14, 6), { id: 'b1', type: 'bar', staff: 0, x: 18, kind: 'repEnd' }, note('q', 20, 12),
+    { id: 'v1', type: 'volta', staff: 0, x: 13.4, n: 1, endX: 17.8 }, { id: 'v2', type: 'volta', staff: 0, x: 18.3, n: 2, endX: 23 });
+  const g2 = layoutStaff(two, 0).geoms;
+  check('1. ve 2. son aynı yükseklikte', g2.get('v1').y, g2.get('v2').y);
+  check('ikisi de yüksek notanın üstünde', g2.get('v1').y < -2.6, true);
 }
 // --- eserin son çizgisi kendiliğinden kalın bitiş çizgisi ---
 {
