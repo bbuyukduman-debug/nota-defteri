@@ -9,7 +9,7 @@ import { renderSheet, textLook, zonesFor, SYS_H, STAFF_TOP, CLEF_END, VERSE_GAP 
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
 import { lyricChars, versesOf } from './lyrics.js';
-import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, beatsOf, isMultiDoc, isGlobal } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, beatsOf, isMultiDoc, isGlobal, tsExtra } from './model.js';
 import { staffRows, partName } from './parts.js';
 
 const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
@@ -72,7 +72,7 @@ function spaceMeasure(m, courtesy = new Map()) {
       prevNote = s.type === 'note' ? it : null;
       cursor += adv;
     } else if (s.type === 'timesig') {
-      items.push({ sym: s, x: cursor + 1.0 }); cursor += 2.8; prevNote = null;
+      const e = tsExtra(s); items.push({ sym: s, x: cursor + 1.0 + e / 2 }); cursor += 2.8 + e; prevNote = null;
     } else if (s.type === 'clef') {
       // satır ortasında anahtar değişikliği
       items.push({ sym: s, x: cursor + 0.2, adv: 2.2 }); cursor += 2.2; prevNote = null;

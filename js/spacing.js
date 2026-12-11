@@ -2,7 +2,7 @@
 // (yazdırmadaki dizgiyle aynı kural: 2,2 + 1,7·√vuruş aralık). Sıra, notaların yazıldığı yere göre korunur.
 // Yazılar, nüanslar, çatallar, volta ve dönüş işaretleri komşu notaların arasındaki yerleriyle birlikte kayar.
 
-import { isHeaderKeysig, beatsOf, isMultiDoc, isGlobal, scoreEvents } from './model.js';
+import { isHeaderKeysig, beatsOf, isMultiDoc, isGlobal, scoreEvents, tsExtra } from './model.js';
 import { ACCS } from './accidentals.js';
 import { lyricChars } from './lyrics.js';
 
@@ -67,7 +67,7 @@ export function respaceRow(doc, si, start, courtesy = new Map()) {
       cursor += 0.2; newX.set(s, cursor);
       afterBar = cursor;
       cursor += (s.kind === 'repStart' || s.kind === 'repBoth' ? 1.6 : 0.8) + 0.6;
-    } else if (s.type === 'timesig') { newX.set(s, cursor + 1.0); cursor += 2.8; }
+    } else if (s.type === 'timesig') { const e = tsExtra(s); newX.set(s, cursor + 1.0 + e / 2); cursor += 2.8 + e; }
     else if (s.type === 'clef') { newX.set(s, cursor + 0.2); cursor += 2.2; }
     else { // satır ortasında donanım değişikliği
       const w = (s.accs || []).reduce((a, k) => a + (ACCS[k.acc] || { w: 1 }).w + 0.15, 0) + 0.7;
@@ -197,11 +197,11 @@ export function respaceSystem(doc, start, courtesy = new Map(), { slack = true }
     // ölçü işareti, anahtar ya da donanım değişikliği: bütün portelerde aynı sütun, en genişi kadar yer
     let w = 0, off = 0;
     for (const { s } of c.members) {
-      if (s.type === 'timesig') { off = Math.max(off, 1.0); w = Math.max(w, 2.8); }
+      if (s.type === 'timesig') { off = Math.max(off, 1.0); w = Math.max(w, 2.8 + tsExtra(s)); }
       else if (s.type === 'clef') { off = Math.max(off, 0.2); w = Math.max(w, 2.2); }
       else w = Math.max(w, (s.accs || []).reduce((a, k) => a + (ACCS[k.acc] || { w: 1 }).w + 0.15, 0) + 0.7);
     }
-    for (const { s } of c.members) newX.set(s, cursor + (s.type === 'timesig' ? 1.0 : s.type === 'clef' ? 0.2 : 0.1));
+    for (const { s } of c.members) newX.set(s, cursor + (s.type === 'timesig' ? 1.0 + tsExtra(s) / 2 : s.type === 'clef' ? 0.2 : 0.1));
     ready.fill(cursor + w);
   }
   // yüzen işaretler: portenin (ve ortak) sütunlarının eski → yeni yerlerine göre

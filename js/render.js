@@ -27,6 +27,12 @@ const BEAM_COUNT = { '8': 1, '16': 2, '32': 3 };
 export const CLEF_END = 3.4;
 const KEY_MIN = 4.0;
 const TIME_W = 3.4;
+/** Ölçü işaretinin en uzun sayısının basamak sayısı (120/4 → 3) */
+export const tsDigits = ts => ts ? Math.max(String(ts.num || '?').length, String(ts.den || '?').length) : 1;
+/** Ölçü alanının genişliği: yazım ekranında en az TIME_W; üç basamaklı usûl (120/4, 88/4 değil) daha geniş */
+const timeW = ts => Math.max(TIME_W, tsDigits(ts) * 1.25 + 0.9);
+/** Basılı satır başında ölçü işaretinin genişliği */
+const printTsW = ts => !ts ? 0 : tsDigits(ts) > 2 ? 1.25 * tsDigits(ts) + 1.2 : tsDigits(ts) > 1 ? 3.7 : 2.6;
 const CLEF_BASE = { treble: 30, bass: 18, alto: 24, tenor: 22, perc: 30 };
 /** Portenin çizgilerinin y'leri: olağan 5 çizgi; vurmalılarda 1 (orta çizgi), 2 ya da 3 çizgi de olabilir */
 export function staffLineYs(staff) {
@@ -75,11 +81,11 @@ export function zonesFor(doc, si) {
       // yazdırılan partisyon sistemi: sıkı satır başı; ölçü işareti yalnız ilk sistemde
       const keyEnd = CLEF_END + 0.3 + used + (used ? 0.4 : 0);
       const headTs = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < 2);
-      const tsW = !headTs ? 0 : Math.max(String(headTs.num || '').length, String(headTs.den || '').length) > 1 ? 3.7 : 2.6;
+      const tsW = printTsW(headTs);
       return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd: keyEnd + tsW, musicStart: keyEnd + tsW, items, inherited: false, keysigId: own ? own.id : null, hasTime: !!headTs };
     }
     const keyEnd = CLEF_END + Math.max(KEY_MIN, 0.4 + used + 1.6);
-    const timeEnd = keyEnd + TIME_W;
+    const timeEnd = keyEnd + timeW(screenHeadTs(doc, keyEnd));
     return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited: false, keysigId: own ? own.id : null, hasTime: true };
   }
   if (!own) {
@@ -99,10 +105,16 @@ export function zonesFor(doc, si) {
   const keyEnd = doc.print ? CLEF_END + 0.3 + used + (used ? 0.4 : 0) : CLEF_END + Math.max(KEY_MIN, 0.4 + used + 1.6);
   const headTs = doc.print && si === 0 ? doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < 2) : null;
   const hasTime = si === 0 && (!doc.print || !!headTs);
-  // iki basamaklı ölçü (10/8, 12/8) daha geniş yer ister
-  const tsW = headTs && Math.max(String(headTs.num || '').length, String(headTs.den || '').length) > 1 ? 3.7 : 2.6;
-  const timeEnd = hasTime ? keyEnd + (doc.print ? tsW : TIME_W) : keyEnd;
+  // iki basamaklı ölçü (10/8, 12/8) daha geniş yer ister; üç basamaklı usûl (120/4) daha da geniş
+  const tsW = headTs ? printTsW(headTs) : 2.6;
+  const timeEnd = !hasTime ? keyEnd : keyEnd + (doc.print ? tsW : timeW(screenHeadTs(doc, keyEnd)));
   return { keyStart: CLEF_END, keyEnd, timeStart: keyEnd, timeEnd, musicStart: timeEnd, items, inherited, keysigId: own ? own.id : null, hasTime };
+}
+
+/** Yazım ekranında satır başındaki ölçü işareti (ölçü alanının ortasında durur) */
+function screenHeadTs(doc, keyEnd) {
+  for (const s of doc.symbols) if (s.type === 'timesig' && s.staff === 0 && s.x < keyEnd + TIME_W) return s;
+  return null;
 }
 
 /** Eski arayüz uyumu: satır başının bittiği yer */

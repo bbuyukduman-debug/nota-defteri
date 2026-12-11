@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope, TS_MAX_NUM, parseTimeSig } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, soundingMidi, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
@@ -2197,6 +2197,7 @@ function openEditor() {
   if (s.type === 'bar') $('edClefChg').textContent = changesAfter(doc, s).clef ? 'Anahtar değişikliğini kaldır' : 'Anahtar değiştir';
   $('edKeyChg').style.display = s.type === 'bar' || (s.type === 'keysig' && !isHeaderKeysig(s)) ? '' : 'none';
   $('edKeyChg').textContent = s.type === 'keysig' ? 'Donanımı düzenle' : 'Donanım değiştir';
+  $('edTimeChg').style.display = s.type === 'timesig' ? '' : 'none';
   const music = isNote || s.type === 'rest';
   $('edLoopStart').style.display = $('edLoopEnd').style.display = music ? '' : 'none';
   $('edLoopClear').style.display = loop.start ? '' : 'none';
@@ -3038,6 +3039,15 @@ function buildKeyRows() {
     rows.appendChild(row);
   });
 }
+// ölçü işaretini klavyeyle yazma (kalemle yazılamayan büyük usûller için de: 120/4, 88/4)
+$('edTimeChg').onclick = async () => {
+  const s = selSym(); if (!s || s.type !== 'timesig') return;
+  const v = await ask({ title: 'Ölçü işareti', text: `Pay/payda yazın (ör. 9/8, 120/4). Pay 1–${TS_MAX_NUM}, payda 1, 2, 4, 8, 16 ya da 32.`, input: `${s.num || ''}/${s.den || ''}`, ok: 'Uygula' });
+  if (v == null) return;
+  const t = parseTimeSig(v);
+  if (!t) { toast('Ölçü okunamadı: ör. 120/4 yazın', true); return; }
+  editSel(x => { x.num = t[0]; x.den = t[1]; });
+};
 $('edKeyChg').onclick = () => {
   const s = selSym(); if (!s) return;
   // donanım sembolü düzenlenirken hemen önüne sanal bir çizgi konmuş gibi davranılır

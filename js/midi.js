@@ -170,7 +170,7 @@ export function toMidi(doc, events = expandRepeats(doc)) {
     const key = ev.num + '/' + ev.den;
     if (key === lastSig) continue;
     lastSig = key;
-    cond.push({ tick: Math.round(ev.time * PPQ), ord: 0, bytes: meta(0x58, [ev.num, Math.round(Math.log2(ev.den)), 24, 8]) });
+    cond.push({ tick: Math.round(ev.time * PPQ), ord: 0, bytes: meta(0x58, [Math.min(255, ev.num), Math.round(Math.log2(ev.den)), 24, 8]) });
   }
   if (name) cond.push({ tick: 0, ord: -1, bytes: meta(0x03, utf8(name)) });
 

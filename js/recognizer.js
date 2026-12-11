@@ -5,6 +5,7 @@
 import { PDollar } from './pdollar.js';
 import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW, DYN_CLASSES, DYN_TEXT, ARTIC_CLASSES } from './templates.js';
 import { accsFor, accLabel, ORN_AUX } from './accidentals.js';
+import { TS_MAX_NUM } from './model.js';
 
 export const HEAD_RX = 0.62;
 const REST_CLASSES = ['qrest', 'erest', 'srest', 'trest'];
@@ -422,6 +423,9 @@ export function recognizeGroup(strokes, ctx) {
     if (cx < z.keyStart) return { ops: [], label: 'Anahtar alanı — anahtarı değiştirmek için Seç modunda dokunun' };
     if (cx < z.keyEnd) return recognizeKeyZone(strokes, gbox, ctx);
     if (cx < z.timeEnd) return recognizeTimeSig(strokes, gbox, ctx) || { ops: [], label: null };
+    // satır başındaki sayının sağına eklenen rakam (12 yazıldıktan sonra "0" → 120): ölçü alanından taşabilir
+    const app = appendTimeDigits(strokes, gbox, ctx);
+    if (app) return app;
   }
 
   // 2) daha önce yazılmış bir arızaya eklenen çizgi (♭ + çizgi = bakiye, + ikinci çizgi = büyük mücenneb; ♯ + çizgi = büyük mücenneb)
@@ -1691,8 +1695,15 @@ function recognizeTimeSig(strokes, gbox, ctx) {
   if (lb && (lb.minY < (ub ? 1.2 : 0.7) || lb.h > 3.3)) return null;
   const num = upper.length ? recognizeDigitParts(upper, ctx) : null;
   const den = lower.length ? recognizeDigitParts(lower, ctx, true) : null;
+  // sonradan eklenen rakam: var olan sayının hemen sağına yazılmışsa sayıya eklenir (1 → 12 → 120; payda 1 → 16)
+  // (tek başına "0" da eklenebilir: num/den 0 olabilir)
+  const app = (upper.length ? num != null : den != null) && appendTarget(upper.length ? 'num' : null, lower.length ? 'den' : null, gbox, ctx);
+  if (app) {
+    const v = parseInt(`${app.t[app.part]}${app.part === 'num' ? num : den}`, 10);
+    if (app.part === 'num' ? v <= TS_MAX_NUM : [16, 32].includes(v)) return { ops: [{ op: 'modify', id: app.t.id, changes: { [app.part]: v } }], label: `Ölçü ${app.part === 'num' ? v : app.t.num || '?'}/${app.part === 'den' ? v : app.t.den || '?'}` };
+  }
   if ((upper.length && !num) || (lower.length && !den)) return null;
-  if (num && (num < 1 || num > 32)) return null;
+  if (num && (num < 1 || num > TS_MAX_NUM)) return null;
   if (den && ![1, 2, 4, 8, 16, 32].includes(den)) return null;
   // yarım kalmış (yalnız pay ya da payda yazılmış) ölçüyü tamamla
   const partial = (ctx.timesigs || []).find(t => Math.abs(t.x - gbox.cx) < 1.8 && ((num && !t.num) || (den && !t.den)));
@@ -1702,6 +1713,25 @@ function recognizeTimeSig(strokes, gbox, ctx) {
   }
   const label = num && den ? `Ölçü ${num}/${den}` : 'Ölçü (diğer rakamı bekliyor)';
   return { ops: [{ op: 'addSymbol', symbol: { type: 'timesig', x: gbox.cx, num: num || null, den: den || null } }], label };
+}
+
+/**
+ * Yalnız pay (ya da yalnız payda) yazıldıysa ve var olan bir ölçü işaretinin o sayısının hemen sağına düşüyorsa:
+ * rakam o sayıya eklenir. Üstüne yazılan sayı (sayının kutusunun içinden başlayan) eskisinin yerini alır.
+ */
+function appendTarget(numPart, denPart, gbox, ctx) {
+  const part = numPart && !denPart ? 'num' : denPart && !numPart ? 'den' : null;
+  if (!part) return null;
+  const t = (ctx.timesigs || []).find(t => t[part] && t.box && gbox.minX > t.box.maxX - 0.45 && gbox.minX - t.box.maxX < 1.2 && Math.abs(t.x - gbox.cx) < 4);
+  return t ? { t, part } : null;
+}
+
+/** Ölçü alanının sağına taşan, satır başındaki paya eklenen rakam (nota sanılmasın diye sıkı: payın yüksekliğinde, rakam boyunda) */
+function appendTimeDigits(strokes, gbox, ctx) {
+  if (!(gbox.minY > -1.0 && gbox.maxY < 2.6 && gbox.h >= 1.3)) return null;
+  if (!appendTarget('num', null, gbox, ctx)) return null;
+  const ts = recognizeTimeSig(strokes, gbox, ctx);
+  return ts && ts.ops[0] && ts.ops[0].op === 'modify' ? ts : null;
 }
 
 function overlap(a, b) {
