@@ -5,6 +5,7 @@
 import { PDollar } from './pdollar.js';
 import { DEFAULT_TEMPLATES, DIGIT_CLASSES, ORN_CLASSES, ORN_LABELS, NAV_ABOVE, NAV_BELOW, DYN_CLASSES, DYN_TEXT, ARTIC_CLASSES } from './templates.js';
 import { accsFor, accLabel, ORN_AUX } from './accidentals.js';
+import { TS_MAX_NUM } from './model.js';
 
 export const HEAD_RX = 0.62;
 const REST_CLASSES = ['qrest', 'erest', 'srest', 'trest'];
@@ -421,7 +422,19 @@ export function recognizeGroup(strokes, ctx) {
     const z = ctx.zones, cx = gbox.cx;
     if (cx < z.keyStart) return { ops: [], label: 'Anahtar alanı — anahtarı değiştirmek için Seç modunda dokunun' };
     if (cx < z.keyEnd) return recognizeKeyZone(strokes, gbox, ctx);
-    if (cx < z.timeEnd) return recognizeTimeSig(strokes, gbox, ctx) || { ops: [], label: null };
+    if (cx < z.timeEnd) {
+      const ts = recognizeTimeSig(strokes, gbox, ctx);
+      if (ts) return ts;
+      // donanım alanında başlayıp ölçü alanına taşan grup: arka arkaya yazılmış birkaç arıza (ör. 4 diyez alanı aşar)
+      if (gbox.minX < z.keyEnd - 0.5 && strokes.length > 1) {
+        const k = recognizeKeyZone(strokes, gbox, ctx);
+        if (k.ops.length > 1) return k;
+      }
+      return { ops: [], label: null };
+    }
+    // satır başındaki sayının sağına eklenen rakam (12 yazıldıktan sonra "0" → 120): ölçü alanından taşabilir
+    const app = appendTimeDigits(strokes, gbox, ctx);
+    if (app) return app;
   }
 
   // 2) daha önce yazılmış bir arızaya eklenen çizgi (♭ + çizgi = bakiye, + ikinci çizgi = büyük mücenneb; ♯ + çizgi = büyük mücenneb)
@@ -1515,9 +1528,24 @@ function repeatKind(kind, side) {
 
 // ---------- donanım alanı ----------
 // Bu alana yazılan her şey arıza olarak okunur ve satırın donanımına eklenir.
+// Arka arkaya hızlı yazılan birkaç arıza (ör. 4 diyez) tek grupta gelir: her biri ayrı tanınır.
 function recognizeKeyZone(strokes, gbox, ctx) {
   const up = recognizeAccUpgrade(strokes, gbox, ctx, true); // ♭ + çizgi = bakiye vb.
   if (up) return up;
+  // donanım alanına taşan ölçü rakamları (ör. 10/8) arızalara bölünmesin
+  const ts = strokes.length > 1 && recognizeTimeSig(strokes, gbox, ctx);
+  const segs = ts && ts.ops && ts.ops.some(o => o.symbol && o.symbol.num && o.symbol.den) ? null : splitKeyAccidentals(strokes, ctx);
+  if (segs && segs.length > 1) {
+    const ops = segs.map(sg => ({ op: 'keysig', x: sg.box.minX, p: posFromY(accRefY(sg.acc.name, sg.box)), acc: sg.acc.name }));
+    return { ops, label: 'Donanım: ' + segs.map(sg => accLabel(sg.acc.name, ctx.system)).join(', ') };
+  }
+  const acc = keyAccidental(strokes, ctx);
+  if (acc) return { ops: [{ op: 'keysig', x: gbox.minX, p: posFromY(accRefY(acc.name, gbox)), acc: acc.name }], label: 'Donanım: ' + accLabel(acc.name, ctx.system) };
+  return { ops: [], label: null };
+}
+
+/** Donanım alanında tek bir arızanın tanınması (yoksa null) */
+function keyAccidental(strokes, ctx) {
   const prims = strokes.flatMap((s, i) => decompose(s, i));
   markFlatBowls(prims, ctx.system === 'aeu');
   let acc = classifyAccidental(strokes, prims, ctx);
@@ -1526,8 +1554,99 @@ function recognizeKeyZone(strokes, gbox, ctx) {
     const side = singleStrokeFlat(strokes[0]) || singleStrokeFlat(strokes[0], 0.3);
     if (side && accClasses(ctx).includes(side)) acc = { name: side, structural: true };
   }
-  if (acc) return { ops: [{ op: 'keysig', x: gbox.minX, p: posFromY(accRefY(acc.name, gbox)), acc: acc.name }], label: 'Donanım: ' + accLabel(acc.name, ctx.system) };
-  return { ops: [], label: null };
+  return acc || null;
+}
+
+// tek arızanın en geniş hâli (uzun yatay çizgili ♯ kayıtlarda 2 aralığa varıyor)
+const KEY_ACC_MAXW = 2.3;
+// türüne göre en geniş tek arıza (Samsung kayıtları: ♭/koma ♭ ≤ 0,95, bakiye ♭ ≤ 1,35, diyezler ≤ 2,05 aralık)
+const keyAccMaxW = name => ['flat', 'b1'].includes(name) ? 1.1 : ['b4', 'b8', 'b5', 'natural'].includes(name) ? 1.5 : 2.1;
+/**
+ * Donanım alanındaki grubu arızalara böl. Bir arızanın bütün çizgileri sapını keser (x'te üst üste biner);
+ * yan yana yazılan arızalar arasında boşluk kalır. Önce x'te birbirinden ayrık kümeler bulunur; her küme
+ * (gerekirse tanınmayan komşusuyla birleşerek) bir arıza olur. Hızlı yazımda iki arıza birbirine değmişse ve grup
+ * tek arıza için fazla genişse, çizgiler yazılış sırasına göre bölünür.
+ * Döndürür: [{ strokes, box, acc }] (soldan sağa) ya da bölünemiyorsa null.
+ */
+export function splitKeyAccidentals(strokes, ctx) {
+  if (strokes.length < 2) return null;
+  const items = strokes.map((s, i) => ({ s, i, b: bbox(s) }));
+  const tiny = it => Math.max(it.b.w, it.b.h) < 0.25; // kalemin değip kalkmasından kalan nokta
+  const main = items.filter(it => !tiny(it)).sort((a, b) => a.b.minX - b.b.minX);
+  if (main.length < 2) return null;
+  // birbirine değen (kesişen ya da çok yakın) çizgiler aynı işarettir: bir arızanın çizgileri sapını keser.
+  // Yalnız x'e bakılmaz: farklı yükseklikteki komşu arızalar (ör. ♭ ile üstündeki ♯) x'te üst üste binebilir.
+  const rs = main.map(it => resample(it.s, 0.1));
+  const near = (a, b) => {
+    const A = main[a].b, B = main[b].b, m = 0.2;
+    if (A.minX > B.maxX + m || B.minX > A.maxX + m || A.minY > B.maxY + m || B.minY > A.maxY + m) return false;
+    for (const p of rs[a]) for (const q of rs[b]) if (Math.abs(p.x - q.x) < m && Math.abs(p.y - q.y) < m) return true;
+    return false;
+  };
+  const root = main.map((_, k) => k), find = k => root[k] === k ? k : (root[k] = find(root[k]));
+  for (let a = 0; a < main.length; a++) for (let b = a + 1; b < main.length; b++) if (find(a) !== find(b) && near(a, b)) root[find(a)] = find(b);
+  const cmap = new Map();
+  main.forEach((it, k) => { const r = find(k); if (!cmap.has(r)) cmap.set(r, { items: [] }); cmap.get(r).items.push(it); });
+  const clusters = [...cmap.values()].map(c => {
+    const b = bbox(c.items.flatMap(it => it.s));
+    return { ...c, minX: b.minX, maxX: b.maxX, cx: b.cx };
+  }).sort((a, b) => a.cx - b.cx);
+  const seg = its => {
+    const st = its.slice().sort((a, b) => a.i - b.i).map(it => it.s);
+    const box = bbox(st.flat());
+    const acc = keyAccidental(st, { ...ctx });
+    return acc ? { strokes: st, box, acc } : null;
+  };
+  if (clusters.length >= 2) {
+    // ardışık kümeleri birleştirerek bölme: tanınmayan parça olamaz; her birleştirme ve şekil benzerliğiyle tanıma bedel
+    const n = clusters.length, best = [{ cost: 0, segs: [] }];
+    for (let i = 1; i <= n; i++) {
+      best[i] = null;
+      for (let j = Math.max(0, i - 4); j < i; j++) {
+        if (!best[j]) continue;
+        if (Math.max(...clusters.slice(j, i).map(c => c.maxX)) - Math.min(...clusters.slice(j, i).map(c => c.minX)) > KEY_ACC_MAXW + 0.4) continue;
+        const its = clusters.slice(j, i).flatMap(c => c.items);
+        const sg = seg(its);
+        if (!sg || sg.box.w > KEY_ACC_MAXW + 0.4) continue;
+        // donanımda arızalar yan yana dizilir: ortaları aynı hizada iki parça (kopuk yazılmış sap ile halka,
+        // natürelin iki "L"si) iki ayrı arıza olamaz
+        const prev = best[j].segs[best[j].segs.length - 1];
+        if (prev && Math.abs(sg.box.cx - prev.box.cx) < 0.55) continue;
+        const cost = best[j].cost + (i - j - 1) + (sg.acc.structural || sg.acc.taught ? 0 : 0.3);
+        if (!best[i] || cost < best[i].cost) best[i] = { cost, segs: best[j].segs.concat([sg]) };
+      }
+    }
+    if (best[n] && best[n].segs.length > 1) return best[n].segs;
+    if (best[n]) return null;
+  }
+  // birbirine değen arızalar: yazılış sırasıyla böl. Her parça tanınmalı; türünün genişliğini aşan parça
+  // (iki arızanın birleşmişi) ve komşusuyla x'te binen parça bedel öder.
+  // Bütünü tek arıza olarak tanınan ve o arıza için fazla geniş olmayan grup bölünmez (hız: bölme denemesi pahalı).
+  const whole = keyAccidental(strokes, { ...ctx }), wb = bbox(strokes.flat());
+  if (whole && wb.w <= keyAccMaxW(whole.name)) return null;
+  const order = items.slice().sort((a, b) => a.i - b.i), n = order.length, best = [{ cost: 0, segs: [] }];
+  for (let i = 1; i <= n; i++) {
+    best[i] = null;
+    for (let j = Math.max(0, i - 6); j < i; j++) {
+      if (!best[j]) continue;
+      const its = order.slice(j, i);
+      if (its.every(tiny)) continue;
+      // tek arıza için çok geniş parça tanınmaya hiç sokulmaz
+      if (Math.max(...its.map(it => it.b.maxX)) - Math.min(...its.map(it => it.b.minX)) > KEY_ACC_MAXW + 0.1) continue;
+      const sg = seg(its);
+      if (!sg) continue;
+      const prev = best[j].segs[best[j].segs.length - 1];
+      // komşu arızalar soldan sağa, sapları ayrı: x'te ancak az binebilirler (binme ne kadar azsa o kadar iyi)
+      let ov = 0;
+      if (prev) {
+        ov = Math.max(0, Math.min(prev.box.maxX, sg.box.maxX) - Math.max(prev.box.minX, sg.box.minX));
+        if (sg.box.cx < prev.box.cx + 0.6 || ov > 0.5 * Math.max(0.3, Math.min(prev.box.w, sg.box.w))) continue;
+      }
+      const cost = best[j].cost + 0.3 + (sg.acc.structural || sg.acc.taught ? 0 : 0.5) + 3 * Math.max(0, sg.box.w - keyAccMaxW(sg.acc.name)) + 3 * ov;
+      if (!best[i] || cost < best[i].cost) best[i] = { cost, segs: best[j].segs.concat([sg]) };
+    }
+  }
+  return best[n] && best[n].segs.length > 1 ? best[n].segs : null;
 }
 
 // ---------- donanım ve ölçü bölgeleri (alan bilgisi yoksa: eski tahmine dayalı yöntem) ----------
@@ -1691,8 +1810,15 @@ function recognizeTimeSig(strokes, gbox, ctx) {
   if (lb && (lb.minY < (ub ? 1.2 : 0.7) || lb.h > 3.3)) return null;
   const num = upper.length ? recognizeDigitParts(upper, ctx) : null;
   const den = lower.length ? recognizeDigitParts(lower, ctx, true) : null;
+  // sonradan eklenen rakam: var olan sayının hemen sağına yazılmışsa sayıya eklenir (1 → 12 → 120; payda 1 → 16)
+  // (tek başına "0" da eklenebilir: num/den 0 olabilir)
+  const app = (upper.length ? num != null : den != null) && appendTarget(upper.length ? 'num' : null, lower.length ? 'den' : null, gbox, ctx);
+  if (app) {
+    const v = parseInt(`${app.t[app.part]}${app.part === 'num' ? num : den}`, 10);
+    if (app.part === 'num' ? v <= TS_MAX_NUM : [16, 32].includes(v)) return { ops: [{ op: 'modify', id: app.t.id, changes: { [app.part]: v } }], label: `Ölçü ${app.part === 'num' ? v : app.t.num || '?'}/${app.part === 'den' ? v : app.t.den || '?'}` };
+  }
   if ((upper.length && !num) || (lower.length && !den)) return null;
-  if (num && (num < 1 || num > 32)) return null;
+  if (num && (num < 1 || num > TS_MAX_NUM)) return null;
   if (den && ![1, 2, 4, 8, 16, 32].includes(den)) return null;
   // yarım kalmış (yalnız pay ya da payda yazılmış) ölçüyü tamamla
   const partial = (ctx.timesigs || []).find(t => Math.abs(t.x - gbox.cx) < 1.8 && ((num && !t.num) || (den && !t.den)));
@@ -1702,6 +1828,25 @@ function recognizeTimeSig(strokes, gbox, ctx) {
   }
   const label = num && den ? `Ölçü ${num}/${den}` : 'Ölçü (diğer rakamı bekliyor)';
   return { ops: [{ op: 'addSymbol', symbol: { type: 'timesig', x: gbox.cx, num: num || null, den: den || null } }], label };
+}
+
+/**
+ * Yalnız pay (ya da yalnız payda) yazıldıysa ve var olan bir ölçü işaretinin o sayısının hemen sağına düşüyorsa:
+ * rakam o sayıya eklenir. Üstüne yazılan sayı (sayının kutusunun içinden başlayan) eskisinin yerini alır.
+ */
+function appendTarget(numPart, denPart, gbox, ctx) {
+  const part = numPart && !denPart ? 'num' : denPart && !numPart ? 'den' : null;
+  if (!part) return null;
+  const t = (ctx.timesigs || []).find(t => t[part] && t.box && gbox.minX > t.box.maxX - 0.45 && gbox.minX - t.box.maxX < 1.2 && Math.abs(t.x - gbox.cx) < 4);
+  return t ? { t, part } : null;
+}
+
+/** Ölçü alanının sağına taşan, satır başındaki paya eklenen rakam (nota sanılmasın diye sıkı: payın yüksekliğinde, rakam boyunda) */
+function appendTimeDigits(strokes, gbox, ctx) {
+  if (!(gbox.minY > -1.0 && gbox.maxY < 2.6 && gbox.h >= 1.3)) return null;
+  if (!appendTarget('num', null, gbox, ctx)) return null;
+  const ts = recognizeTimeSig(strokes, gbox, ctx);
+  return ts && ts.ops[0] && ts.ops[0].op === 'modify' ? ts : null;
 }
 
 function overlap(a, b) {

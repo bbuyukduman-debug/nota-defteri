@@ -106,7 +106,8 @@ function replay(s) {
         if (sym.type === 'rest' && ['8', '16'].includes(sym.dur) && r.ops.length === 1) { const all = g.strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y); lastRest = { sym, strokes: g.strokes, box: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } }; } }
       if (o.op === 'modify') { const x = syms.find(q => q.id === o.id); if (x) Object.assign(x, o.changes); }
       if (o.op === 'beam') { const xs = o.ids.map(id => syms.find(q => q.id === id)).filter(Boolean); const b = 'b' + syms.length; xs.forEach(n => { n.beam = b; n.dur = DUR[Math.min(3, (o.levels && o.levels[n.id]) || 1)]; }); }
-      if (o.op === 'keysig') syms.push({ type: 'keysig', accs: o.accs || [] });
+      // uygulamadaki gibi: satırın tek donanımına eklenir (aynı yerdeki arıza yenisiyle değişir)
+      if (o.op === 'keysig') { let k = syms.find(q => q.type === 'keysig'); if (!k) syms.push(k = { type: 'keysig', accs: [] }); k.accs = k.accs.filter(a => a.p !== o.p); k.accs.push({ p: o.p, acc: o.acc }); }
     }
   }
   return syms;

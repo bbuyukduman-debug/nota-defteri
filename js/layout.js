@@ -1,6 +1,6 @@
 // Tek porte (kaydırmalı) düzen: satırlı belgeyi tek porteye çevirme, ölçü numaraları.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { isHeaderKeysig, clefAt, keyMapOf, ensureParts, isMultiDoc, scoreEvents } from './model.js';
+import { isHeaderKeysig, clefAt, keyMapOf, ensureParts, isMultiDoc, scoreEvents, tsExtra } from './model.js';
 import { zonesFor } from './render.js';
 import { ACCS } from './accidentals.js';
 import { checkMeasures } from './measures.js';
@@ -13,14 +13,14 @@ function rightOf(s) {
   if (s.type === 'rest') return s.x + 0.9;
   if (s.type === 'keysig') return s.x + s.accs.reduce((a, k) => a + (ACCS[k.acc] || { w: 1 }).w + 0.15, 0);
   if (s.type === 'clef') return s.x + 1.8;
-  if (s.type === 'timesig') return s.x + 1.2;
+  if (s.type === 'timesig') return s.x + 1.2 + tsExtra(s) / 2;
   if (s.type === 'volta' && s.endX != null) return s.endX;
   return s.x + 0.4;
 }
 /** Sembolün sol ucu (yaklaşık) */
 function leftOf(s) {
   if (s.type === 'note') return s.x - 0.7 - (s.heads.some(h => h.acc) ? 1.5 : 0) - (s.graces ? s.graces.length * 1.35 + 0.6 : 0);
-  if (s.type === 'timesig') return s.x - 1.2;
+  if (s.type === 'timesig') return s.x - 1.2 - tsExtra(s) / 2;
   if (s.type === 'clef' || s.type === 'keysig') return s.x - 0.3;
   return s.x - 0.7;
 }
