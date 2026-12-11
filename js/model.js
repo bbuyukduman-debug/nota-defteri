@@ -12,6 +12,17 @@ export const CLEFS = {
 };
 const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
 export const DUR_BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 };
+/** Ölçü işaretinin pay üst sınırı: Türk mûsikîsinin büyük usûlleri (Zencir 120/4, Darb-ı Fetih 88/4, Hâvî 64/4…) */
+export const TS_MAX_NUM = 200;
+/** Üç basamaklı ölçü işaretinin (120/4) iki basamaklıdan fazla istediği genişlik (porte aralığı) */
+/** "120/4", "120 / 4", "9-8" → [120, 4]; geçersizse null */
+export function parseTimeSig(text) {
+  const m = String(text || '').trim().match(/^(\d{1,3})\s*[/\-:\s]\s*(\d{1,2})$/);
+  if (!m) return null;
+  const num = +m[1], den = +m[2];
+  return num >= 1 && num <= TS_MAX_NUM && [1, 2, 4, 8, 16, 32].includes(den) ? [num, den] : null;
+}
+export const tsExtra = s => Math.max(0, Math.max(String(s.num || '?').length, String(s.den || '?').length) - 2) * 1.25;
 const SHARP_P = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_P = [4, 7, 3, 6, 2, 5, 1];
 // donanım arızalarının porte yerleri anahtara göre (Sol anahtarındaki yerlerden fark; tenor diyezleri ayrı dizilir)
