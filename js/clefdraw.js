@@ -1,6 +1,6 @@
 // Kullanıcının elle çizdiği anahtarlar: kalem vuruşlarından (x, y, basınç) mürekkep gibi dolu bir SVG şekli üretir.
 // Tüm ölçüler porte aralığı birimindedir: üst çizgi y=0, alt çizgi y=4; anahtarın sol kenarı x=0'a çekilir.
-// Çizimler önce cihazda önizlenir (localStorage), dışa aktarılan dosya userclefs.js'e gömülünce herkesin anahtarı olur.
+// Çizimler js/userclefs.js'e gömülüdür (11.12.2026 el çizimleri); bu dosya şekil üretimini ve tür eşlemesini tutar.
 
 /** Çizilecek anahtar türleri; alto/tenor aynı do anahtarı çiziminden kaydırılarak çizilir */
 export const CLEF_KINDS = [
