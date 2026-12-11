@@ -19,12 +19,13 @@ import { toMusicXML } from './musicxml.js';
 import { toMidi } from './midi.js';
 import * as Lib from './library.js';
 import { printDoc, partDoc } from './print.js';
+import { setBreak, breakBefore, pullUp, breakEvery, clearBreaks } from './pagelayout.js';
 import { makePdf, docImage } from './pdf.js';
 import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics, lyricSeq, applyPlacements, keyStep, getLyric, setLyric, verseCount } from './lyrics.js';
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
-import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeMatches } from './kunye.js';
+import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeMatches, END_FIELDS, endOf, setEnd, endHtml, lyricsTextFromNotes } from './kunye.js';
 import { INTRO_STEPS, INTRO_KEY } from './intro.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import * as Veri from './veritoplama.js';
@@ -552,8 +553,11 @@ function updateVoiceBtn() {
 // Yalnız kaydırmayla gelen yeniden çizimde (belge değişmedi) yerleşim, ölçü denetimi ve ölçü numaraları önceki
 // çizimden alınır: büyük partisyonda her kaydırmada bütün eser yeniden hesaplanıyordu
 let drawCache = null;
+let zoomShown = null, zoomTimer = 0, zoomScroll = null; // ölçek önizlemesi (aşağıda previewZoom)
 function render(viewOnly = false) {
   updateVoiceBtn();
+  viewRows = null;
+  if (settings.zoom < ZOOM_MIN && settings.zoom < zoomMin()) settings.zoom = zoomMin(); // tek porteli esere geçince ya da ekran büyüyünce
   if (!spaceSigs.has(doc)) spaceSigs.set(doc, spacingSigs());
   const s = S();
   const w = sheetWidthPx();
@@ -563,6 +567,12 @@ function render(viewOnly = false) {
   const h = (rowsNow().staffAt.length * SYS_H + (nv >= 2 ? (nv - 1) * VERSE_GAP + 0.6 : 0)) * s;
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
+  if (zoomShown != null) { // CSS ile gösterilen ölçek önizlemesi biter: kaydırma yeni boyutta yerine konur
+    const sc = zoomScroll;
+    zoomShown = null; zoomScroll = null; clearTimeout(zoomTimer);
+    svg.style.transform = '';
+    if (sc) { sheet.scrollLeft = sc[0]; sheet.scrollTop = sc[1]; }
+  }
   scaleG.setAttribute('transform', `scale(${s})`);
   const special = !!(rhythm || calib || wlib || tempVeri());
   const scroll = isScroll(doc) && !special;
@@ -618,7 +628,37 @@ function updateKunyeBar() {
   const html = on ? kunyeHtml(doc, 'kunye') : '';
   if (html !== kunyeShown) { kunyeShown = html; $('kunyeBar').innerHTML = html; }
   if (document.body.classList.contains('kunye-on') !== on) { document.body.classList.toggle('kunye-on', on); requestAnimationFrame(() => render()); }
+  updateEndBlock();
 }
+// ---------- eser sonu: güftenin tamamı, açıklama, telif ----------
+let endShown = null;
+function updateEndBlock() {
+  const html = settings.showKunye !== false ? endHtml(doc) : '';
+  if (html === endShown) return;
+  endShown = html;
+  const el = $('eserSonu');
+  el.innerHTML = html; el.hidden = !html;
+}
+function openEnd() {
+  const e = endOf(doc);
+  for (const f of END_FIELDS) $('e_' + f).value = e[f];
+  $('menu').close();
+  $('endDlg').showModal();
+}
+$('endBtn').onclick = openEnd;
+$('eserSonu').onclick = openEnd;
+$('endFromNotes').onclick = () => {
+  // pencere kapanınca uygulanır: istenmezse Vazgeç ile eski metin kalır
+  const t = lyricsTextFromNotes(doc, lyricSeq(doc)), b = $('endFromNotes');
+  if (!t) { b.textContent = 'Notalarda söz yok'; setTimeout(() => { b.textContent = 'Notadaki sözlerden doldur'; }, 1800); return; }
+  $('e_endLyrics').value = t;
+};
+$('endApply').onclick = () => {
+  const f = {};
+  for (const k of END_FIELDS) f[k] = $('e_' + k).value;
+  pushUndo(); setEnd(doc, f); changed();
+  $('endDlg').close();
+};
 /** Çubukta eser adının altındaki kısa satır: usûl · yazım sistemi */
 function updateTbSub() {
   const k = kunyeOf(doc), t = (k.usul ? k.usul + ' · ' : '') + ((doc.system || 'aeu') === 'aeu' ? 'AEU' : 'Batı');
@@ -870,37 +910,64 @@ function spread() { const [a, b] = [...touches.values()]; return a && b ? Math.h
 // İki parmak hareketi: parmakların altındaki nota noktası parmaklarla birlikte kalır (kaydırma);
 // parmaklar açılıp kapanınca porte büyür/küçülür (yakınlaştırma).
 const ZOOM_MIN = 14, ZOOM_MAX = 48;
+// Çok partili eserde porte boyutu bütün portelerin ekrana sığacağı kadar küçülebilir (eserin tamamını görmek için);
+// en küçük 2 px/aralık. Tek porteli eserde yazma ölçeği altına inilmez.
+const ZOOM_FLOOR = 2;
+function zoomMin() {
+  if (!isMultiDoc(doc) || rhythm || calib || wlib || tempVeri()) return ZOOM_MIN;
+  const rows = rowsNow().staffAt.length;
+  const fit = (sheet.clientHeight - 8) / (rows * SYS_H);
+  return Math.max(ZOOM_FLOOR, Math.min(ZOOM_MIN, Math.floor(fit * 4) / 4));
+}
+// 10'un altında çeyrek adımlarla (tam sayıya yuvarlayınca küçük ölçekte adım takılıyordu)
+const roundZoom = z => (z >= 10 ? Math.round(z) : Math.round(z * 4) / 4);
+const clampZoom = z => Math.max(zoomMin(), Math.min(ZOOM_MAX, roundZoom(z)));
 function startTwoFinger() {
   const r = sheet.getBoundingClientRect();
   const cx = avgX() - r.left, cy = avgY() - r.top, z = S();
   twoFinger = { z0: z, d0: spread() || 1, px: (sheet.scrollLeft + cx) / z, py: (sheet.scrollTop + cy) / z, pinching: false };
 }
-let zoomRaf = null;
+// Yakınlaştırırken eser her adımda yeniden çizilmez: çizili resim CSS ile büyütülüp küçültülür, hareket durunca
+// (ya da parmaklar kalkınca) bir kez yeni ölçekte çizilir. Büyük partisyonda uzak ölçekte her adımın çizimi uzun sürüyordu.
+function previewZoom(z, left, top) {
+  if (zoomShown == null) zoomShown = S();
+  settings.zoom = z;
+  const k = z / zoomShown;
+  svg.style.transformOrigin = '0 0';
+  svg.style.transform = Math.abs(k - 1) < 1e-6 ? '' : `scale(${k})`;
+  zoomScroll = [left, top];
+  sheet.scrollLeft = left; sheet.scrollTop = top;
+  clearTimeout(zoomTimer);
+  zoomTimer = setTimeout(commitZoom, 160);
+}
+function commitZoom() {
+  if (zoomShown == null) return;
+  render(true); // yerleşim aralık biriminde: ölçek değişince yeniden hesaplanmaz
+  saveSettings();
+}
 function moveTwoFinger() {
   const r = sheet.getBoundingClientRect();
   const cx = avgX() - r.left, cy = avgY() - r.top;
   const ratio = spread() / twoFinger.d0;
   if (!twoFinger.pinching && Math.abs(ratio - 1) > 0.08) twoFinger.pinching = true; // küçük titremeler yakınlaştırmasın
-  const z = twoFinger.pinching ? Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(twoFinger.z0 * ratio))) : S();
-  const apply = () => {
-    zoomRaf = null;
-    if (z !== S()) { settings.zoom = z; render(); }
-    sheet.scrollLeft = twoFinger ? twoFinger.px * z - cx : sheet.scrollLeft;
-    sheet.scrollTop = twoFinger ? twoFinger.py * z - cy : sheet.scrollTop;
-  };
-  if (z !== S()) { if (!zoomRaf) zoomRaf = requestAnimationFrame(apply); }
-  else apply();
+  const z = twoFinger.pinching ? clampZoom(twoFinger.z0 * ratio) : S();
+  const left = twoFinger.px * z - cx, top = twoFinger.py * z - cy;
+  if (z !== S()) previewZoom(z, left, top);
+  else {
+    sheet.scrollLeft = left; sheet.scrollTop = top;
+    if (zoomShown != null) zoomScroll = [left, top];
+  }
 }
 // bilgisayarda Ctrl + tekerlek
 sheet.addEventListener('wheel', e => {
   if (!e.ctrlKey) return;
   e.preventDefault();
   const r = sheet.getBoundingClientRect(), cx = e.clientX - r.left, cy = e.clientY - r.top, z0 = S();
-  const z = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(z0 * (e.deltaY < 0 ? 1.1 : 0.9))));
+  let z = clampZoom(z0 * (e.deltaY < 0 ? 1.1 : 0.9));
+  if (z === z0 && z0 < 10) z = clampZoom(z0 + (e.deltaY < 0 ? 0.25 : -0.25));
   if (z === z0) return;
   const px = (sheet.scrollLeft + cx) / z0, py = (sheet.scrollTop + cy) / z0;
-  settings.zoom = z; saveSettings(); render();
-  sheet.scrollLeft = px * z - cx; sheet.scrollTop = py * z - cy;
+  previewZoom(z, px * z - cx, py * z - cy);
 }, { passive: false });
 
 // Kalem olay kaydı (son ~300 olay): cihaza özgü sorunları (ör. iPad'de kaybolan çizgi) görmek için tanıma kaydıyla dışa aktarılır
@@ -1097,7 +1164,7 @@ function releaseTouch(e) {
   touches.delete(e.pointerId);
   if (twoFinger) {
     if (touches.size >= 2) startTwoFinger();
-    else if (touches.size === 0) { if (twoFinger.pinching) { saveSettings(); toast(`Porte boyutu: ${S()}`); } twoFinger = null; }
+    else if (touches.size === 0) { if (twoFinger.pinching) { commitZoom(); saveSettings(); toast(`Porte boyutu: ${S()}`); } twoFinger = null; }
   }
 }
 
@@ -2349,7 +2416,7 @@ $('lyricApply').onclick = () => {
 };
 // ---------- Söz: iki yöntem ----------
 //  kalem (pen): satırın sözü bir kerede yazılır (S Pen ile metne dönüştürme), heceler başladıkları notaya
-//               dokunularak yerleştirilir; aradaki notalar önceki heceyi uzatır (melisma), "Saz" ile söz kesilir
+//               dokunularak yerleştirilir; aradaki notalar önceki heceyi uzatır (melisma), "Saz" notaya SAZ yazar ve sonraki heceye kadar çizgiyle sürer
 //  klavye (key): notanın altındaki kutuya hece yazılır; boşluk → sonraki nota, tire → heceyi bir nota uzat
 let sozMode = null;      // null | 'pen' | 'key'
 let sozPen = null;       // { lyr: Map(id → söz), items: [{id, gap}], staff, gapNext }
@@ -2486,7 +2553,7 @@ function sozPenUpdate() {
   const placed = Math.min(k, syls.length);
   $('lyricBarChips').innerHTML = syls.map((u, i) => `<span class="${i < placed ? 'done' : i === placed ? 'next' : ''}">${escapeHtml(u.text)}</span>`).join('');
   $('lyricBarInfo').textContent = !syls.length ? 'Satırın sözünü yazın; ilk hece dokunduğunuz notaya gelir.'
-    : sozPen.gapNext ? 'Sözün kesileceği (sazın başladığı) notaya dokunun'
+    : sozPen.gapNext ? 'Sazın başladığı notaya dokunun (SAZ yazılır)'
     : placed < syls.length ? `Sıradaki: ${syls[placed].text} — başladığı notaya dokunun`
     : 'Bütün heceler yerleşti. Sözü sürdürebilir ya da Tamam diyebilirsiniz.';
   $('lyricBarBack').disabled = sozPen.items.length < 2 && !sozPen.gapNext;
@@ -2628,7 +2695,7 @@ $('lyricKey').addEventListener('input', () => {
   render();
   placeKeyBox();
 });
-// Saz düğmesi: bu nota sözsüz, sonraki notaya geç (kutuya yazılmış hece atılır). Odak kutuda kalır, klavye kapanmaz
+// Saz düğmesi: notaya SAZ (art arda basışta uzatma çizgisi) yazılır, sonraki notaya geçilir (kutuya yazılmış hece atılır). Odak kutuda kalır, klavye kapanmaz
 $('lyricKeySaz').addEventListener('pointerdown', e => e.preventDefault());
 $('lyricKeySaz').addEventListener('mousedown', e => e.preventDefault());
 $('lyricKeySaz').onclick = () => {
@@ -3143,6 +3210,7 @@ $('title').onchange = () => { pushUndo(); doc.title = $('title').value.trim() ||
 function syncMenu() {
   $('system').value = doc.system || 'aeu';
   $('tempo').value = doc.tempo;
+  $('zoom').min = zoomMin(); $('zoom').step = zoomMin() < ZOOM_MIN ? 0.25 : 1;
   $('zoom').value = settings.zoom;
   $('delay').value = settings.delay;
   $('delayVal').textContent = settings.delay + ' ms';
@@ -3169,7 +3237,7 @@ $('system').onchange = () => {
   toast(doc.system === 'aeu' ? 'Türk mûsikîsi (AEU): ♭ = küçük mücenneb, ♯ = bakiye' : 'Batı müziği: ♭ ♯ yarım ses');
 };
 $('tempo').onchange = () => { pushUndo(); doc.tempo = Math.max(20, Math.min(300, +$('tempo').value || 90)); changed(); };
-$('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(); };
+$('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(true); };
 $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').textContent = settings.delay + ' ms'; saveSettings(); };
 $('startLibrary').onchange = () => { settings.startLibrary = $('startLibrary').checked; saveSettings(); };
 $('showKunye').onchange = () => { settings.showKunye = $('showKunye').checked; saveSettings(); render(); };
@@ -3221,6 +3289,119 @@ function askPrint(kind) {
   $('printDlg').dataset.kind = kind;
   $('printDlg').showModal();
 }
+// ---------- sayfa düzeni: baskı görünümünde elle satır/sayfa sonları ----------
+// Ekrandaki yazım tek kayan portede kalır; kırılmalar ölçü çizgilerine yazılır (bar.brk) ve baskıya, PDF'e,
+// MusicXML'e yansır. Ölçüye dokunulur, üstteki şeritten işlem seçilir.
+let lySel = -1;        // seçili ölçünün sırası (sayfalardaki dokunma alanlarında)
+let lyTarget = 'score'; // çok partili eserde: partisyon ya da parti nüshası
+function layoutSource() {
+  if (!isMultiDoc(doc)) return doc;
+  const src = printCopy(doc);
+  return lyTarget === 'score' || !src.parts.some(p => p.id === lyTarget) ? src : partDoc(src, lyTarget);
+}
+function lyRegions() { return [...$('layoutPages').querySelectorAll('rect.lmeas')]; }
+function renderLayout() {
+  const sc = $('lyScroll'), ratio = sc.scrollHeight ? sc.scrollTop / sc.scrollHeight : 0;
+  $('layoutPages').classList.toggle('land', doc.printOrient === 'landscape');
+  printDoc(layoutSource(), $('layoutPages'), { layout: true });
+  lyZoom();
+  sc.scrollTop = ratio * sc.scrollHeight;
+  $('lyScale').value = String(doc.printScale || 1);
+  $('lyOrient').value = doc.printOrient === 'landscape' ? 'landscape' : 'portrait';
+  $('layoutPages').classList.toggle('land', doc.printOrient === 'landscape');
+  lySelect(lySel);
+}
+function lyZoom() {
+  const px = (doc.printOrient === 'landscape' ? 297 : 210) * 96 / 25.4; // A4 genişliği (CSS pikseli)
+  const z = Math.max(0.3, Math.min(1.6, ($('lyScroll').clientWidth - 24) / px));
+  $('layoutPages').style.setProperty('--lyz', z.toFixed(3));
+}
+function lySelect(i) {
+  const rs = lyRegions();
+  if (i >= rs.length) i = -1;
+  lySel = i;
+  rs.forEach((r, k) => r.classList.toggle('sel', k === i));
+  const own = i >= 0 ? rs[i].dataset.bar : '', prev = i > 0 ? rs[i - 1].dataset.bar : '';
+  const brk = own ? (doc.symbols.find(s => s.id === own) || {}).brk : null;
+  const prevBrk = prev ? (doc.symbols.find(s => s.id === prev) || {}).brk : null;
+  $('lyInfo').textContent = i >= 0 ? `${i + 1}. ölçü` : 'Bir ölçüye dokunun';
+  document.querySelectorAll('[data-ly]').forEach(b => {
+    const k = b.dataset.ly;
+    b.disabled = i < 0 || ((k === 'down' || k === 'up') ? !prev : !own);
+    b.classList.toggle('on', i >= 0 && (k === brk || (k === 'down' && (prevBrk === 'line' || prevBrk === 'page')) || (k === 'up' && prevBrk === 'keep')));
+  });
+}
+function lyEdit(fn, msg) {
+  pushUndo();
+  if (fn() === false) { undoStack.pop(); updateUndoButtons(); return; }
+  changed();
+  renderLayout();
+  if (msg) toast(msg);
+}
+function openLayout() {
+  $('menu').close();
+  finalizeGroup();
+  const multiDoc = isMultiDoc(doc);
+  const sel = $('lyTarget');
+  sel.hidden = !multiDoc;
+  if (multiDoc) {
+    const parts = doc.parts.filter(p => !p.hidden);
+    sel.innerHTML = `<option value="score">Partisyon</option>` + parts.map(p => `<option value="${htmlEsc(p.id)}">${htmlEsc(partName(p) || 'Parti')} (parti)</option>`).join('');
+    if (![...sel.options].some(o => o.value === lyTarget)) lyTarget = 'score';
+    sel.value = lyTarget;
+  }
+  lySel = -1;
+  $('layoutDlg').showModal();
+  renderLayout();
+  $('lyScroll').scrollTop = 0;
+}
+$('layoutBtn').onclick = openLayout;
+$('lyClose').onclick = () => $('layoutDlg').close();
+$('layoutDlg').addEventListener('close', () => { $('layoutPages').innerHTML = ''; });
+$('lyTarget').onchange = () => { lyTarget = $('lyTarget').value; lySel = -1; renderLayout(); };
+$('lyScale').onchange = () => {
+  const v = parseFloat($('lyScale').value);
+  lyEdit(() => { if (v === 1) delete doc.printScale; else doc.printScale = v; });
+};
+$('lyOrient').onchange = () => {
+  const land = $('lyOrient').value === 'landscape';
+  lyEdit(() => { if (land) doc.printOrient = 'landscape'; else delete doc.printOrient; }, land ? 'Yatay sayfa' : 'Dikey sayfa');
+};
+$('lyEveryBtn').onclick = () => {
+  const n = Math.round(+$('lyEvery').value);
+  if (!(n >= 1)) { toast('Ölçü sayısı girin', true); return; }
+  lyEdit(() => breakEvery(doc, n), `Her satırda ${n} ölçü`);
+};
+$('lyClear').onclick = () => lyEdit(() => { if (!doc.symbols.some(s => s.type === 'bar' && s.brk)) return false; clearBreaks(doc); }, 'Kırılmalar kaldırıldı; satırlar kendiliğinden dizilir');
+$('lyUndo').onclick = () => { if (!undoStack.length) return; $('undo').click(); renderLayout(); };
+$('lyPdf').onclick = () => printPiece(layoutSource());
+$('layoutPages').onclick = e => {
+  const r = e.target.closest('rect.lmeas');
+  if (!r) return;
+  const i = lyRegions().indexOf(r);
+  lySelect(i === lySel ? -1 : i);
+};
+document.querySelectorAll('[data-ly]').forEach(b => b.onclick = () => {
+  const rs = lyRegions(), i = lySel;
+  if (i < 0 || !rs[i]) return;
+  const own = rs[i].dataset.bar, prev = i > 0 ? rs[i - 1].dataset.bar : '';
+  const k = b.dataset.ly;
+  if (k === 'down') lyEdit(() => breakBefore(doc, prev), 'Ölçü alt satıra alındı');
+  else if (k === 'up') lyEdit(() => {
+    const p = doc.symbols.find(s => s.id === prev);
+    if (p && p.brk === 'keep') { delete p.brk; return; } // yeniden basınca kalkar
+    return pullUp(doc, prev);
+  });
+  else lyEdit(() => { setBreak(doc, own, k); });
+  // üst satıra alınamadıysa söyle (sığmıyor)
+  if (k === 'up' && lySel > 0) {
+    const r2 = lyRegions();
+    const line = el => el.closest('svg');
+    if (r2[lySel] && r2[lySel - 1] && line(r2[lySel]) !== line(r2[lySel - 1]) && (doc.symbols.find(s => s.id === prev) || {}).brk === 'keep') toast('Ölçü üst satıra sığmıyor; nota boyutunu küçültmeyi deneyin');
+  }
+});
+window.addEventListener('resize', () => { if ($('layoutDlg').open) lyZoom(); });
+
 $('printChoices').onclick = async e => {
   const b = e.target.closest('button[data-print]');
   if (!b) return;
