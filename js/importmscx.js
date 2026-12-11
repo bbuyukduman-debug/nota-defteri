@@ -166,7 +166,7 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
   // üst bilgiler (metaTag) yalnız sayfada yazı yoksa; onlarda da önek tanınır (ör. lyricist = "Usûl: Düyek")
   parseCredits(meta.composer, 'composer', kun);
   parseCredits(meta.lyricist || meta.poet, 'lyricist', kun);
-  const head = creditsXml({ title, subtitle, usul: kun.usul, composer: kun.composer, lyricist: kun.lyricist });
+  const head = creditsXml({ title, subtitle, usul: kun.usul, composer: kun.composer, lyricist: kun.lyricist, copyright: meta.copyright });
 
   let isAeu = false;
   let keyMap = {};          // harf → arıza (donanım; ölçü içi kural importMusicXML'de)
@@ -417,7 +417,7 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
   if (multiVoice) warn('Birden çok ses (voice) var; yalnız ilk ses alındı.');
 
   // AEU sistemi: koma arızası varsa düz ♭/♯'nin değerlerini AEU'ya göre yeniden yaz (importMusicXML yalnız görünen işareti kullanır)
-  const xml = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>${esc(title)}</work-title></work><identification>${head.creators}</identification>${head.credits}` +
+  const xml = `<?xml version="1.0" encoding="UTF-8"?><score-partwise version="3.1"><work><work-title>${esc(title)}</work-title></work><identification>${head.creators}${head.misc}</identification>${head.credits}` +
     `<part-list><score-part id="P1"><part-name>${esc(txt(parts[0], 'trackName') || 'Melodi')}</part-name></score-part></part-list><part id="P1">${measuresXml.join('')}</part></score-partwise>`;
   return { xml, warnings: [...warnings], aeu: isAeu };
 }

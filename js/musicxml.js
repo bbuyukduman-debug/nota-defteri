@@ -409,7 +409,7 @@ const HEAD = (doc, partList) => {
 <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 3.1 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
 <score-partwise version="3.1">
   <work><work-title>${esc(kunyeOf(doc).title)}</work-title></work>
-  <identification>${cx.creators}<encoding><software>Nota Defteri</software></encoding></identification>
+  <identification>${cx.creators}<encoding><software>Nota Defteri</software></encoding>${cx.misc}</identification>
   ${cx.credits}
   ${partList}
 `;

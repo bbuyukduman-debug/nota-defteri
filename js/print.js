@@ -4,7 +4,7 @@
 //   tarayıcının kendi üst/alt bilgisi basılmaz (@page kenarı 0). Satırlar sayfaya dikeyde dengeli yayılır.
 // Tarayıcının yazdırma penceresinden "PDF olarak kaydet" seçilir.
 
-import { kunyeHtml, kunyeHeightMm } from './kunye.js';
+import { kunyeHtml, kunyeHeightMm, endBlocksPrint, copyrightPrint } from './kunye.js';
 import { renderSheet, textLook, zonesFor, SYS_H, STAFF_TOP, CLEF_END, VERSE_GAP } from './render.js';
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
@@ -363,7 +363,10 @@ export function printDoc(doc, container) {
 function paginate(doc, lines, container) {
   // sayfalara böl
   const usable = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
-  const titleBlock = doc.excerpt ? 0 : kunyeHeightMm(doc); // alıntı (resim) künyesiz
+  // alıntı (resim) künyesiz; telif ilk sayfanın altında yer tutar; güfte ve açıklama notanın ardından gelir
+  const rights = doc.excerpt ? { html: '', mm: 0 } : copyrightPrint(doc);
+  const titleBlock = doc.excerpt ? 0 : kunyeHeightMm(doc) + rights.mm;
+  if (!doc.excerpt) lines = [...lines, ...endBlocksPrint(doc)];
   const minGap = 3; // satırlar arası en az boşluk (mm)
   const pages = [];
   let page = { lines: [], used: titleBlock, first: true };
@@ -382,7 +385,8 @@ function paginate(doc, lines, container) {
     const content = pg.lines.reduce((a, l) => a + l.mm, 0);
     return pg.lines.length > 1 ? Math.max(minGap, Math.min(14, (avail - content) / (pg.lines.length - 1))) : minGap;
   };
-  const gaps = pages.map(gapOf);
+  // eser sonu yazısı olan sayfada notalar yayılmaz (yazı notanın hemen ardından gelsin)
+  const gaps = pages.map((pg, pi) => (pg.lines.some(l => l.end) ? Math.min(gapOf(pg, pi), 8) : gapOf(pg, pi)));
   if (pages.length > 1) gaps[gaps.length - 1] = Math.min(gaps[gaps.length - 1], Math.max(...gaps.slice(0, -1)));
   else if (pages[0].lines.reduce((a, l) => a + l.mm, 0) / (usable - titleBlock) < 0.6) gaps[0] = Math.min(gaps[0], 8);
   const partLabel = doc.partLabel ? `<div class="printpart">${escHtml(doc.partLabel)}</div>` : '';
@@ -393,8 +397,10 @@ function paginate(doc, lines, container) {
     if (pg.first && !doc.excerpt) html += partLabel + kunyeHtml(doc, 'printhead kunye');
     else if (partLabel && !doc.excerpt) html += partLabel; // parti nüshasında her sayfanın köşesinde partinin adı
     pg.lines.forEach((l, k) => {
+      if (l.end) { html += `<div class="printendwrap" style="margin-top:${k && !pg.lines[k - 1].end ? Math.max(gap, 6).toFixed(2) : 0}mm">${l.html}</div>`; return; }
       html += `<svg class="printsvg printline" xmlns="http://www.w3.org/2000/svg" viewBox="${f3(l.x0)} ${l.y0.toFixed(3)} ${f3(l.w)} ${l.h.toFixed(3)}" width="${PAGE_W_MM}mm" height="${l.mm.toFixed(2)}mm" style="margin-top:${k ? gap.toFixed(2) : 0}mm">${l.svg}</svg>`;
     });
+    if (pi === 0 && rights.html) html += rights.html;
     if (pages.length > 1 && !doc.excerpt) html += `<footer class="printfoot">${pi + 1} / ${pages.length}</footer>`;
     html += `</section>`;
   });
