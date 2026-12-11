@@ -9,6 +9,7 @@ import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, 
 import { partOf, partName, staffRows } from './parts.js';
 import { chordDisplay } from './chords.js';
 import { USER_CLEFS } from './userclefs.js';
+import { COMPOSER_CLEFS } from './composerclefs.js';
 import { drawKind } from './clefdraw.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
@@ -158,6 +159,7 @@ export function dropRedundantStems(doc) {
 
 /** Bir satırdaki tüm sembollerin geometrisi (kirişler dahil). */
 export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
+  useClefStyle(doc);
   const geoms = new Map();
   let zoneHere = null; // satır başı alanları bir kez
   const syms = staffSymbols(doc, staffIndex);
@@ -873,14 +875,26 @@ const C_CLEF_Y = { alto: 2, tenor: 1 };
 let customClefs = { ...USER_CLEFS };
 /** Anahtar çizimlerini değiştir ({ treble|bass|c|perc: { d, box } }); boş tür yerleşik çizime döner */
 export function setCustomClefs(map) { customClefs = { ...USER_CLEFS, ...(map || {}) }; }
+// eserin anahtar stili (doc.clefStyle): yok = el çizimi anahtarlar, 'printed' = basılı (yerleşik) anahtarlar,
+// besteci kimliği (COMPOSER_CLEFS) = o bestecinin el yazması sol anahtarı (öteki anahtarlar el çizimi kalır)
+export const CLEF_STYLES = [{ id: '', name: 'El çizimi (varsayılan)' }, { id: 'printed', name: 'Basılı' },
+  ...COMPOSER_CLEFS.map(c => ({ id: c.id, name: c.name, work: c.work, source: c.source, license: c.license }))];
+const COMPOSER_BY_ID = new Map(COMPOSER_CLEFS.map(c => [c.id, c]));
+let clefStyle = '';
+/** Çizimden önce eserin anahtar stilini seç (renderSheet ve layoutStaff çağırır) */
+export function useClefStyle(doc) { clefStyle = (doc && doc.clefStyle) || ''; }
 /** Elle çizilmiş anahtarın şekli ve dikey kayması (tenor do anahtarı alto çiziminden bir çizgi yukarı) */
 export function customClef(clef) {
-  const c = customClefs[drawKind(clef)];
+  if (clefStyle === 'printed') return null;
+  const kind = drawKind(clef);
+  const comp = kind === 'treble' && COMPOSER_BY_ID.get(clefStyle);
+  if (comp) return { d: comp.d, box: comp.box, evenodd: true, dy: 0 };
+  const c = customClefs[kind];
   return c && c.d ? { ...c, dy: clef === 'tenor' ? -1 : 0 } : null;
 }
 function clefSvg(clef, x) {
   const cc = customClef(clef);
-  if (cc) return `<path transform="translate(${f(x)} ${f(cc.dy)})" d="${cc.d}" fill="currentColor"/>`;
+  if (cc) return `<path transform="translate(${f(x)} ${f(cc.dy)})" d="${cc.d}" fill="currentColor"${cc.evenodd ? ' fill-rule="evenodd"' : ''}/>`;
   return builtinClefSvg(clef, x);
 }
 /** Uygulamanın yerleşik (kodla çizilmiş) anahtarı */
@@ -987,6 +1001,7 @@ function systemBracketsSvg(doc, joined) {
 }
 
 export function renderSheet(doc, widthSpaces, opts = {}) {
+  useClefStyle(doc);
   let out = '', heads = '';
   // görünür pencere (porte aralığı): yalnız bu aralıktaki semboller çizilir; geometri yine bütün eser için hesaplanır
   const view = opts.view || null;

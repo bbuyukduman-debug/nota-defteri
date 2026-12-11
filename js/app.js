@@ -3,7 +3,7 @@
 import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, soundingMidi, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
-import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP } from './render.js';
+import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg, ORN_AUX } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
@@ -3221,6 +3221,7 @@ function syncMenu() {
   $('fixedSpacing').checked = settings.fixedSpacing;
   $('courtesy').checked = !!doc.courtesy;
   $('verseNums').checked = !!doc.verseNums;
+  $('clefStyle').value = CLEF_STYLES.some(c => c.id === doc.clefStyle) ? doc.clefStyle : '';
   $('sound').checked = settings.sound;
   $('metronome').checked = !!settings.metronome;
   $('countIn').checked = !!settings.countIn;
@@ -3242,6 +3243,16 @@ $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').t
 $('startLibrary').onchange = () => { settings.startLibrary = $('startLibrary').checked; saveSettings(); };
 $('showKunye').onchange = () => { settings.showKunye = $('showKunye').checked; saveSettings(); render(); };
 $('showInk').onchange = () => { settings.showInk = $('showInk').checked; saveSettings(); render(); };
+// anahtar stili (esere kaydedilir): el çizimi, basılı ya da bir bestecinin el yazması sol anahtarı
+$('clefStyle').innerHTML = CLEF_STYLES.map(c => `<option value="${c.id}">${c.name}</option>`).join('');
+$('clefStyle').onchange = () => {
+  pushUndo();
+  const v = $('clefStyle').value;
+  if (v) doc.clefStyle = v; else delete doc.clefStyle;
+  changed();
+  const c = CLEF_STYLES.find(x => x.id === v);
+  if (c && c.work) toast(`${c.name} el yazmasından: ${c.work}`);
+};
 $('courtesy').onchange = () => { pushUndo(); if ($('courtesy').checked) doc.courtesy = true; else delete doc.courtesy; changed(); };
 $('autoBars').onchange = () => { settings.autoBars = $('autoBars').checked; saveSettings(); pushUndo(); changed(); };
 // açılınca yalnız bundan sonra değişen satırlar dizilir; bütün eser için "Aralıkları düzelt"
