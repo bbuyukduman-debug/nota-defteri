@@ -2332,7 +2332,7 @@ $('lyricApply').onclick = () => {
 };
 // ---------- Söz: iki yöntem ----------
 //  kalem (pen): satırın sözü bir kerede yazılır (S Pen ile metne dönüştürme), heceler başladıkları notaya
-//               dokunularak yerleştirilir; aradaki notalar önceki heceyi uzatır (melisma), "Saz" ile söz kesilir
+//               dokunularak yerleştirilir; aradaki notalar önceki heceyi uzatır (melisma), "Saz" notaya SAZ yazar ve sonraki heceye kadar çizgiyle sürer
 //  klavye (key): notanın altındaki kutuya hece yazılır; boşluk → sonraki nota, tire → heceyi bir nota uzat
 let sozMode = null;      // null | 'pen' | 'key'
 let sozPen = null;       // { lyr: Map(id → söz), items: [{id, gap}], staff, gapNext }
@@ -2469,7 +2469,7 @@ function sozPenUpdate() {
   const placed = Math.min(k, syls.length);
   $('lyricBarChips').innerHTML = syls.map((u, i) => `<span class="${i < placed ? 'done' : i === placed ? 'next' : ''}">${escapeHtml(u.text)}</span>`).join('');
   $('lyricBarInfo').textContent = !syls.length ? 'Satırın sözünü yazın; ilk hece dokunduğunuz notaya gelir.'
-    : sozPen.gapNext ? 'Sözün kesileceği (sazın başladığı) notaya dokunun'
+    : sozPen.gapNext ? 'Sazın başladığı notaya dokunun (SAZ yazılır)'
     : placed < syls.length ? `Sıradaki: ${syls[placed].text} — başladığı notaya dokunun`
     : 'Bütün heceler yerleşti. Sözü sürdürebilir ya da Tamam diyebilirsiniz.';
   $('lyricBarBack').disabled = sozPen.items.length < 2 && !sozPen.gapNext;

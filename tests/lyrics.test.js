@@ -42,7 +42,9 @@ check('mevcut söz', existingUnits(lyricTargets(d, 'a')).length, 1);
   applyPlacements(m, [{ id: 'f', syl: syl('CA') }, { id: 'i', syl: syl('BA') }]);
   check('yerleştirme: araya sus girince uzatma biter', L(), 'SA NA GON _ _ CA _ . BA .');
   applyPlacements(m, [{ id: 'c', syl: syl('LAR') }, { id: 'd', gap: true }, { id: 'i', syl: syl('BA') }]);
-  check('yerleştirme: saz (ara) sonrası sözsüz', L(), 'SA NA LAR . . . . . BA .');
+  check('yerleştirme: saz (ara) SAZ yazar, sus dahil uzatma çizgisiyle sürer', L(), 'SA NA LAR SAZ _ _ _ _ BA .');
+  applyPlacements(m, [{ id: 'c', syl: syl('LAR') }, { id: 'd', gap: true }]);
+  check('yerleştirme: son öğe saz ise yalnız o nota', L(), 'SA NA LAR SAZ _ _ _ _ BA .');
   // klavye: boşluk sonraki nota, tire uzatma
   ids.forEach(id => { delete m.symbols.find(s => s.id === id).lyric; });
   let cur = 'a';

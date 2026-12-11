@@ -131,7 +131,8 @@ export function verseStarts(doc) {
 /**
  * Dokunarak yerleştirme. items: sırayla { id, syl: {text, hyphen} } (hece o notada başlar) ya da { id, gap: true }
  * (söz o notada kesilir, saz). Hece notasına yazılır; sonraki öğenin notasına kadarki notalar heceyi uzatır
- * (araya sus girerse uzatma orada biter); ara öğesinden sonraki notalar sözsüz kalır. Son öğeden sonrasına dokunulmaz.
+ * (araya sus girerse uzatma orada biter); ara öğesinin notasına "SAZ" yazılır, sonraki öğeye kadarki notalar onu
+ * uzatma çizgisiyle sürdürür (suslardan geçerek). Son öğeden sonrasına dokunulmaz.
  */
 export function applyPlacements(doc, items, v = 1) {
   const seq = lyricSeq(doc);
@@ -141,15 +142,15 @@ export function applyPlacements(doc, items, v = 1) {
   its.forEach((it, k) => {
     const i = idx.get(it.id);
     const end = k + 1 < its.length ? Math.max(i + 1, idx.get(its[k + 1].id)) : i + 1;
-    let silent = !!it.gap;
+    let silent = false;
     for (let t = i; t < end; t++) {
       const n = seq[t];
       if (t === i) {
-        setLyric(n, v, it.gap ? null : { text: it.syl.text, hyphen: !!it.syl.hyphen });
+        setLyric(n, v, it.gap ? { text: SAZ_TEXT, hyphen: false } : { text: it.syl.text, hyphen: !!it.syl.hyphen });
         continue;
       }
       const a = readKey(seq[t - 1]), b = readKey(n);
-      if (!silent && rests.some(r => r > a && r < b)) silent = true;
+      if (!it.gap && !silent && rests.some(r => r > a && r < b)) silent = true; // SAZ çizgisi suslardan geçer
       setLyric(n, v, silent ? null : { cont: true });
     }
   });
