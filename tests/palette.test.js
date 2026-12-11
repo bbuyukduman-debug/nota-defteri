@@ -1,5 +1,5 @@
 // İşaret paleti: öğeler mevcut sembol türlerine dönüşür; artikülasyon notaya iliştirilir.
-import { PALETTE_TABS, paletteItem, applyMark, articToNotes, snapX, noteNear } from '../js/palette.js';
+import { PALETTE_TABS, paletteItem, applyMark, articToNotes, ornToNotes, snapX, noteNear } from '../js/palette.js';
 import { DYNAMICS } from '../js/model.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -11,7 +11,7 @@ const mk = () => ({ nextId: 10, symbols: [
 const nid = d => () => 's' + (d.nextId++);
 const find = (tab, pred) => PALETTE_TABS.find(t => t.id === tab).items.find(pred);
 
-check('sekmeler', PALETTE_TABS.map(t => t.id), ['dyn', 'artic', 'chord', 'tempo', 'part', 'more']);
+check('sekmeler', PALETTE_TABS.map(t => t.id), ['dyn', 'artic', 'orn', 'chord', 'tempo', 'part', 'more']);
 const keys = PALETTE_TABS.flatMap(t => t.items.map(i => i.key));
 check('anahtarlar tekil', keys.filter((k, i) => keys.indexOf(k) !== i), []);
 check('anahtarla bulunur', paletteItem(keys[3]).key, keys[3]);
@@ -62,6 +62,24 @@ d = mk();
 check('kemente ekle', [articToNotes(d, ['n1', 'n2', 'r1'], 'staccato'), d.symbols[0].artic, d.symbols[1].artic, d.symbols[2].artic], [2, ['staccato'], ['staccato'], undefined]);
 check('hepsinde varsa kaldır', [articToNotes(d, ['n1', 'n2'], 'staccato'), d.symbols[0].artic, d.symbols[1].artic], [2, undefined, undefined]);
 check('notasız seçim', articToNotes(mk(), ['r1'], 'accent'), 0);
+
+
+// süsleme sekmesi: notaya iliştirilir; aynısı kaldırır, başkası yerini alır, yardımcı ses arızası yeri varsa kalır
+check('süslemeler', PALETTE_TABS.find(t => t.id === 'orn').items.map(i => i.orn), ['trill', 'mordent', 'mordentLower', 'turn']);
+d = mk();
+r = applyMark(d, find('orn', i => i.orn === 'trill'), { staff: 0, x: 10.3 }, nid(d));
+check('tril kondu', [r.ok, r.removed, d.symbols[0].orn], [true, false, 'trill']);
+d.symbols[0].ornAcc = { up: 'sharp' };
+applyMark(d, find('orn', i => i.orn === 'turn'), { staff: 0, x: 10 }, nid(d));
+check('grupetto trilin yerine, üst arıza kalır', [d.symbols[0].orn, d.symbols[0].ornAcc], ['turn', { up: 'sharp' }]);
+applyMark(d, find('orn', i => i.orn === 'mordentLower'), { staff: 0, x: 10 }, nid(d));
+check('ters mordanda üst arıza düşer', [d.symbols[0].orn, d.symbols[0].ornAcc], ['mordentLower', undefined]);
+r = applyMark(d, find('orn', i => i.orn === 'mordentLower'), { staff: 0, x: 10 }, nid(d));
+check('aynısı kaldırır (süsleme)', [r.removed, 'orn' in d.symbols[0]], [true, false]);
+check('notasız yere süsleme konmaz', applyMark(mk(), find('orn', i => i.orn === 'trill'), { staff: 0, x: 30 }, () => 'x').ok, false);
+d = mk();
+check('kemente süsleme', [ornToNotes(d, ['n1', 'n2', 'r1'], 'mordent'), d.symbols.map(s => s.orn)], [2, ['mordent', 'mordent', undefined]]);
+check('hepsinde varsa süsleme kalkar', [ornToNotes(d, ['n1', 'n2'], 'mordent'), d.symbols.map(s => s.orn)], [2, [undefined, undefined, undefined]]);
 
 console.log(`İşaret paleti: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

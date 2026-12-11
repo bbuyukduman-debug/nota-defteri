@@ -37,7 +37,7 @@ import { penButtonErase, freshEvents, seenFrom } from './input.js';
 import { isChordText } from './chords.js';
 import { createPenScratch, penFor, PENS } from './penscratch.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
-import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
+import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, ornToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
@@ -2888,11 +2888,17 @@ function renderPalette() {
   const tab = PALETTE_TABS.find(t => t.id === palTab);
   $('palItems').innerHTML = tab.items.map(it => {
     const cls = [it.dyn ? 'dyn' : '', it.key === palArmed ? 'armed' : ''].filter(Boolean).join(' ');
-    return `<button type="button" data-pal="${it.key}"${cls ? ` class="${cls}"` : ''}>${esc(it.label)}</button>`;
+    const ico = it.kind === 'orn' ? `<svg class="palorn" viewBox="-0.2 -1.8 ${ORN_W[it.orn] + 0.4} 2.2" width="${Math.round((ORN_W[it.orn] + 0.4) * 11)}" height="26" aria-hidden="true"><path transform="scale(0.004 -0.004)" d="${ORN_GLYPHS[it.orn]}" fill="currentColor"/></svg>` : '';
+    return `<button type="button" data-pal="${it.key}"${cls ? ` class="${cls}"` : ''}>${ico}${esc(it.label)}</button>`;
   }).join('');
+  // ipucu listenin sonunda, öğelerle birlikte kayar: dar ekranda listeye yer kalsın
   const it = palArmed && paletteItem(palArmed);
-  $('palHint').textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
+  const hint = document.createElement('div');
+  hint.className = 'palhint';
+  $('palItems').appendChild(hint);
+  hint.textContent = it ? `“${it.label}” seçili: porteye dokundukça konur. Bitirmek için yeniden dokunun.`
     : palTab === 'artic' ? 'Notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Kement seçimi varken dokunmak hepsine ekler.'
+    : palTab === 'orn' ? 'Süslemeyi notanın üstüne sürükleyin ya da dokunup notaya dokunun; yeniden bırakmak kaldırır. Yardımcı sesin arızası için işaretin üstüne (alt ses: altına) kalemle arıza yazın ya da Seç modunda notaya dokunun. Kement seçimi varken dokunmak hepsine koyar.'
     : palTab === 'chord' ? 'Akoru başladığı notanın üstüne sürükleyin ya da dokunup porteye dokunun. Başka bir akor için porte üstüne uzun basıp yazın (ör. F#m7b5, Bb/D) ve Akor düğmesini açın.'
     : palTab === 'more' ? 'Glissando ve portamento başladığı notaya, arpej akora bırakılır; yeniden bırakmak kaldırır. 8va ve pedal çizgileri Seç modunda uçlarından uzatılır. Ölçü tekrarı boş ölçüye konur.'
     : 'Porteye sürükleyin ya da dokunup porteye dokunun.';
@@ -2909,6 +2915,7 @@ $('palTabs').addEventListener('click', e => {
   if (!b) return;
   palTab = b.dataset.paltab; store.set('nd.palTab', palTab);
   renderPalette();
+  $('palItems').scrollTop = 0;
 });
 /** Palet öğesini porte noktasına koy (sayfa koordinatı); başarılıysa true */
 function placeMark(item, pt) {
@@ -2917,7 +2924,7 @@ function placeMark(item, pt) {
   const { staff, lp, hit } = hitTest(pt);
   if (lp.x < CLEF_END) { toast('İşareti ölçülerin içine koyun'); return false; }
   const at = { staff, x: lp.x, start: musicStartOf(staff), note: hit && hit.g.sym.type === 'note' ? hit.g.sym : null };
-  if (item.kind === 'artic' || item.kind === 'flag') {
+  if (item.kind === 'artic' || item.kind === 'flag' || item.kind === 'orn') {
     const n = at.note || markNoteNear(doc, staff, lp.x);
     if (!n) { toast('Bu işareti bir notanın üstüne bırakın'); return false; }
     at.note = n;
@@ -2931,30 +2938,67 @@ function placeMark(item, pt) {
     : r.removed ? `${name} kaldırıldı` : `${name} eklendi`));
   return true;
 }
-// öğeye dokunma = seç/bırak; sürükleme = porteye bırak
-let palDrag = null;
+// öğeye dokunma = seç/bırak; yana sürükleme = porteye bırak; dikey sürükleme = listeyi kaydır.
+// Liste touch-action: none olduğundan (sürükleyip bırakma kalemle de çalışsın diye) tarayıcı kaydırmaz:
+// kalemle de parmakla da kaydırmayı burada elle yaparız (bırakınca kısa bir süzülmeyle).
+let palDrag = null, palFling = 0;
 $('palItems').addEventListener('pointerdown', e => {
+  if (e.button > 0) return;
   const b = e.target.closest('[data-pal]');
-  if (!b) return;
+  const list = $('palItems');
   e.preventDefault();
-  try { b.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
-  palDrag = { id: e.pointerId, key: b.dataset.pal, x: e.clientX, y: e.clientY, moved: false };
+  cancelAnimationFrame(palFling);
+  try { list.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+  palDrag = { id: e.pointerId, key: b ? b.dataset.pal : null, x: e.clientX, y: e.clientY, moved: false, mode: null,
+    top0: list.scrollTop, vy: 0, ly: e.clientY, lt: e.timeStamp };
 });
 $('palItems').addEventListener('pointermove', e => {
   const d = palDrag;
   if (!d || e.pointerId !== d.id) return;
-  if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 10) return;
-  d.moved = true;
+  const list = $('palItems');
+  const dx = e.clientX - d.x, dy = e.clientY - d.y;
+  if (!d.mode) {
+    if (Math.hypot(dx, dy) < 10) return;
+    d.moved = true;
+    const canScroll = list.scrollHeight > list.clientHeight + 1;
+    d.mode = canScroll && Math.abs(dy) > Math.abs(dx) ? 'scroll' : 'drag';
+  }
+  if (d.mode === 'scroll') {
+    // kaydırırken paletin dışına (sola, porteye doğru) çıkılırsa öğe sürüklenmeye başlar
+    if (d.key && e.clientX < $('palette').getBoundingClientRect().left - 12) d.mode = 'drag';
+    else {
+      list.scrollTop = d.top0 - dy;
+      const dt = e.timeStamp - d.lt;
+      if (dt > 0) d.vy = 0.8 * ((e.clientY - d.ly) / dt) + 0.2 * d.vy;
+      d.ly = e.clientY; d.lt = e.timeStamp;
+      return;
+    }
+  }
+  if (!d.key) return;
   const g = $('palGhost');
   if (g.hidden) { g.textContent = paletteItem(d.key).label; g.hidden = false; }
   g.style.left = e.clientX + 'px'; g.style.top = e.clientY + 'px';
 });
+/** Kaydırma bırakılınca listeyi hızına göre bir süre daha kaydırır */
+function palFlingStart(vy) {
+  const list = $('palItems');
+  let v = Math.max(-4, Math.min(4, vy)), last = performance.now();
+  const step = now => {
+    const dt = Math.min(40, now - last); last = now;
+    list.scrollTop -= v * dt;
+    v *= Math.pow(0.995, dt);
+    if (Math.abs(v) > 0.02) palFling = requestAnimationFrame(step);
+  };
+  if (Math.abs(v) > 0.1) palFling = requestAnimationFrame(step);
+}
 function palDragEnd(e, cancel) {
   const d = palDrag;
   if (!d || e.pointerId !== d.id) return;
   palDrag = null;
   $('palGhost').hidden = true;
   if (cancel) return;
+  if (d.mode === 'scroll') { if (e.timeStamp - d.lt < 80) palFlingStart(d.vy); return; }
+  if (!d.key) return;
   const item = paletteItem(d.key);
   if (!d.moved) {
     // kement seçimi varken artikülasyona dokunmak: seçimin notalarına ekle/kaldır
@@ -2965,6 +3009,15 @@ function palDragEnd(e, cancel) {
       const n = articToNotes(doc, ids, item.artic);
       changed();
       toast(`${n} notada ${ARTIC_LABELS[item.artic]} değişti`);
+      return;
+    }
+    if (item.kind === 'orn' && mode === 'select' && multi.size) {
+      const ids = [...multi];
+      if (!doc.symbols.some(s => ids.includes(s.id) && s.type === 'note')) { toast('Seçimde nota yok'); return; }
+      pushUndo();
+      const n = ornToNotes(doc, ids, item.orn);
+      changed();
+      toast(`${n} notada ${item.name} değişti`);
       return;
     }
     palArmed = palArmed === d.key ? null : d.key;
