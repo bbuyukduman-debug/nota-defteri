@@ -272,11 +272,25 @@ export function joinPenSkips(strokes, maxGap = 50, maxDist = 0.3) {
   const out = [];
   for (const s of strokes) {
     const prev = out[out.length - 1];
-    if (prev && s.pts.length && prev.pts.length && s.t0 - prev.t1 <= maxGap && s.t0 >= prev.t0) {
+    if (prev && s.pts.length && prev.pts.length && s.t0 - prev.t1 <= Math.max(maxGap, 80) && s.t0 >= prev.t0) {
       const a = prev.pts[prev.pts.length - 1], b = s.pts[0];
       // hızlı çekilen çizgide kalem kopukluk süresince yol almıştır: izin verilen boşluk hızla büyür
-      const v = len(prev.pts) / Math.max(1, prev.t1 - prev.t0), lim = Math.min(0.8, Math.max(maxDist, 1.5 * v * Math.max(0, s.t0 - prev.t1)));
-      if (Math.hypot(a.x - b.x, a.y - b.y) <= lim) { out[out.length - 1] = { ...prev, pts: prev.pts.concat(s.pts), t1: s.t1 }; continue; }
+      const v = len(prev.pts) / Math.max(1, prev.t1 - (prev.vt0 || prev.t0)), lim = Math.min(0.8, Math.max(maxDist, 1.5 * v * Math.max(0, s.t0 - prev.t1)));
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      // kalem havada aynı yönde sürüp gitmişse (çizginin sonu, sıçrama ve yeni çizginin başı aynı doğrultuda) daha uzun
+      // kopukluk da birleşir (veri toplama K-3RJY 11.12: Android'de sapın ortası 1,5 aralık kopuyor, sap "nokta" sanılıyordu)
+      const along = () => {
+        if (prev.pts.length < 3 || s.pts.length < 3 || d < 1e-6) return false;
+        const p0 = prev.pts[prev.pts.length - 3], s2 = s.pts[2];
+        const u = { x: a.x - p0.x, y: a.y - p0.y }, j = { x: b.x - a.x, y: b.y - a.y }, w = { x: s2.x - b.x, y: s2.y - b.y };
+        const cos = (m, n) => (m.x * n.x + m.y * n.y) / (Math.hypot(m.x, m.y) * Math.hypot(n.x, n.y) || 1);
+        return s.t0 - prev.t1 <= 60 && d <= Math.min(1.8, 1.5 * v * Math.max(0, s.t0 - prev.t1)) && cos(u, j) >= 0.8 && cos(j, w) >= 0.8;
+      };
+      // kalemin değip kalktığı noktacık, hemen aynı yerden başlayan çizginin başıdır (biraz daha uzun ara da olsa)
+      const landing = len(prev.pts) < 0.15 && d <= 0.2 && s.t0 - prev.t1 <= 80;
+      // (başlangıç zamanı noktacığınki kalır; hız çizginin kendi süresinden ölçülür)
+      if (landing) { out[out.length - 1] = { ...s, t0: prev.t0, vt0: s.t0, pts: prev.pts.concat(s.pts) }; continue; }
+      if ((d <= lim || along()) && s.t0 - prev.t1 <= maxGap) { out[out.length - 1] = { ...prev, pts: prev.pts.concat(s.pts), t1: s.t1 }; continue; }
     }
     out.push(s);
   }
@@ -1738,8 +1752,11 @@ function lineEnds(p) {
 function stemFits(stem, head, tol = 0.6) {
   const sx = (stem.box.minX + stem.box.maxX) / 2;
   const hb = head.box;
+  // sağa yatık çekilmiş yukarı sapta başa değen alt uç belirleyicidir (veri toplama K-3RJY 11.12: ikilik birlik sanılıyordu)
+  const bot = stem.box.w > 0.5 && stem.pts && stem.pts.length ? stem.pts.reduce((m, q) => (q.y > m.y ? q : m)) : null;
+  const ux = bot && bot.x < sx ? bot.x : sx;
   const up = stem.box.maxY >= hb.minY - 0.5 && stem.box.maxY <= hb.maxY + tol && stem.box.minY < hb.minY - 1.2 &&
-    sx >= hb.cx - 0.15 && sx <= hb.maxX + tol;
+    ux >= hb.cx - 0.15 && ux <= hb.maxX + tol;
   if (up) return 'up';
   const down = stem.box.minY <= hb.maxY + 0.5 && stem.box.minY >= hb.minY - tol && stem.box.maxY > hb.maxY + 1.2 &&
     sx >= hb.minX - tol && sx <= hb.cx + 0.15;
@@ -2523,14 +2540,18 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     }
     // sapı olmayan (dikey çizgisiz) şekil arıza olamaz: bütün AEU/Batı arızalarında sap var
     const stemless = !prims.some(p => p.kind === 'vline' || p.stem || (p.kind === 'short' && p.box.h >= 0.9));
-    const zz = strokes.length === 1 ? zigzagTurns(resample(strokes[0], 0.1), 0.15) : { n: 0, span: 0 };
-    const zigzag = strokes.length === 1 && gbox.h >= 1.4 * gbox.w && zz.n >= 3;
+    // kalemin değip kalkmasından kalan noktacıklar sayılmaz: tek asıl hamle de zikzak sayılır
+    const mainSt = strokes.filter(st => { const b = bbox(st); return Math.max(b.w, b.h) >= 0.2; });
+    const zz = mainSt.length === 1 ? zigzagTurns(resample(mainSt[0], 0.1), 0.15) : { n: 0, span: 0 };
+    const zigzag = mainSt.length === 1 && gbox.h >= 1.4 * gbox.w && zz.n >= 3;
     // tek hamle, boydan boya zikzak → dörtlük sus. Sekizlik susun dönüşleri yalnız tepedeki kancada toplanır.
     const tallZig = zz.n >= 3 && zz.span >= 0.5 * gbox.h && gbox.h >= 0.8 * gbox.w;
     if (((zigzag && gbox.h >= 1.8 * gbox.w) || tallZig) && rest && rest.name !== 'qrest') { const q = pd.recognize(strokes, ['qrest']); if (q && q.score < PD_THRESHOLD * 1.5 && q.score < rest.score * 1.6) rest = q; }
     // birden çok ayrı kanca + tek uzun çizgi: kollu sus (arızanın çizgileri sapı keser, yapısal tanınır)
     const hooked = hooks >= 2 && rest && rest.name !== 'qrest';
-    if (acc && !acc.structural && rest && rest.score < PD_THRESHOLD * 1.3 && ((stemless && rest.score <= acc.score * 1.15) || zigzag || hooked)) pres = { ...rest, kind: 'rest' };
+    // sapsız, boydan boya zikzaklı iri dörtlük sus arıza değildir (veri toplama K-3RJY 11.12 ve K-FV6E: büyük mücenneb bemolü/diyez sanılıyordu)
+    const bigZigRest = stemless && tallZig && gbox.h >= 3 && rest && rest.name === 'qrest' && rest.score < PD_THRESHOLD * 1.08;
+    if (acc && !acc.structural && rest && rest.score < PD_THRESHOLD * 1.3 && ((stemless && rest.score <= acc.score * 1.15) || zigzag || hooked || bigZigRest)) pres = { ...rest, kind: 'rest' };
     else if (zigzag && !acc && rest && rest.name === 'qrest') pres = { ...rest, kind: 'rest' };
     else if (acc && (acc.structural || !rest || acc.score <= rest.score)) pres = { ...acc, kind: 'acc' };
     else if (rest && rest.score < PD_THRESHOLD) pres = { ...rest, kind: 'rest' };

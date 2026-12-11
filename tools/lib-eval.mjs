@@ -120,7 +120,7 @@ if (DUMP) {
   raw.forEach((s, i) => {
     if (!re.test(s.label)) return;
     const it = LIB_ITEMS.find(q => q.id === s.label), r = replay(s);
-    console.log(`${i} ${s.kind} ${s.label} canlı=${s.ok ? '✓' : '✗'}[${s.got}] yeniden=${it && libMatches(it, r) ? '✓' : '✗'} ${desc(r)}  çizgi=${s.strokes.length}`);
+    console.log(`${i} ${s.kind} ${s.label} canlı=${s.ok ? '✓' : '✗'}[${s.got}] yeniden=${it && libMatches(it, r) ? '✓' : '✗'} ${desc(r)}  çizgi=${s.strokes.length}${r.accSeen.length ? `  arıza görüldü: ${r.accSeen.join(',')}` : ''}`);
   });
   process.exit(0);
 }
