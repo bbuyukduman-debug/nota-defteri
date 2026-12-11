@@ -61,7 +61,7 @@ export const LIB_ITEMS = [
   ...[['8', 'Sekizlik sus'], ['q', 'Dörtlük sus'], ['h', 'İkilik sus'], ['w', 'Birlik sus'], ['16', 'Onaltılık sus'], ['32', 'Otuzikilik sus']]
     .map(([d, name]) => ({ id: 'r_' + d, cat: 'sus', name, rest: d, hint: d === 'w' ? '4. çizgiden (üstten 2.) sarkan dolu dikdörtgen' : d === 'h' ? '3. çizginin üstüne oturan dolu dikdörtgen' : '' })),
   // --- arızalar (notayla) ---
-  ...Object.entries(ACC_NAMES).map(([acc, name]) => ({ id: 'a_' + acc, cat: 'ariza', name: name + ' + nota', acc, hint: 'Arızayı ve sağına bir dörtlük nota yazın' })),
+  ...Object.entries(ACC_NAMES).map(([acc, name]) => ({ id: 'a_' + acc, cat: 'ariza', name: name + ' + nota', acc, hint: 'Arızayı VE hemen sağına bir dörtlük nota yazın (yalnız arıza yetmez)' })),
   // --- donanımlar (eserlerdeki sıklık sırasıyla) ---
   ...[[[4, 'b1'], [8, 'sharp']], [[4, 'b1']], [[4, 'b4'], [5, 'sharp']], [[4, 'b4'], [8, 'sharp'], [5, 'sharp']], [[4, 'flat']], [[4, 'flat'], [7, 'flat']],
     [[4, 'b1'], [6, 'b4']], [[4, 'b1'], [7, 'b1']], [[9, 'sharp'], [6, 'sharp']], [[8, 'sharp']]]

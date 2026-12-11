@@ -3823,6 +3823,8 @@ function libResult(syms) {
 async function wlibSave() {
   finalizeGroup();
   if (!wlib.strokes.length) { toast('Önce işareti yazın'); return; }
+  if (accWithoutNote(wlib.item) && !wlib.accWarned) { wlib.accWarned = true; toast('Arızanın sağına bir dörtlük nota da yazın, sonra kaydedin', true); return; }
+  wlib.accWarned = false;
   const it = wlib.item, syms = doc.symbols.map(s => JSON.parse(JSON.stringify(s)));
   const ok = libMatches(it, syms);
   const sample = { kind: 'lib', label: it.id, cat: it.cat, strokes: wlib.strokes, ok, got: describeResult(syms),
@@ -4025,17 +4027,23 @@ function veriGuided() {
     <div class="rbtns"><button id="vClear">Temizle</button><button id="vPause">Ara ver</button><button id="vNext" class="primary">Sonraki →</button></div>`);
   document.querySelector('#rhythmBar .rname').textContent = it.name;
   document.querySelector('#rhythmBar .rhint').textContent = (it.hint ? it.hint + ' — ' : '') + 'her zamanki gibi; notaları istediğiniz perdeye yazın';
-  veri.cleared = [];
+  veri.cleared = []; veri.accWarned = false;
   $('vClear').onclick = () => { finalizeGroup(); if (veri.strokes.length) veri.cleared.push(veri.strokes); veriBlank(); };
   $('vPause').onclick = () => pauseVeri();
   $('vNext').onclick = () => veriGuidedNext();
   veriBlank();
   veriBarTop();
 }
+/** Arıza örneği: arıza tanınıp notayı bekliyor ama nota yazılmamış */
+function accWithoutNote(it) {
+  return !!(it && it.acc) && pendingAcc.length > 0 && !doc.symbols.some(s => s.type === 'note');
+}
 function veriGuidedNext() {
   finalizeGroup();
   if (!veri.strokes.length) { toast('Önce işareti yazın'); return; }
   const g = veri.sess.guided, it = LIB_ITEMS.find(i => i.id === g.order[g.i]);
+  // arıza örneğinde yalnız arıza yazılıp nota unutulursa bir kez hatırlat (veri toplama K-BHZ3, K-FV6E, K-3RJY: arızalar notasız yazılmıştı)
+  if (accWithoutNote(it) && !veri.accWarned) { veri.accWarned = true; toast('Arızanın sağına bir dörtlük nota da yazın, sonra "Sonraki"ye basın', true); return; }
   const syms = doc.symbols.map(s => JSON.parse(JSON.stringify(s)));
   // yazım kütüphanesi örneğiyle aynı biçim (araçlar ikisini de okur); temizlenen denemeler de saklanır
   g.samples.push({ kind: 'lib', label: it.id, cat: it.cat, rep: g.i < Veri.GUIDED_IDS.length ? 1 : 2, strokes: veri.strokes, cleared: veri.cleared,
