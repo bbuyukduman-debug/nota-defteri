@@ -1099,7 +1099,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
     let h = `<g transform="translate(0 ${oy})" data-staff="${si}">`;
     // son satırın altına taşan güfte kıtaları da satır başının arkasında kalsın
     const headH = SYS_H + (si === lastRow && nVerses >= 2 ? (nVerses - 1) * VERSE_GAP + 0.6 : 0);
-    if (!doc.print) h += `<rect class="headbg" x="-0.2" y="${-STAFF_TOP}" width="${f(hEnd + 0.1)}" height="${f(headH)}"/>`;
+    if (!doc.print) h += `<rect class="headbg" style="--pp:url(#pp${si})" x="-0.2" y="${-STAFF_TOP}" width="${f(hEnd + 0.1)}" height="${f(headH)}"/>`;
     for (const l of staffLineYs(staff)) h += `<line class="staffline" x1="0.5" y1="${l}" x2="${f(hEnd + 0.1)}" y2="${l}"/>`;
     if (!doc.print) h += `<line class="staffline" x1="0.5" y1="0" x2="0.5" y2="4"/>`;
     h += `<g class="clef" data-staff="${si}">${clefSvg(hClef, 0.9)}</g>`;

@@ -35,6 +35,7 @@ import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase, freshEvents, seenFrom } from './input.js';
 import { isChordText } from './chords.js';
+import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureUrl, textureData, edgeShadow, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
@@ -61,7 +62,7 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false }, store.get('nd.settings', {}));
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -301,7 +302,8 @@ async function printPiece(d) {
   pdfBusy = true;
   try {
     toast('PDF hazırlanıyor…');
-    const blob = await makePdf(d, $('print'), (i, n) => { if (n > 1) toast(`PDF hazırlanıyor… sayfa ${i + 1} / ${n}`); });
+    const paper = settings.paperPdf && settings.paper !== DEFAULT_PAPER ? themeById(settings.paper) : null;
+    const blob = await makePdf(d, $('print'), (i, n) => { if (n > 1) toast(`PDF hazırlanıyor… sayfa ${i + 1} / ${n}`); }, paper);
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
     a.download = ((d.title || 'nota') + (d.partLabel ? ' - ' + d.partLabel : '')).replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
@@ -444,8 +446,33 @@ function headerPoint(lp, staff) {
   if (z && off > 0 && lp.x - off < z.musicStart) return { x: lp.x - off, y: lp.y, header: true };
   return lp;
 }
+// Dönem kâğıdı: satır başı kayan notaları örten dolu bir dikdörtgendir; dokusu kâğıtla kesintisiz görünsün diye
+// her porte için, kâğıdın (kaydırmayla birlikte kayan) dokusuna hizalı bir SVG deseni kurulur.
+let paperPat = null; // { key, defs }
+function syncPaperPatterns() {
+  const root = document.documentElement;
+  if (!root.dataset.tex) { if (paperPat) { paperPat.defs.remove(); paperPat = null; } return; }
+  const t = themeById(settings.paper), T = PAPER_TILE / S();
+  const key = `${t.id}|${T}`;
+  if (!paperPat || paperPat.key !== key) {
+    if (paperPat) paperPat.defs.remove();
+    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
+    defs.innerHTML = `<pattern id="ppBase" patternUnits="userSpaceOnUse" width="${T}" height="${T}"><rect width="${T}" height="${T}" fill="${themeColors(t).paper}"/>` +
+      `<image href="${textureData(t)}" width="${T}" height="${T}" preserveAspectRatio="none"/></pattern>`;
+    svg.insertBefore(defs, svg.firstChild);
+    paperPat = { key, defs, staffs: new Map() };
+  }
+  const off = scrollOffset(), mt = (svg.offsetTop || 0) / S(); // svg'nin kâğıttaki yeri (üst boşluk)
+  for (const g of headsG.querySelectorAll(':scope > g[data-staff]')) {
+    const si = g.dataset.staff, m = /translate\(0 ([-\d.e]+)\)/.exec(g.getAttribute('transform') || ''), oy = m ? +m[1] : 0;
+    let p = paperPat.staffs.get(si);
+    if (!p) { p = document.createElementNS('http://www.w3.org/2000/svg', 'pattern'); p.id = 'pp' + si; p.setAttribute('href', '#ppBase'); paperPat.defs.appendChild(p); paperPat.staffs.set(si, p); }
+    p.setAttribute('patternTransform', `translate(${-off} ${-(oy + mt)})`);
+  }
+}
 function updateHeads() {
   headsG.setAttribute('transform', `translate(${scrollOffset()} 0)`);
+  syncPaperPatterns();
   svg.classList.toggle('scrolled', sheet.scrollLeft > 0);
   // yalnız görünen kısım çizilir: görünüm çizilmiş pencerenin kıyısına yaklaştıysa yeniden çiz;
   // tek portede görünen yerde anahtar ya da donanım değiştiyse satır başını da
@@ -613,6 +640,7 @@ function render(viewOnly = false) {
   }
   musicG.innerHTML = barSelSvg() + res.svg + extra + loopBandSvg();
   headsG.innerHTML = res.heads;
+  syncPaperPatterns();
   updateHeads();
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
@@ -4249,7 +4277,39 @@ function applyTheme() {
   $('themeBtn').title = dark ? 'Gündüz moduna geç' : 'Gece moduna geç';
   document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#1f1d1a' : '#f6f2e8');
   $('theme').value = settings.theme;
+  const t = applyPaperTheme(document.documentElement, settings.paper, dark);
+  syncPaperPatterns();
+  $('lookCur').textContent = t.id === DEFAULT_PAPER ? 'Rönesans, Barok, Klasik, Romantik, Çağdaş' : `${t.name} (${t.era})`;
+  if ($('lookDlg').open) renderLook();
 }
+
+// ---------- Görünüm: dönem kâğıdı ----------
+// Her kart açık eserin ilk satırını o dönemin kâğıdına ve mürekkebine çizer (gece modunda koyu eşiyle).
+function lookPreviewSvg() {
+  try {
+    const r = renderSheet(migrate(JSON.parse(JSON.stringify(doc))), 40, {});
+    return `<svg class="printsvg" viewBox="0 -0.4 40 11" preserveAspectRatio="xMinYMid slice" aria-hidden="true">${r.staffSvgs[0] || ''}${r.staffHeads[0] || ''}</svg>`;
+  } catch { return ''; }
+}
+function renderLook() {
+  const svg = lookPreviewSvg(), title = doc.title || 'Adsız';
+  const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
+  $('lookGrid').innerHTML = PAPER_THEMES.map(t => {
+    const c = themeColors(t); // kartlar her zaman gündüz görünümünü gösterir
+    const edge = edgeShadow(t).replace(/(\d+)px/, (_, n) => Math.round(n / 3) + 'px');
+    const style = `--paper:${c.paper};--ink:${c.ink};--staff:${c.staff};background-color:${c.paper};color:${c.ink};background-image:${textureUrl(t).replace(/"/g, "'")};box-shadow:${edge};${c.rubric ? `--lrub:${c.rubric};` : ''}`;
+    return `<button type="button" class="lookcard${settings.paper === t.id ? ' on' : ''}" data-paper="${t.id}" aria-pressed="${settings.paper === t.id}">
+      <span class="lpaper" style="${style}"><span class="lt">${esc(title)}</span>${svg}</span>
+      <span class="lname">${t.name}<span class="era">${t.era}</span><small>${t.desc}</small></span></button>`;
+  }).join('');
+  for (const b of $('lookGrid').querySelectorAll('.lookcard')) b.onclick = () => {
+    settings.paper = b.dataset.paper; saveSettings(); applyTheme();
+    toast(`Kâğıt: ${themeById(settings.paper).name}` + (effectiveDark() ? ' (gece modunda görünmez, gündüze geçince uygulanır)' : ''));
+  };
+  $('paperPdf').checked = !!settings.paperPdf;
+}
+$('lookBtn').onclick = () => { $('menu').close(); renderLook(); $('lookDlg').showModal(); };
+$('paperPdf').onchange = () => { settings.paperPdf = $('paperPdf').checked; saveSettings(); };
 $('graceBtn').onclick = () => {
   finalizeGroup();
   if (sozMode) setSozMode(null);
