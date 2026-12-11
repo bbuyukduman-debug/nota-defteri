@@ -8,7 +8,7 @@ import { textureSvg, themeColors, TILE } from './themes.js';
 const DPI = 300;
 const PAGE_W_MM = 210, PAGE_H_MM = 297;
 const PX_W = Math.round(PAGE_W_MM / 25.4 * DPI), PX_H = Math.round(PAGE_H_MM / 25.4 * DPI);
-const SVG_PROPS = ['fill', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap',
+const SVG_PROPS = ['fill', 'fill-rule', 'fill-opacity', 'stroke', 'stroke-width', 'stroke-opacity', 'stroke-dasharray', 'stroke-linecap',
   'stroke-linejoin', 'opacity', 'font-family', 'font-size', 'font-style', 'font-weight', 'display', 'visibility', 'color'];
 
 /** Biçim sayfasındaki (CSS) görünümü SVG'nin içine yaz: resim olarak çizilen SVG belgenin CSS'ini görmez */
