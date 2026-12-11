@@ -35,7 +35,8 @@ import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase, freshEvents, seenFrom } from './input.js';
 import { isChordText } from './chords.js';
-import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureUrl, textureData, edgeShadow, applyPaperTheme } from './themes.js';
+import { createPenScratch, penFor, PENS } from './penscratch.js';
+import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
 
@@ -62,7 +63,9 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false, penSound: false, penVol: 0.5 }, store.get('nd.settings', {}));
+const penScratch = createPenScratch(ensureAudio);
+penScratch.setVolume(settings.penVol);
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -446,33 +449,33 @@ function headerPoint(lp, staff) {
   if (z && off > 0 && lp.x - off < z.musicStart) return { x: lp.x - off, y: lp.y, header: true };
   return lp;
 }
-// Dönem kâğıdı: satır başı kayan notaları örten dolu bir dikdörtgendir; dokusu kâğıtla kesintisiz görünsün diye
-// her porte için, kâğıdın (kaydırmayla birlikte kayan) dokusuna hizalı bir SVG deseni kurulur.
-let paperPat = null; // { key, defs }
-function syncPaperPatterns() {
-  const root = document.documentElement;
-  if (!root.dataset.tex) { if (paperPat) { paperPat.defs.remove(); paperPat = null; } return; }
-  const t = themeById(settings.paper), T = PAPER_TILE / S();
-  const key = `${t.id}|${T}`;
-  if (!paperPat || paperPat.key !== key) {
-    if (paperPat) paperPat.defs.remove();
-    const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-    defs.innerHTML = `<pattern id="ppBase" patternUnits="userSpaceOnUse" width="${T}" height="${T}"><rect width="${T}" height="${T}" fill="${themeColors(t).paper}"/>` +
-      `<image href="${textureData(t)}" width="${T}" height="${T}" preserveAspectRatio="none"/></pattern>`;
-    svg.insertBefore(defs, svg.firstChild);
-    paperPat = { key, defs, staffs: new Map() };
+// Dönem kâğıdı: doku, notanın üstünde ekranı kaplayan sabit bir katmandır (body::after, çarpma karışımı).
+// Kâğıdın kendisi düz renktir; böylece satır başının örtüsü de düz renk olur ve doku her yerde kesintisizdir.
+// (Önceki çözüm satır başına kaydırmayla güncellenen SVG deseni koyuyordu; tablette her kaydırmada yeniden çiziliyordu.)
+// Dokunun resmi (textureBitmap) bir kez çizilir: bellekte, seçili tema için cihazda da saklanır (açılışta yeniden çizilmez).
+const paperTexCache = new Map(); // `${id}|${px}` → Promise<dataURL>
+function paperTexture(t, px) {
+  const key = `${t.id}|${px}|v2`;
+  if (!paperTexCache.has(key)) {
+    const saved = store.get('nd.papertex', null);
+    paperTexCache.set(key, saved && saved.key === key ? Promise.resolve(saved.url)
+      : textureBitmap(t, px).then(url => { if (url && px > 300) store.set('nd.papertex', { key, url }); return url; }));
   }
-  const off = scrollOffset(), mt = (svg.offsetTop || 0) / S(); // svg'nin kâğıttaki yeri (üst boşluk)
-  for (const g of headsG.querySelectorAll(':scope > g[data-staff]')) {
-    const si = g.dataset.staff, m = /translate\(0 ([-\d.e]+)\)/.exec(g.getAttribute('transform') || ''), oy = m ? +m[1] : 0;
-    let p = paperPat.staffs.get(si);
-    if (!p) { p = document.createElementNS('http://www.w3.org/2000/svg', 'pattern'); p.id = 'pp' + si; p.setAttribute('href', '#ppBase'); paperPat.defs.appendChild(p); paperPat.staffs.set(si, p); }
-    p.setAttribute('patternTransform', `translate(${-off} ${-(oy + mt)})`);
-  }
+  return paperTexCache.get(key);
+}
+function loadPaperTexture() {
+  const root = document.documentElement, t = themeById(settings.paper);
+  root.style.removeProperty('--paper-tex-size');
+  if (!root.dataset.tex) return;
+  const px = Math.round(PAPER_TILE * Math.min(2, window.devicePixelRatio || 1));
+  paperTexture(t, px).then(url => {
+    if (!url || themeById(settings.paper) !== t || !root.dataset.tex) return;
+    root.style.setProperty('--paper-tex', `url("${url}")`);
+    root.style.setProperty('--paper-tex-size', `${PAPER_TILE}px`);
+  }).catch(() => {});
 }
 function updateHeads() {
   headsG.setAttribute('transform', `translate(${scrollOffset()} 0)`);
-  syncPaperPatterns();
   svg.classList.toggle('scrolled', sheet.scrollLeft > 0);
   // yalnız görünen kısım çizilir: görünüm çizilmiş pencerenin kıyısına yaklaştıysa yeniden çiz;
   // tek portede görünen yerde anahtar ya da donanım değiştiyse satır başını da
@@ -640,7 +643,6 @@ function render(viewOnly = false) {
   }
   musicG.innerHTML = barSelSvg() + res.svg + extra + loopBandSvg();
   headsG.innerHTML = res.heads;
-  syncPaperPatterns();
   updateHeads();
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
@@ -1129,6 +1131,7 @@ svg.addEventListener('pointerdown', e => {
   inkG.appendChild(el);
   current = { id: e.pointerId, pts: [pt], el, erasing, seen: seenFrom(e), rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
   el.setAttribute('points', `${pt.x},${pt.y}`);
+  if (settings.penSound && !erasing) { current.scratch = true; penScratch.down(e); }
   if (erasing) { eraseBatch = eraseBatch || { ids: new Set() }; eraseAt(pt); }
 });
 
@@ -1153,6 +1156,7 @@ svg.addEventListener('pointermove', e => {
   // yazarken yan tuşa basıldı (tuş durumu çizginin ortasında geldi): çizgi silgiye döner, geçtiği yol silinir
   if (!current.erasing && !current.lasso && !current.drag && mode !== 'select' && !sozMode && isEraserEvent(e)) {
     current.erasing = true;
+    if (current.scratch) { current.scratch = false; penScratch.up(); }
     current.el.setAttribute('class', 'inkline erase');
     eraseBatch = eraseBatch || { ids: new Set() };
     for (const p of current.pts) eraseAt(p);
@@ -1184,6 +1188,7 @@ svg.addEventListener('pointermove', e => {
     attr += ` ${pt.x.toFixed(3)},${pt.y.toFixed(3)}`;
     if (current.erasing) eraseAt(pt);
   }
+  if (current.scratch) penScratch.move(e);
   current.el.setAttribute('points', attr);
 });
 
@@ -1201,6 +1206,7 @@ function finishCurrent() {
   const st = current;
   current = null;
   if (!st) return;
+  if (st.scratch) penScratch.up();
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
@@ -1242,6 +1248,7 @@ function endPointer(e) {
   if (e.pointerType === 'pen') penSeenAt = Date.now();
   const st = current;
   current = null;
+  if (st.scratch) penScratch.up();
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
@@ -1269,7 +1276,7 @@ svg.addEventListener('pointercancel', e => {
     render();
     return;
   }
-  if (current && e.pointerId === current.id) { current.el.remove(); current = null; }
+  if (current && e.pointerId === current.id) { if (current.scratch) penScratch.up(); current.el.remove(); current = null; }
   if (touchScroll && e.pointerId === touchScroll.id) touchScroll = null;
 });
 
@@ -4286,9 +4293,9 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#1f1d1a' : '#f6f2e8');
   $('theme').value = settings.theme;
   const t = applyPaperTheme(document.documentElement, settings.paper, dark);
-  syncPaperPatterns();
+  loadPaperTexture();
+  penScratch.setPen(penFor(t.id));
   $('lookCur').textContent = t.id === DEFAULT_PAPER ? 'Rönesans, Barok, Klasik, Romantik, Çağdaş' : `${t.name} (${t.era})`;
-  if ($('lookDlg').open) renderLook();
 }
 
 // ---------- Görünüm: dönem kâğıdı ----------
@@ -4304,20 +4311,38 @@ function renderLook() {
   const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   $('lookGrid').innerHTML = PAPER_THEMES.map(t => {
     const c = themeColors(t); // kartlar her zaman gündüz görünümünü gösterir
-    const edge = edgeShadow(t).replace(/(\d+)px/, (_, n) => Math.round(n / 3) + 'px');
-    const style = `--paper:${c.paper};--ink:${c.ink};--staff:${c.staff};background-color:${c.paper};color:${c.ink};background-image:${textureUrl(t).replace(/"/g, "'")};box-shadow:${edge};${c.rubric ? `--lrub:${c.rubric};` : ''}`;
+    const style = `--paper:${c.paper};--ink:${c.ink};--staff:${c.staff};background-color:${c.paper};color:${c.ink};${c.rubric ? `--lrub:${c.rubric};` : ''}`;
     return `<button type="button" class="lookcard${settings.paper === t.id ? ' on' : ''}" data-paper="${t.id}" aria-pressed="${settings.paper === t.id}">
-      <span class="lpaper" style="${style}"><span class="lt">${esc(title)}</span>${svg}</span>
+      <span class="lpaper" style="${style}"><span class="ledge" style="background:${edgeGradient(t, 0.35)}"></span><span class="lt">${esc(title)}</span>${svg}</span>
       <span class="lname">${t.name}<span class="era">${t.era}</span><small>${t.desc}</small></span></button>`;
   }).join('');
+  // kartların dokusu: küçük resimler, hazır oldukça (bir kez çizilir, bellekte kalır)
+  for (const t of PAPER_THEMES) if (t.tex.length) paperTexture(t, 256).then(url => {
+    const el = $('lookGrid').querySelector(`.lookcard[data-paper="${t.id}"] .lpaper`);
+    if (url && el) { el.style.backgroundImage = `url("${url}")`; el.style.backgroundSize = '256px'; el.style.backgroundBlendMode = 'multiply'; }
+  }).catch(() => {});
   for (const b of $('lookGrid').querySelectorAll('.lookcard')) b.onclick = () => {
     settings.paper = b.dataset.paper; saveSettings(); applyTheme();
+    for (const o of $('lookGrid').querySelectorAll('.lookcard')) { o.classList.toggle('on', o === b); o.setAttribute('aria-pressed', o === b); }
     toast(`Kâğıt: ${themeById(settings.paper).name}` + (effectiveDark() ? ' (gece modunda görünmez, gündüze geçince uygulanır)' : ''));
   };
   $('paperPdf').checked = !!settings.paperPdf;
+  $('penSound').checked = !!settings.penSound;
+  $('penVol').value = Math.round(settings.penVol * 100);
+  $('penVol').disabled = !settings.penSound;
+  $('penKind').textContent = PENS[penScratch.pen].name;
 }
 $('lookBtn').onclick = () => { $('menu').close(); renderLook(); $('lookDlg').showModal(); };
 $('paperPdf').onchange = () => { settings.paperPdf = $('paperPdf').checked; saveSettings(); };
+// Kalem sesi: yazarken kâğıda sürtünme sesi (kâğıda göre kalem; varsayılan kapalı)
+$('penSound').onchange = () => {
+  settings.penSound = $('penSound').checked; saveSettings();
+  $('penVol').disabled = !settings.penSound;
+  if (settings.penSound) penScratch.demo();
+};
+$('penVol').oninput = () => { settings.penVol = $('penVol').value / 100; penScratch.setVolume(settings.penVol); };
+$('penVol').onchange = () => { saveSettings(); penScratch.demo(); };
+$('penTry').onclick = () => penScratch.demo();
 $('graceBtn').onclick = () => {
   finalizeGroup();
   if (sozMode) setSozMode(null);
