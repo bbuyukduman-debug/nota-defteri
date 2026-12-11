@@ -57,16 +57,6 @@ export const PAPER_THEMES = [
     paper: '#ffffff', ink: '#000000', staff: '#2e2e2e',
     tex: [],
   },
-  {
-    id: 'papirus', name: 'Papirüs', era: 'Eğlencelik', desc: 'Çapraz örülmüş papirüs lifleri',
-    paper: '#ddc38c', ink: '#2a1b0c', staff: '#6a4f2e',
-    edge: [80, 'rgba(100,66,20,.28)'],
-    tex: [
-      { t: 'noise', f: '0.002 0.12', o: 3, seed: 2, c: '#6a4a1a', k: 0.7, b: -0.28 },
-      { t: 'noise', f: '0.12 0.002', o: 3, seed: 12, c: '#6a4a1a', k: 0.4, b: -0.18 },
-      { t: 'noise', f: '0.02', o: 3, seed: 14, c: '#7a5520', k: 0.5, b: -0.2 },
-    ],
-  },
 ];
 
 export const DEFAULT_PAPER = 'defter';

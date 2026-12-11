@@ -4,9 +4,10 @@ let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
 const HEX = /^#[0-9a-f]{6}$/i;
 
-check('temalar', PAPER_THEMES.map(t => t.id), ['defter', 'ronesans', 'barok', 'klasik', 'romantik', 'cagdas', 'papirus']);
+check('temalar', PAPER_THEMES.map(t => t.id), ['defter', 'ronesans', 'barok', 'klasik', 'romantik', 'cagdas']);
 check('varsayılan: şimdiki görünüm', DEFAULT_PAPER, 'defter');
 check('bilinmeyen tema → defter', themeById('yok').id, 'defter');
+check('kaldırılan papirüs → defter', themeById('papirus').id, 'defter');
 for (const t of PAPER_THEMES) {
   const c = themeColors(t), lum = h => parseInt(h.slice(1, 3), 16) + parseInt(h.slice(3, 5), 16) + parseInt(h.slice(5, 7), 16);
   check(`${t.id}: renkler`, [c.paper, c.ink, c.staff].every(x => HEX.test(x)), true);
