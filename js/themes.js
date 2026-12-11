@@ -1,21 +1,19 @@
 // Dönem temaları: kâğıt dokusu ve mürekkep rengi (Menü → Görünüm → Dönem kâğıdı).
 // Dokular burada küçük, kendini tekrar eden SVG desenleri olarak üretilir (feTurbulence gürültüsü, vergé
 // çizgileri, lekeler): dış görsel ya da lisans gerekmez. Tema yalnız kâğıdı ve mürekkebi değiştirir;
-// anahtarlar ve notalar aynı kalır. Gece modu temadan bağımsızdır: her temanın koyu bir eşi vardır.
+// anahtarlar ve notalar aynı kalır. Gece modunda temalar uygulanmaz: gece modu kendi koyu görünümüyle kalır.
 
 export const TILE = 512; // desen karesi (px)
 
-/** Temalar: paper/ink/staff gündüz, dark: gece eşi; tex: doku katmanları; edge: kenar kararması; rubric: kırmızı ilk harf */
+/** Temalar: paper/ink/staff; tex: doku katmanları; edge: kenar kararması; rubric: kırmızı ilk harf */
 export const PAPER_THEMES = [
   {
     id: 'defter', name: 'Defter', era: 'Şimdiki görünüm', desc: 'Sıcak beyaz kâğıt, siyah mürekkep',
     paper: '#fffdf7', ink: '#1b1b1b', staff: '#6b6b6b', tex: [],
-    dark: { paper: '#1a1917', ink: '#ece8dc', staff: '#7e7a72' }, // style.css'teki gece renkleri
   },
   {
     id: 'ronesans', name: 'Rönesans', era: '1400–1600', desc: 'Parşömen, demir-safra mürekkebi, kırmızı ilk harf',
     paper: '#efe0bf', ink: '#3a2414', staff: '#7c5b3c', rubric: '#a3302a',
-    dark: { paper: '#231c14', ink: '#ecdcbc', staff: '#8f7a5c', rubric: '#e0705f' },
     edge: [90, 'rgba(120,78,30,.30)'],
     tex: [
       { t: 'noise', f: '0.006', o: 4, seed: 3, c: '#7a5526', k: 0.75, b: -0.29 },
@@ -26,7 +24,6 @@ export const PAPER_THEMES = [
   {
     id: 'barok', name: 'Barok', era: '1600–1750', desc: 'Fildişi paçavra kâğıdı, hafif lekeler, sepya mürekkep',
     paper: '#f3e9d0', ink: '#4a301c', staff: '#8b7052',
-    dark: { paper: '#211b15', ink: '#eadcc2', staff: '#8d7b62' },
     edge: [70, 'rgba(110,80,40,.16)'],
     tex: [
       { t: 'lines', dir: 'h', gap: 4, c: '#7a5a30', a: 0.05 },
@@ -39,7 +36,6 @@ export const PAPER_THEMES = [
   {
     id: 'klasik', name: 'Klasik', era: '1750–1820', desc: 'Krem rengi, ince damarlı kâğıt, koyu kahve mürekkep',
     paper: '#f8f1e0', ink: '#2e2016', staff: '#7b6956',
-    dark: { paper: '#1f1b16', ink: '#ece3d2', staff: '#857867' },
     tex: [
       { t: 'noise', f: '0.003 0.05', o: 3, seed: 7, c: '#9a7a4a', k: 0.55, b: -0.24 },
       { t: 'lines', dir: 'h', gap: 5, c: '#8a6a40', a: 0.025 },
@@ -49,7 +45,6 @@ export const PAPER_THEMES = [
   {
     id: 'romantik', name: 'Romantik', era: '1820–1900', desc: 'Sararmış, kenarları kararmış kâğıt, siyah mürekkep',
     paper: '#ecdcb2', ink: '#15120e', staff: '#5c5244',
-    dark: { paper: '#241d12', ink: '#efe2c6', staff: '#8a7b60' },
     edge: [150, 'rgba(105,62,14,.50)'],
     tex: [
       { t: 'noise', f: '0.008', o: 4, seed: 9, c: '#8a5a1e', k: 0.75, b: -0.3 },
@@ -60,13 +55,11 @@ export const PAPER_THEMES = [
   {
     id: 'cagdas', name: 'Çağdaş', era: '1900–bugün', desc: 'Saf beyaz kâğıt, keskin siyah mürekkep',
     paper: '#ffffff', ink: '#000000', staff: '#2e2e2e',
-    dark: { paper: '#0f0f0f', ink: '#f4f4f4', staff: '#8a8a8a' },
     tex: [],
   },
   {
     id: 'papirus', name: 'Papirüs', era: 'Eğlencelik', desc: 'Çapraz örülmüş papirüs lifleri',
     paper: '#ddc38c', ink: '#2a1b0c', staff: '#6a4f2e',
-    dark: { paper: '#2a2114', ink: '#eedcb4', staff: '#9a8460' },
     edge: [80, 'rgba(100,66,20,.28)'],
     tex: [
       { t: 'noise', f: '0.002 0.12', o: 3, seed: 2, c: '#6a4a1a', k: 0.7, b: -0.28 },
@@ -79,10 +72,9 @@ export const PAPER_THEMES = [
 export const DEFAULT_PAPER = 'defter';
 export const themeById = id => PAPER_THEMES.find(t => t.id === id) || PAPER_THEMES[0];
 
-/** Temanın renkleri (gece eşiyle): { paper, ink, staff, rubric } */
-export function themeColors(t, dark = false) {
-  const base = { paper: t.paper, ink: t.ink, staff: t.staff, rubric: t.rubric || null };
-  return dark && t.dark ? { ...base, ...t.dark } : base;
+/** Temanın renkleri: { paper, ink, staff, rubric } */
+export function themeColors(t) {
+  return { paper: t.paper, ink: t.ink, staff: t.staff, rubric: t.rubric || null };
 }
 
 // küçük, tohumlu rastgele sayı (aynı tema her seferinde aynı lekeleri alır)
@@ -91,14 +83,14 @@ const hex = c => [1, 3, 5].map(i => parseInt(c.slice(i, i + 2), 16) / 255);
 const r3 = n => Math.round(n * 1000) / 1000;
 
 /**
- * Temanın doku karesi (SVG metni) ya da doku yoksa null. dark: gece modunda açık renkli, daha soluk doku.
+ * Temanın doku karesi (SVG metni) ya da doku yoksa null.
  * px: çizim boyu (PDF'te yüksek çözünürlük için büyütülür); desen her zaman TILE birimindedir.
  */
-export function textureSvg(t, dark = false, px = TILE) {
+export function textureSvg(t, px = TILE) {
   if (!t.tex || !t.tex.length) return null;
   const W = TILE, defs = [], body = [];
   t.tex.forEach((L, i) => {
-    const col = dark ? '#fff4dc' : L.c, op = dark ? 0.55 : 1;
+    const col = L.c, op = 1;
     if (L.t === 'noise') {
       const [r, g, b] = hex(col);
       defs.push(`<filter id="n${i}" x="0" y="0" width="100%" height="100%" filterUnits="userSpaceOnUse" color-interpolation-filters="sRGB">` +
@@ -129,40 +121,41 @@ export function textureSvg(t, dark = false, px = TILE) {
 }
 
 /** Doku karesinin data: adresi ya da null */
-export function textureData(t, dark = false) {
-  const s = textureSvg(t, dark);
+export function textureData(t) {
+  const s = textureSvg(t);
   return s ? `data:image/svg+xml,${encodeURIComponent(s)}` : null;
 }
 
 /** CSS için url("data:…") ya da 'none' */
-export function textureUrl(t, dark = false) {
-  const d = textureData(t, dark);
+export function textureUrl(t) {
+  const d = textureData(t);
   return d ? `url("${d}")` : 'none';
 }
 
 /** Kenar kararması (CSS inset gölgesi) ya da 'none' */
-export function edgeShadow(t, dark = false) {
+export function edgeShadow(t) {
   if (!t.edge) return 'none';
   const [blur, col] = t.edge;
-  return `inset 0 0 ${blur}px ${dark ? 'rgba(0,0,0,.55)' : col}`;
+  return `inset 0 0 ${blur}px ${col}`;
 }
 
 /**
  * Belgeye temayı uygular: :root üzerinde --paper, --ink, --staff, --paper-tex, --paper-edge, --rubric.
- * Defter temasında satır içi değerler kaldırılır; style.css'teki gündüz/gece renkleri geçerli olur.
+ * Defter temasında ve gece modunda satır içi değerler kaldırılır; style.css'teki gündüz/gece renkleri geçerli olur
+ * (gece modu temadan etkilenmez; seçilen tema gündüze dönünce yeniden uygulanır).
  */
-export function applyPaperTheme(root, id, dark) {
+export function applyPaperTheme(root, id, dark = false) {
   const t = themeById(id), st = root.style;
   root.dataset.paper = t.id;
-  if (t.tex && t.tex.length) root.dataset.tex = '1'; else delete root.dataset.tex;
   const props = ['--paper', '--ink', '--staff', '--paper-tex', '--paper-edge', '--rubric'];
-  if (t.id === DEFAULT_PAPER) { for (const p of props) st.removeProperty(p); return t; }
-  const c = themeColors(t, dark);
+  if (t.id === DEFAULT_PAPER || dark) { delete root.dataset.tex; for (const p of props) st.removeProperty(p); return t; }
+  if (t.tex && t.tex.length) root.dataset.tex = '1'; else delete root.dataset.tex;
+  const c = themeColors(t);
   st.setProperty('--paper', c.paper);
   st.setProperty('--ink', c.ink);
   st.setProperty('--staff', c.staff);
-  st.setProperty('--paper-tex', textureUrl(t, dark));
-  st.setProperty('--paper-edge', edgeShadow(t, dark));
+  st.setProperty('--paper-tex', textureUrl(t));
+  st.setProperty('--paper-edge', edgeShadow(t));
   if (c.rubric) st.setProperty('--rubric', c.rubric); else st.removeProperty('--rubric');
   return t;
 }

@@ -8,13 +8,9 @@ check('temalar', PAPER_THEMES.map(t => t.id), ['defter', 'ronesans', 'barok', 'k
 check('varsayılan: şimdiki görünüm', DEFAULT_PAPER, 'defter');
 check('bilinmeyen tema → defter', themeById('yok').id, 'defter');
 for (const t of PAPER_THEMES) {
-  for (const dark of [false, true]) {
-    const c = themeColors(t, dark);
-    check(`${t.id}${dark ? ' gece' : ''}: renkler`, [c.paper, c.ink, c.staff].every(x => HEX.test(x)), true);
-  }
-  // gece eşi koyu kâğıt, açık mürekkep
-  const d = themeColors(t, true), lum = h => parseInt(h.slice(1, 3), 16) + parseInt(h.slice(3, 5), 16) + parseInt(h.slice(5, 7), 16);
-  check(`${t.id}: gece kâğıdı koyu`, lum(d.paper) < lum(d.ink), true);
+  const c = themeColors(t), lum = h => parseInt(h.slice(1, 3), 16) + parseInt(h.slice(3, 5), 16) + parseInt(h.slice(5, 7), 16);
+  check(`${t.id}: renkler`, [c.paper, c.ink, c.staff].every(x => HEX.test(x)), true);
+  check(`${t.id}: gece eşi yok`, 'dark' in t, false);
   check(`${t.id}: gündüz kâğıdı açık`, lum(t.paper) > lum(t.ink), true);
   // anahtarlara dokunulmaz: temada anahtar alanı yok
   check(`${t.id}: anahtar değiştirmez`, ['clef', 'clefs', 'clefStyle'].some(k => k in t), false);
@@ -24,8 +20,7 @@ for (const t of PAPER_THEMES) {
   check(`${t.id}: dış görsel yok`, /href=|https?:\/\/(?!www.w3.org)/.test(svg), false);
   check(`${t.id}: gürültü dikişsiz`, !svg.includes('feTurbulence') || svg.includes('stitchTiles="stitch"'), true);
   check(`${t.id}: aynı doku her seferinde`, textureSvg(t) === svg, true);
-  check(`${t.id}: gece dokusu ayrı`, textureSvg(t, true) !== svg, true);
-  check(`${t.id}: PDF için büyütülür`, textureSvg(t, false, 1600).includes('width="1600"'), true);
+  check(`${t.id}: PDF için büyütülür`, textureSvg(t, 1600).includes('width="1600"'), true);
   check(`${t.id}: CSS url`, textureUrl(t).startsWith('url("data:image/svg+xml,'), true);
 }
 check('Rönesans: kırmızı ilk harf', themeById('ronesans').rubric, '#a3302a');
@@ -39,8 +34,11 @@ applyPaperTheme(r, 'barok', false);
 check('barok: değişkenler', [r.dataset.paper, r.dataset.tex, r.props['--paper'], r.props['--ink']], ['barok', '1', '#f3e9d0', '#4a301c']);
 check('barok: doku ve kenar', [r.props['--paper-tex'].startsWith('url('), r.props['--paper-edge'].startsWith('inset')], [true, true]);
 check('barok: kırmızı harf yok', '--rubric' in r.props, false);
+applyPaperTheme(r, 'ronesans', false);
+check('Rönesans', [r.props['--paper'], r.props['--rubric']], ['#efe0bf', '#a3302a']);
 applyPaperTheme(r, 'ronesans', true);
-check('Rönesans gece', [r.props['--paper'], r.props['--rubric']], ['#231c14', '#e0705f']);
+check('gece modunda tema uygulanmaz', [r.dataset.paper, r.dataset.tex, Object.keys(r.props)], ['ronesans', undefined, []]);
+applyPaperTheme(r, 'barok', false);
 applyPaperTheme(r, 'cagdas', false);
 check('çağdaş: doku yok', [r.dataset.tex, r.props['--paper-tex'], r.props['--paper']], [undefined, 'none', '#ffffff']);
 applyPaperTheme(r, 'defter', true);

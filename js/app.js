@@ -452,13 +452,13 @@ let paperPat = null; // { key, defs }
 function syncPaperPatterns() {
   const root = document.documentElement;
   if (!root.dataset.tex) { if (paperPat) { paperPat.defs.remove(); paperPat = null; } return; }
-  const t = themeById(settings.paper), dark = effectiveDark(), T = PAPER_TILE / S();
-  const key = `${t.id}|${dark}|${T}`;
+  const t = themeById(settings.paper), T = PAPER_TILE / S();
+  const key = `${t.id}|${T}`;
   if (!paperPat || paperPat.key !== key) {
     if (paperPat) paperPat.defs.remove();
     const defs = document.createElementNS('http://www.w3.org/2000/svg', 'defs');
-    defs.innerHTML = `<pattern id="ppBase" patternUnits="userSpaceOnUse" width="${T}" height="${T}"><rect width="${T}" height="${T}" fill="${themeColors(t, dark).paper}"/>` +
-      `<image href="${textureData(t, dark)}" width="${T}" height="${T}" preserveAspectRatio="none"/></pattern>`;
+    defs.innerHTML = `<pattern id="ppBase" patternUnits="userSpaceOnUse" width="${T}" height="${T}"><rect width="${T}" height="${T}" fill="${themeColors(t).paper}"/>` +
+      `<image href="${textureData(t)}" width="${T}" height="${T}" preserveAspectRatio="none"/></pattern>`;
     svg.insertBefore(defs, svg.firstChild);
     paperPat = { key, defs, staffs: new Map() };
   }
@@ -4281,19 +4281,19 @@ function lookPreviewSvg() {
   } catch { return ''; }
 }
 function renderLook() {
-  const dark = effectiveDark(), svg = lookPreviewSvg(), title = doc.title || 'Adsız';
+  const svg = lookPreviewSvg(), title = doc.title || 'Adsız';
   const esc = t => String(t).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
   $('lookGrid').innerHTML = PAPER_THEMES.map(t => {
-    const c = themeColors(t, dark);
-    const edge = edgeShadow(t, dark).replace(/(\d+)px/, (_, n) => Math.round(n / 3) + 'px');
-    const style = `--paper:${c.paper};--ink:${c.ink};--staff:${c.staff};background-color:${c.paper};color:${c.ink};background-image:${textureUrl(t, dark).replace(/"/g, "'")};box-shadow:${edge};${c.rubric ? `--lrub:${c.rubric};` : ''}`;
+    const c = themeColors(t); // kartlar her zaman gündüz görünümünü gösterir
+    const edge = edgeShadow(t).replace(/(\d+)px/, (_, n) => Math.round(n / 3) + 'px');
+    const style = `--paper:${c.paper};--ink:${c.ink};--staff:${c.staff};background-color:${c.paper};color:${c.ink};background-image:${textureUrl(t).replace(/"/g, "'")};box-shadow:${edge};${c.rubric ? `--lrub:${c.rubric};` : ''}`;
     return `<button type="button" class="lookcard${settings.paper === t.id ? ' on' : ''}" data-paper="${t.id}" aria-pressed="${settings.paper === t.id}">
       <span class="lpaper" style="${style}"><span class="lt">${esc(title)}</span>${svg}</span>
       <span class="lname">${t.name}<span class="era">${t.era}</span><small>${t.desc}</small></span></button>`;
   }).join('');
   for (const b of $('lookGrid').querySelectorAll('.lookcard')) b.onclick = () => {
     settings.paper = b.dataset.paper; saveSettings(); applyTheme();
-    toast(`Kâğıt: ${themeById(settings.paper).name}`);
+    toast(`Kâğıt: ${themeById(settings.paper).name}` + (effectiveDark() ? ' (gece modunda görünmez, gündüze geçince uygulanır)' : ''));
   };
   $('paperPdf').checked = !!settings.paperPdf;
 }

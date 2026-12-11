@@ -127,7 +127,7 @@ async function paperBackground(ctx, w, h, theme, k) {
   const c = themeColors(theme);
   ctx.fillStyle = c.paper;
   ctx.fillRect(0, 0, w, h);
-  const svg = textureSvg(theme, false, Math.round(TILE * k));
+  const svg = textureSvg(theme, Math.round(TILE * k));
   if (svg) {
     const img = await svgImage(svg);
     ctx.fillStyle = ctx.createPattern(img, 'repeat');
