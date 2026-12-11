@@ -3,6 +3,7 @@
 // paletten konanlar mevcut 'text', 'hairpin' sembolleri ve notanın artic dizisidir.
 import { toggleArtic } from './model.js';
 import { measureIndexAt, measureBounds } from './edit.js';
+import { ORN_AUX } from './accidentals.js';
 
 /** Sık kullanılan akor sembolleri (palet ve yazı kutusundaki öneriler); ötekiler yazı kutusuna yazılır */
 export const CHORD_TILES = ['C', 'Dm', 'Em', 'F', 'G', 'Am', 'G7', 'C7', 'D7', 'E7', 'A7', 'Dm7', 'Am7', 'Cmaj7', 'Bb', 'Eb', 'D', 'E', 'A', 'Bm7b5', 'N.C.'];
@@ -27,6 +28,13 @@ export const PALETTE_TABS = [
     { kind: 'artic', artic: 'trem2', label: '⫽ Tremolo (2 çizgi)' },
     { kind: 'artic', artic: 'trem3', label: '⫻ Tremolo (3 çizgi)' },
     T('pizz.', 'above'), T('arco', 'above'),
+  ] },
+  { id: 'orn', label: 'Süsleme', items: [
+    // ORN_CLASSES (templates.js) ile aynı sıra; düğmede çizgisi app.js'te ORN_GLYPHS'ten çizilir
+    { kind: 'orn', orn: 'trill', label: 'Tril' },
+    { kind: 'orn', orn: 'mordent', label: 'Mordan' },
+    { kind: 'orn', orn: 'mordentLower', label: 'Ters mordan' },
+    { kind: 'orn', orn: 'turn', label: 'Grupetto' },
   ] },
   { id: 'chord', label: 'Akor', items: [
     ...CHORD_TILES.map(v => T(v, 'above', { chord: true })),
@@ -76,13 +84,18 @@ export function noteNear(doc, staff, x, maxD = 1.6) {
  */
 export function applyMark(doc, item, at, newId) {
   if (!item) return { ok: false };
-  if (item.kind === 'artic' || item.kind === 'flag') {
+  if (item.kind === 'artic' || item.kind === 'flag' || item.kind === 'orn') {
     // notaya iliştirilir; notada zaten varsa kaldırılır
     const n = at.note && at.note.type === 'note' ? at.note : noteNear(doc, at.staff, at.x);
     if (!n) return { ok: false, msg: 'Bu işareti bir notanın üstüne bırakın' };
     if (item.kind === 'artic') {
       const had = (n.artic || []).includes(item.artic);
       toggleArtic(n, item.artic, !had);
+      return { ok: true, id: n.id, removed: had };
+    }
+    if (item.kind === 'orn') { // notada tek süsleme olur: başkası varsa yerini alır, aynısı kaldırılır
+      const had = n.orn === item.orn;
+      setOrn(n, had ? null : item.orn);
       return { ok: true, id: n.id, removed: had };
     }
     const had = n[item.field] === item.value;
@@ -132,6 +145,26 @@ export function relabelRehearsals(doc) {
     if (!/^([A-Z])\1*$/.test(s.text)) return;
     s.text = String.fromCharCode(65 + (i % 26)).repeat(Math.floor(i / 26) + 1);
   });
+}
+
+/** Notanın süslemesini koyar (null: kaldırır). Yardımcı ses arızaları yeni süslemede yeri olanlarla kalır. */
+function setOrn(n, orn) {
+  if (!orn) { delete n.orn; delete n.ornAcc; return; }
+  n.orn = orn;
+  if (n.ornAcc) {
+    const oa = {};
+    for (const k of ORN_AUX[orn] || []) if (n.ornAcc[k]) oa[k] = n.ornAcc[k];
+    if (Object.keys(oa).length) n.ornAcc = oa; else delete n.ornAcc;
+  }
+}
+
+/** Süslemeyi verilen notaların hepsine koyar; hepsinde varsa kaldırır. Değişen nota sayısını döndürür. */
+export function ornToNotes(doc, ids, orn) {
+  const notes = doc.symbols.filter(s => ids.includes(s.id) && s.type === 'note');
+  if (!notes.length) return 0;
+  const all = notes.every(n => n.orn === orn);
+  notes.forEach(n => setOrn(n, all ? null : orn));
+  return notes.length;
 }
 
 /** Artikülasyonu verilen notaların hepsine ekler; hepsinde varsa kaldırır. Değişen nota sayısını döndürür. */
