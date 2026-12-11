@@ -3,6 +3,7 @@
 // gerek kalmaz (ana ekrana eklenmiş uygulamada Android Chrome window.print()'i açmıyor).
 
 import { printDoc, isLandscape } from './print.js';
+import { textureSvg, themeColors, TILE } from './themes.js';
 
 const DPI = 300;
 const PAGE_W_MM = 210, PAGE_H_MM = 297;
@@ -36,7 +37,7 @@ async function svgImage(text) {
 }
 
 /** Sayfadaki yazılar (künye, sayfa numarası): sözcük sözcük, ekrandaki yerlerine */
-function drawTexts(ctx, page, k, origin) {
+function drawTexts(ctx, page, k, origin, ink = '#000', rubric = null) {
   const walker = document.createTreeWalker(page, NodeFilter.SHOW_TEXT);
   const range = document.createRange();
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -44,8 +45,10 @@ function drawTexts(ctx, page, k, origin) {
     if (!el || el.closest('svg')) continue;
     const cs = getComputedStyle(el);
     ctx.font = `${cs.fontStyle} ${cs.fontWeight} ${parseFloat(cs.fontSize) * k}px ${cs.fontFamily}`;
-    ctx.fillStyle = '#000';
+    ctx.fillStyle = ink;
     ctx.textBaseline = 'alphabetic';
+    // Rönesans: başlığın ilk harfi kırmızı (ekrandaki ::first-letter gibi)
+    let first = !!rubric && el.closest('.printhead h1') && node === el.closest('h1').firstChild;
     for (const m of node.data.matchAll(/\S+/g)) {
       range.setStart(node, m.index);
       range.setEnd(node, m.index + m[0].length);
@@ -54,8 +57,15 @@ function drawTexts(ctx, page, k, origin) {
       const mt = ctx.measureText(m[0]);
       const asc = mt.fontBoundingBoxAscent ?? parseFloat(cs.fontSize) * k * 0.8;
       const desc = mt.fontBoundingBoxDescent ?? parseFloat(cs.fontSize) * k * 0.2;
-      const top = (r.top - origin.top) * k, hgt = r.height * k;
-      ctx.fillText(m[0], (r.left - origin.left) * k, top + (hgt - asc - desc) / 2 + asc);
+      const top = (r.top - origin.top) * k, hgt = r.height * k, y = top + (hgt - asc - desc) / 2 + asc;
+      if (first) {
+        first = false;
+        const ch = [...m[0]][0], rest = m[0].slice(ch.length);
+        ctx.fillStyle = rubric; ctx.fillText(ch, (r.left - origin.left) * k, y);
+        if (rest) { range.setStart(node, m.index + ch.length); const r2 = range.getBoundingClientRect(); ctx.fillStyle = ink; ctx.fillText(rest, (r2.left - origin.left) * k, y); }
+        continue;
+      }
+      ctx.fillText(m[0], (r.left - origin.left) * k, y);
     }
   }
 }
@@ -66,9 +76,13 @@ async function deflate(bytes) {
   return new Uint8Array(await new Response(out).arrayBuffer());
 }
 
-/** Bir sayfanın görüntüsü: { data, filter, cs } (gri + Flate; CompressionStream yoksa JPEG) */
-async function pageImage(canvas) {
-  if (typeof CompressionStream === 'function') {
+/** Bir sayfanın görüntüsü: { data, filter, cs } (gri + Flate; CompressionStream yoksa JPEG). color: dönem kâğıdı (RGB) */
+async function pageImage(canvas, color = false) {
+  if (color) { // dokulu kâğıt kayıpsız sıkışmaz: renkli sayfa JPEG (sayfa başına ~1 MB)
+    const blob = await new Promise(res => canvas.toBlob(res, 'image/jpeg', 0.85));
+    return { data: new Uint8Array(await blob.arrayBuffer()), filter: 'DCTDecode', cs: 'DeviceRGB' };
+  }
+  if (!color && typeof CompressionStream === 'function') {
     const px = canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height).data;
     const gray = new Uint8Array(canvas.width * canvas.height);
     for (let i = 0, j = 0; j < gray.length; i += 4, j++) gray[j] = (px[i] * 77 + px[i + 1] * 150 + px[i + 2] * 29) >> 8;
@@ -108,10 +122,42 @@ export function buildPdf(images, w = PX_W, h = PX_H, title = '') {
   return new Blob(parts, { type: 'application/pdf' });
 }
 
-/** Sayfaları sırayla tuvale çizer; her sayfa için onPage(canvas, i, n) çağrılır (PDF ve önizleme için) */
-export async function renderPages(doc, container, onPage, scale = 1) {
+/** Dönem kâğıdının zemini: renk, doku deseni, kenar kararması (k: CSS px → tuval px) */
+async function paperBackground(ctx, w, h, theme, k) {
+  const c = themeColors(theme);
+  ctx.fillStyle = c.paper;
+  ctx.fillRect(0, 0, w, h);
+  const svg = textureSvg(theme, false, Math.round(TILE * k));
+  if (svg) {
+    const img = await svgImage(svg);
+    ctx.fillStyle = ctx.createPattern(img, 'repeat');
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (theme.edge) {
+    const d = theme.edge[0] * k * 0.9, col = theme.edge[1], clear = col.replace(/[\d.]+\)$/, '0)');
+    for (const [x0, y0, x1, y1, rx, ry, rw, rh] of [[0, 0, d, 0, 0, 0, d, h], [w, 0, w - d, 0, w - d, 0, d, h], [0, 0, 0, d, 0, 0, w, d], [0, h, 0, h - d, 0, h - d, w, d]]) {
+      const g = ctx.createLinearGradient(x0, y0, x1, y1);
+      g.addColorStop(0, col); g.addColorStop(1, clear);
+      ctx.fillStyle = g; ctx.fillRect(rx, ry, rw, rh);
+    }
+  }
+}
+
+/**
+ * Sayfaları sırayla tuvale çizer; her sayfa için onPage(canvas, i, n) çağrılır (PDF ve önizleme için).
+ * paper: dönem kâğıdı teması (themes.js) ya da null (beyaz kâğıt, siyah mürekkep).
+ */
+export async function renderPages(doc, container, onPage, scale = 1, paper = null) {
   printDoc(doc, container);
   container.classList.add('pdfmake');
+  const colors = paper ? themeColors(paper) : null;
+  if (colors) {
+    container.classList.add('paper-on');
+    container.style.setProperty('--paper', colors.paper);
+    container.style.setProperty('--ink', colors.ink);
+    container.style.setProperty('--staff', colors.staff);
+    if (colors.rubric) container.style.setProperty('--rubric', colors.rubric);
+  }
   try {
     if (document.fonts && document.fonts.ready) await document.fonts.ready;
     const pages = [...container.querySelectorAll('.page')];
@@ -121,27 +167,28 @@ export async function renderPages(doc, container, onPage, scale = 1) {
     const ctx = canvas.getContext('2d', { willReadFrequently: true });
     for (let i = 0; i < pages.length; i++) {
       const page = pages[i], origin = page.getBoundingClientRect(), k = canvas.width / origin.width;
-      ctx.fillStyle = '#fff';
-      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      if (colors) await paperBackground(ctx, canvas.width, canvas.height, paper, k);
+      else { ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, canvas.width, canvas.height); }
       for (const svg of page.querySelectorAll('svg.printline')) {
         const r = svg.getBoundingClientRect();
         const w = Math.max(1, Math.round(r.width * k)), h = Math.max(1, Math.round(r.height * k));
         const img = await svgImage(inlineSvg(svg, w, h));
         ctx.drawImage(img, Math.round((r.left - origin.left) * k), Math.round((r.top - origin.top) * k), w, h);
       }
-      drawTexts(ctx, page, k, origin);
+      drawTexts(ctx, page, k, origin, colors ? colors.ink : '#000', colors && colors.rubric);
       await onPage(canvas, i, pages.length);
     }
   } finally {
-    container.classList.remove('pdfmake');
+    container.classList.remove('pdfmake', 'paper-on');
+    for (const p of ['--paper', '--ink', '--staff', '--rubric']) container.style.removeProperty(p);
     container.innerHTML = '';
   }
 }
 
-/** Eserin PDF dosyası (Blob). onProgress(i, n) sayfa ilerlemesi için. */
-export async function makePdf(doc, container, onProgress = () => {}) {
+/** Eserin PDF dosyası (Blob). onProgress(i, n) sayfa ilerlemesi için. paper: dönem kâğıdı (null: beyaz) */
+export async function makePdf(doc, container, onProgress = () => {}, paper = null) {
   const images = [];
-  await renderPages(doc, container, async (canvas, i, n) => { onProgress(i, n); images.push(await pageImage(canvas)); });
+  await renderPages(doc, container, async (canvas, i, n) => { onProgress(i, n); images.push(await pageImage(canvas, !!paper)); }, 1, paper);
   return isLandscape(doc) ? buildPdf(images, PX_H, PX_W, doc.title || '') : buildPdf(images, PX_W, PX_H, doc.title || '');
 }
 
