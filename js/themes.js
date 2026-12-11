@@ -120,27 +120,40 @@ export function textureSvg(t, px = TILE) {
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${W} ${W}"><defs>${defs.join('')}</defs>${body.join('')}</svg>`;
 }
 
-/** Doku karesinin data: adresi ya da null */
-export function textureData(t) {
-  const s = textureSvg(t);
-  return s ? `data:image/svg+xml,${encodeURIComponent(s)}` : null;
-}
-
-/** CSS için url("data:…") ya da 'none' */
-export function textureUrl(t) {
-  const d = textureData(t);
-  return d ? `url("${d}")` : 'none';
-}
-
-/** Kenar kararması (CSS inset gölgesi) ya da 'none' */
-export function edgeShadow(t) {
+/**
+ * Kenar kararması: dört kenardan içeri solan CSS degradeleri ya da 'none'. (Büyük bulanık inset gölge
+ * tabletlerde her karede yeniden çiziliyordu; degrade ucuzdur.) k: boyut çarpanı (kartlarda küçük).
+ */
+export function edgeGradient(t, k = 1) {
   if (!t.edge) return 'none';
-  const [blur, col] = t.edge;
-  return `inset 0 0 ${blur}px ${col}`;
+  const [blur, col] = t.edge, d = Math.round(blur * k), clear = col.replace(/[\d.]+\)$/, '0)');
+  return ['right', 'left', 'bottom', 'top'].map(dir => `linear-gradient(to ${dir}, ${col}, ${clear} ${d}px)`).join(', ');
 }
 
 /**
- * Belgeye temayı uygular: :root üzerinde --paper, --ink, --staff, --paper-tex, --paper-edge, --rubric.
+ * Dokunun bir kez çizilmiş resmi (JPEG data: adresi, beyaz zemin üstünde: kâğıt rengiyle çarpılarak kullanılır). Doku SVG filtreleriyle
+ * (feTurbulence) üretilir; bunu tarayıcıya arka plan olarak vermek her yeniden çizimde filtrenin yeniden
+ * hesaplanması demekti (tablette kare başına yüzlerce ms). Resim bir kez çizilir, sonra yalnız döşenir.
+ * px: resmin piksel boyu (TILE css pikseli × ekran yoğunluğu). Tarayıcı dışında (Node) null.
+ */
+export async function textureBitmap(t, px = TILE) {
+  const svg = textureSvg(t, px);
+  if (!svg || typeof document === 'undefined') return null;
+  const img = new Image();
+  img.src = 'data:image/svg+xml,' + encodeURIComponent(svg);
+  await img.decode();
+  const c = document.createElement('canvas');
+  c.width = c.height = px;
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = '#ffffff';
+  ctx.fillRect(0, 0, px, px);
+  ctx.drawImage(img, 0, 0, px, px);
+  return c.toDataURL('image/jpeg', 0.88);
+}
+
+/**
+ * Belgeye temayı uygular: :root üzerinde --paper, --ink, --staff, --paper-edge, --rubric. Doku (--paper-tex)
+ * burada konmaz: app.js resmini (textureBitmap) hazırlayınca koyar; o zamana dek kâğıt düz renktir.
  * Defter temasında ve gece modunda satır içi değerler kaldırılır; style.css'teki gündüz/gece renkleri geçerli olur
  * (gece modu temadan etkilenmez; seçilen tema gündüze dönünce yeniden uygulanır).
  */
@@ -154,8 +167,8 @@ export function applyPaperTheme(root, id, dark = false) {
   st.setProperty('--paper', c.paper);
   st.setProperty('--ink', c.ink);
   st.setProperty('--staff', c.staff);
-  st.setProperty('--paper-tex', textureUrl(t));
-  st.setProperty('--paper-edge', edgeShadow(t));
+  st.removeProperty('--paper-tex');
+  st.setProperty('--paper-edge', edgeGradient(t));
   if (c.rubric) st.setProperty('--rubric', c.rubric); else st.removeProperty('--rubric');
   return t;
 }
