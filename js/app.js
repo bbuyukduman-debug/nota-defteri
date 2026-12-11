@@ -27,7 +27,6 @@ import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
 import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeMatches, END_FIELDS, endOf, setEnd, endHtml, lyricsTextFromNotes } from './kunye.js';
 import { INTRO_STEPS, INTRO_KEY } from './intro.js';
-import { openClefPad, loadDeviceClefs } from './clefpad.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import * as Veri from './veritoplama.js';
 import { fillIcons, setButton } from './icons.js';
@@ -60,7 +59,6 @@ const NS = 'http://www.w3.org/2000/svg';
 const storeInfo = await initStore();
 requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
-loadDeviceClefs(); // bu cihazda çizilmiş anahtarlar (Anahtar çizimi)
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
 const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true }, store.get('nd.settings', {}));
@@ -4112,10 +4110,6 @@ function veriDone(sess) {
 }
 $('veriBtn').onclick = () => { $('menu').close(); openVeri(); };
 
-$('clefPadBtn').onclick = () => {
-  $('menu').close();
-  openClefPad({ toast, download, changed: () => render() });
-};
 $('collectBtn').onclick = () => {
   $('menu').close();
   openCollect({
