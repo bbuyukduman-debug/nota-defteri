@@ -8,13 +8,12 @@ export const PENS = {
   kaz: { name: 'Kaz tüyü kalem', f: 3600, q: 1.6, hp: 900, lp: 11000, grain: 0.75, grainRate: 140, tone: 0, gain: 0.85, bright: 0.5, up: 1.35 },
   celik: { name: 'Çelik uçlu dip kalem', f: 5600, q: 3.2, hp: 1800, lp: 12000, grain: 0.35, grainRate: 70, tone: 0.18, toneF: 6400, gain: 0.6, bright: 0.4, up: 1.25 },
   dolma: { name: 'Dolma kalem', f: 3000, q: 1.1, hp: 700, lp: 6500, grain: 0.04, grainRate: 30, tone: 0, gain: 0.32, bright: 0.25 },
-  kamis: { name: 'Kamış kalem', f: 1900, q: 1.2, hp: 350, lp: 7000, grain: 0.9, grainRate: 180, tone: 0, gain: 0.9, bright: 0.45, up: 1.2 },
 };
 
 const BOOST = 1.8; // tablet hoparlöründe duyulsun diye genel kazanç
 
 /** Dönem kâğıdı → kalem */
-export const PAPER_PEN = { defter: 'kursun', ronesans: 'kaz', barok: 'kaz', klasik: 'celik', romantik: 'celik', cagdas: 'dolma', papirus: 'kamis' };
+export const PAPER_PEN = { defter: 'kursun', ronesans: 'kaz', barok: 'kaz', klasik: 'celik', romantik: 'celik', cagdas: 'dolma' };
 export const penFor = paperId => PAPER_PEN[paperId] || 'kursun';
 
 /**
@@ -154,7 +153,7 @@ export function createPenScratch(getCtx) {
       if (dt < 4 && sp === 0) return;
       smooth = smooth * 0.5 + sp * 0.5;
       last = { x: e.clientX, y: e.clientY, t: e.timeStamp };
-      // yukarı/sağa itilen çizgide uç kâğıda takılır (tüy, kamış, çelik): biraz daha cızırtılı
+      // yukarı/sağa itilen çizgide uç kâğıda takılır (tüy, çelik): biraz daha cızırtılı
       const dir = dy < -Math.abs(dx) * 0.3 ? 'up' : 'down';
       setLevel(scratchLevel(smooth, e.pointerType === 'pen' ? e.pressure : 0.5), dir);
     },
