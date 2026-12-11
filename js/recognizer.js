@@ -272,11 +272,25 @@ export function joinPenSkips(strokes, maxGap = 50, maxDist = 0.3) {
   const out = [];
   for (const s of strokes) {
     const prev = out[out.length - 1];
-    if (prev && s.pts.length && prev.pts.length && s.t0 - prev.t1 <= maxGap && s.t0 >= prev.t0) {
+    if (prev && s.pts.length && prev.pts.length && s.t0 - prev.t1 <= Math.max(maxGap, 80) && s.t0 >= prev.t0) {
       const a = prev.pts[prev.pts.length - 1], b = s.pts[0];
       // hızlı çekilen çizgide kalem kopukluk süresince yol almıştır: izin verilen boşluk hızla büyür
-      const v = len(prev.pts) / Math.max(1, prev.t1 - prev.t0), lim = Math.min(0.8, Math.max(maxDist, 1.5 * v * Math.max(0, s.t0 - prev.t1)));
-      if (Math.hypot(a.x - b.x, a.y - b.y) <= lim) { out[out.length - 1] = { ...prev, pts: prev.pts.concat(s.pts), t1: s.t1 }; continue; }
+      const v = len(prev.pts) / Math.max(1, prev.t1 - (prev.vt0 || prev.t0)), lim = Math.min(0.8, Math.max(maxDist, 1.5 * v * Math.max(0, s.t0 - prev.t1)));
+      const d = Math.hypot(a.x - b.x, a.y - b.y);
+      // kalem havada aynı yönde sürüp gitmişse (çizginin sonu, sıçrama ve yeni çizginin başı aynı doğrultuda) daha uzun
+      // kopukluk da birleşir (veri toplama K-3RJY 11.12: Android'de sapın ortası 1,5 aralık kopuyor, sap "nokta" sanılıyordu)
+      const along = () => {
+        if (prev.pts.length < 3 || s.pts.length < 3 || d < 1e-6) return false;
+        const p0 = prev.pts[prev.pts.length - 3], s2 = s.pts[2];
+        const u = { x: a.x - p0.x, y: a.y - p0.y }, j = { x: b.x - a.x, y: b.y - a.y }, w = { x: s2.x - b.x, y: s2.y - b.y };
+        const cos = (m, n) => (m.x * n.x + m.y * n.y) / (Math.hypot(m.x, m.y) * Math.hypot(n.x, n.y) || 1);
+        return s.t0 - prev.t1 <= 60 && d <= Math.min(1.8, 1.5 * v * Math.max(0, s.t0 - prev.t1)) && cos(u, j) >= 0.8 && cos(j, w) >= 0.8;
+      };
+      // kalemin değip kalktığı noktacık, hemen aynı yerden başlayan çizginin başıdır (biraz daha uzun ara da olsa)
+      const landing = len(prev.pts) < 0.15 && d <= 0.2 && s.t0 - prev.t1 <= 80;
+      // (başlangıç zamanı noktacığınki kalır; hız çizginin kendi süresinden ölçülür)
+      if (landing) { out[out.length - 1] = { ...s, t0: prev.t0, vt0: s.t0, pts: prev.pts.concat(s.pts) }; continue; }
+      if ((d <= lim || along()) && s.t0 - prev.t1 <= maxGap) { out[out.length - 1] = { ...prev, pts: prev.pts.concat(s.pts), t1: s.t1 }; continue; }
     }
     out.push(s);
   }
