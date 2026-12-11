@@ -3,7 +3,7 @@
 // süre/nokta/akor, bağ, legato, üçleme, kiriş, çarpma, süsleme, tekrar, 1./2. son, güfte, tempo.
 // Çok bölümlü (ya da çok porteli) dosya çok partili eser olur: her porte ayrı okunur, ölçü ölçü hizalanır.
 
-import { parseCredits } from './kunye.js';
+import { parseCredits, setEnd } from './kunye.js';
 import { chordTextFrom } from './chords.js';
 import { newDoc, CLEFS, ARTICS, keyPos, isGlobal, isHeaderKeysig, ensureParts } from './model.js';
 import { ACCS, ORN_AUX } from './accidentals.js';
@@ -306,6 +306,12 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
       if (t === 'lyricist' || t === 'poet') k.lyricist = k.lyricist || c.text.trim();
     }
     for (const f of ['subtitle', 'usul', 'composer', 'lyricist']) if (k[f]) doc[f] = k[f];
+    // eser sonu: telif (rights) ile Nota Defteri'nin güfte/açıklama alanları
+    const ident = kid(score, 'identification');
+    const rights = kids(ident, 'rights').map(r => r.text.trim()).filter(Boolean).join(' ');
+    const misc = {};
+    for (const f of kids(kid(ident, 'miscellaneous'), 'miscellaneous-field')) misc[f.attrs.name] = f.text;
+    setEnd(doc, { copyright: rights, endLyrics: misc.guefte, endNote: misc.aciklama });
   }
 
   // yazım sistemi: mikrotonal alter ya da AEU SMuFL arızası varsa AEU
@@ -781,7 +787,7 @@ export function assembleScore(xmls, unitPart, parts, groups, { system, lineWidth
   });
   const doc = newDoc('scroll');
   const d0 = docs[0];
-  for (const f of ['title', 'subtitle', 'usul', 'composer', 'lyricist', 'tempo']) if (d0[f] != null) doc[f] = d0[f];
+  for (const f of ['title', 'subtitle', 'usul', 'composer', 'lyricist', 'tempo', 'endLyrics', 'endNote', 'copyright']) if (d0[f] != null) doc[f] = d0[f];
   doc.system = system || d0.system;
   doc.parts = parts.map((p, i) => {
     const q = { id: 'p' + (i + 1), instr: p.instr || 'melodi', name: p.name || '', abbr: p.abbr || '' };

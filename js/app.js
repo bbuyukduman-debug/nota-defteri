@@ -24,7 +24,7 @@ import { tokenize, detokenize, lyricTargets, existingUnits, applyLyrics, lyricSe
 import { importMusicXML, unzipMxl } from './importxml.js';
 import { isScroll, toSingleStaff, measureNumbers } from './layout.js';
 import { importMuseScore } from './importmscx.js';
-import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeMatches } from './kunye.js';
+import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeMatches, END_FIELDS, endOf, setEnd, endHtml, lyricsTextFromNotes } from './kunye.js';
 import { INTRO_STEPS, INTRO_KEY } from './intro.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import * as Veri from './veritoplama.js';
@@ -617,7 +617,37 @@ function updateKunyeBar() {
   const html = on ? kunyeHtml(doc, 'kunye') : '';
   if (html !== kunyeShown) { kunyeShown = html; $('kunyeBar').innerHTML = html; }
   if (document.body.classList.contains('kunye-on') !== on) { document.body.classList.toggle('kunye-on', on); requestAnimationFrame(() => render()); }
+  updateEndBlock();
 }
+// ---------- eser sonu: güftenin tamamı, açıklama, telif ----------
+let endShown = null;
+function updateEndBlock() {
+  const html = settings.showKunye !== false ? endHtml(doc) : '';
+  if (html === endShown) return;
+  endShown = html;
+  const el = $('eserSonu');
+  el.innerHTML = html; el.hidden = !html;
+}
+function openEnd() {
+  const e = endOf(doc);
+  for (const f of END_FIELDS) $('e_' + f).value = e[f];
+  $('menu').close();
+  $('endDlg').showModal();
+}
+$('endBtn').onclick = openEnd;
+$('eserSonu').onclick = openEnd;
+$('endFromNotes').onclick = () => {
+  // pencere kapanınca uygulanır: istenmezse Vazgeç ile eski metin kalır
+  const t = lyricsTextFromNotes(doc, lyricSeq(doc)), b = $('endFromNotes');
+  if (!t) { b.textContent = 'Notalarda söz yok'; setTimeout(() => { b.textContent = 'Notadaki sözlerden doldur'; }, 1800); return; }
+  $('e_endLyrics').value = t;
+};
+$('endApply').onclick = () => {
+  const f = {};
+  for (const k of END_FIELDS) f[k] = $('e_' + k).value;
+  pushUndo(); setEnd(doc, f); changed();
+  $('endDlg').close();
+};
 /** Çubukta eser adının altındaki kısa satır: usûl · yazım sistemi */
 function updateTbSub() {
   const k = kunyeOf(doc), t = (k.usul ? k.usul + ' · ' : '') + ((doc.system || 'aeu') === 'aeu' ? 'AEU' : 'Batı');
