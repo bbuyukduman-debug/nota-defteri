@@ -35,6 +35,7 @@ import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
 import { penButtonErase, freshEvents, seenFrom } from './input.js';
 import { isChordText } from './chords.js';
+import { createPenScratch, penFor, PENS } from './penscratch.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureUrl, textureData, edgeShadow, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
@@ -62,7 +63,9 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false, penSound: false, penVol: 0.5 }, store.get('nd.settings', {}));
+const penScratch = createPenScratch(ensureAudio);
+penScratch.setVolume(settings.penVol);
 // Defter: birden çok eser; açık olanın kimliği nd.current
 let library = Lib.loadLibrary();
 let docId = Lib.currentId();
@@ -1129,6 +1132,7 @@ svg.addEventListener('pointerdown', e => {
   inkG.appendChild(el);
   current = { id: e.pointerId, pts: [pt], el, erasing, seen: seenFrom(e), rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
   el.setAttribute('points', `${pt.x},${pt.y}`);
+  if (settings.penSound && !erasing) { current.scratch = true; penScratch.down(e); }
   if (erasing) { eraseBatch = eraseBatch || { ids: new Set() }; eraseAt(pt); }
 });
 
@@ -1153,6 +1157,7 @@ svg.addEventListener('pointermove', e => {
   // yazarken yan tuşa basıldı (tuş durumu çizginin ortasında geldi): çizgi silgiye döner, geçtiği yol silinir
   if (!current.erasing && !current.lasso && !current.drag && mode !== 'select' && !sozMode && isEraserEvent(e)) {
     current.erasing = true;
+    if (current.scratch) { current.scratch = false; penScratch.up(); }
     current.el.setAttribute('class', 'inkline erase');
     eraseBatch = eraseBatch || { ids: new Set() };
     for (const p of current.pts) eraseAt(p);
@@ -1184,6 +1189,7 @@ svg.addEventListener('pointermove', e => {
     attr += ` ${pt.x.toFixed(3)},${pt.y.toFixed(3)}`;
     if (current.erasing) eraseAt(pt);
   }
+  if (current.scratch) penScratch.move(e);
   current.el.setAttribute('points', attr);
 });
 
@@ -1201,6 +1207,7 @@ function finishCurrent() {
   const st = current;
   current = null;
   if (!st) return;
+  if (st.scratch) penScratch.up();
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
@@ -1242,6 +1249,7 @@ function endPointer(e) {
   if (e.pointerType === 'pen') penSeenAt = Date.now();
   const st = current;
   current = null;
+  if (st.scratch) penScratch.up();
   if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
@@ -1269,7 +1277,7 @@ svg.addEventListener('pointercancel', e => {
     render();
     return;
   }
-  if (current && e.pointerId === current.id) { current.el.remove(); current = null; }
+  if (current && e.pointerId === current.id) { if (current.scratch) penScratch.up(); current.el.remove(); current = null; }
   if (touchScroll && e.pointerId === touchScroll.id) touchScroll = null;
 });
 
@@ -4278,6 +4286,7 @@ function applyTheme() {
   document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#1f1d1a' : '#f6f2e8');
   $('theme').value = settings.theme;
   const t = applyPaperTheme(document.documentElement, settings.paper, dark);
+  penScratch.setPen(penFor(t.id));
   syncPaperPatterns();
   $('lookCur').textContent = t.id === DEFAULT_PAPER ? 'Rönesans, Barok, Klasik, Romantik, Çağdaş' : `${t.name} (${t.era})`;
   if ($('lookDlg').open) renderLook();
@@ -4307,9 +4316,22 @@ function renderLook() {
     toast(`Kâğıt: ${themeById(settings.paper).name}` + (effectiveDark() ? ' (gece modunda görünmez, gündüze geçince uygulanır)' : ''));
   };
   $('paperPdf').checked = !!settings.paperPdf;
+  $('penSound').checked = !!settings.penSound;
+  $('penVol').value = Math.round(settings.penVol * 100);
+  $('penVol').disabled = !settings.penSound;
+  $('penKind').textContent = PENS[penScratch.pen].name;
 }
 $('lookBtn').onclick = () => { $('menu').close(); renderLook(); $('lookDlg').showModal(); };
 $('paperPdf').onchange = () => { settings.paperPdf = $('paperPdf').checked; saveSettings(); };
+// Kalem sesi: yazarken kâğıda sürtünme sesi (kâğıda göre kalem; varsayılan kapalı)
+$('penSound').onchange = () => {
+  settings.penSound = $('penSound').checked; saveSettings();
+  $('penVol').disabled = !settings.penSound;
+  if (settings.penSound) penScratch.demo();
+};
+$('penVol').oninput = () => { settings.penVol = $('penVol').value / 100; penScratch.setVolume(settings.penVol); };
+$('penVol').onchange = () => { saveSettings(); penScratch.demo(); };
+$('penTry').onclick = () => penScratch.demo();
 $('graceBtn').onclick = () => {
   finalizeGroup();
   if (sozMode) setSozMode(null);
