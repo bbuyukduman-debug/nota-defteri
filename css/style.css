@@ -130,6 +130,7 @@ body::before { background: var(--paper-edge, none); }
 :root[data-tex] body::after { background: var(--paper-tex, none); background-size: var(--paper-tex-size, auto); mix-blend-mode: multiply; }
 #svg .loopband { fill: var(--accent); opacity: .7; }
 #svg .barsel { fill: var(--accent); opacity: .13; pointer-events: none; }
+#svg .pendbar { fill: var(--pending); opacity: .07; pointer-events: none; }
 #svg .barghost { fill: var(--accent); opacity: .22; stroke: var(--accent); stroke-width: .08; stroke-dasharray: .3 .2; pointer-events: none; }
 #svg .bargrip circle { fill: var(--accent); }
 #svg .bargrip path { fill: none; stroke: #fff; stroke-width: .1; stroke-linecap: round; stroke-linejoin: round; }

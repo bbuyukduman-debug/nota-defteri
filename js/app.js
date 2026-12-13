@@ -6,6 +6,7 @@ import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg, ORN_AUX } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
+import { replayGroups, isTap, farFromInk, boxOf as inkBox, unionBox as inkUnion, OPEN_GAP } from './barink.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
 import { CATEGORIES, LIB_ITEMS, libRef, libMatches, libTemplates } from './writelib.js';
 import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, removeLast as dbRemoveLast } from './sampledb.js';
@@ -64,7 +65,7 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false, penSound: false, penVol: 0.5 }, store.get('nd.settings', {}));
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false, penSound: false, penVol: 0.5, recMode: 'timed' }, store.get('nd.settings', {}));
 const penScratch = createPenScratch(ensureAudio);
 penScratch.setVolume(settings.penVol);
 // Defter: birden çok eser; açık olanın kimliği nd.current
@@ -105,6 +106,11 @@ const tempVeri = () => !!(veri && veri.temp);
 let lastRest = null;       // az önce tanınan kollu sus (geç çizilen kanca eklenebilir)
 let lastBracket = null;    // az önce çizilen, rakamı bekleyen 1./2. son parantezi (mürekkebi ekranda kalır)
 let lastBar = null;        // az önce tanınan tek ölçü çizgisi (arıza sapı olabilir)          // yazım kütüphanesi modu (aşağıda)
+// Ölçü sonunda tanıma (Ayarlar → Yazma → Tanıma): ölçünün mürekkebi boş bir yere dokununca topluca tanınır
+let barPend = null;     // bekleyen ölçü {key, staff, idx, open, strokes:[çizgi], el}
+let recBatch = null;    // topluca tanıma sürerken {undo, now}
+let barFollow = null;   // kalem değerken yapılan tanımadan sonra görünüm kalem kalkınca kaydırılır
+let barHintShown = false;
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
@@ -125,7 +131,7 @@ function pushUndo() {
   redoStack = [];
   updateUndoButtons();
 }
-function updateUndoButtons() { $('undo').disabled = !undoStack.length; $('redo').disabled = !redoStack.length; }
+function updateUndoButtons() { $('undo').disabled = !undoStack.length && !barPend; $('redo').disabled = !redoStack.length; }
 let saveTimer = null;
 function changed() {
   // çok partili eserde hangi portede yazılırsa yazılsın ölçü çizgisi, ölçü işareti, volta, dönüş, tempo en üst portede
@@ -135,9 +141,12 @@ function changed() {
   doc.symbols = doc.symbols.filter(s => s.type !== 'slur' || (ids.has(s.from) && ids.has(s.to)));
   // ölçü işareti varsa ölçü dolunca çizgi kendiliğinden (yazım kütüphanesi/öğret modlarında kapalı)
   if (settings.autoBars && !(rhythm || calib || wlib || tempVeri())) autoBarlines(doc, newId);
-  fixSpacing();
-  normalizeLayout();
-  spaceSigs.set(doc, spacingSigs());
+  // ölçü sonunda tanımada gruplar arasında dizilmez: en sonda bir kez (önceki imzaya göre)
+  if (!recBatch) {
+    fixSpacing();
+    normalizeLayout();
+    spaceSigs.set(doc, spacingSigs());
+  }
   render();
   if (rhythm) rhythmStatus();
   if (calib) calibStatus();
@@ -167,7 +176,7 @@ function saveNow() {
   else if (!usingIndexedDB()) saveBanner(false);
 }
 // uygulama arka plana alınırken / kapanırken bekleyen kayıt hemen diske
-function saveOnHide() { saveNow(); saveRecLog(); flushStore(); }
+function saveOnHide() { if (barPend) finalizeGroup(); saveNow(); saveRecLog(); flushStore(); }
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden') saveOnHide(); });
 window.addEventListener('pagehide', saveOnHide);
 
@@ -1013,6 +1022,10 @@ for (const ty of ['pointerdown', 'pointerup', 'pointercancel']) svg.addEventList
 // kalem çizgisini iptal etmesin (pointercancel). Kaydırma ve yakınlaştırmayı zaten kendimiz yapıyoruz.
 for (const ty of ['touchstart', 'touchmove', 'touchend']) svg.addEventListener(ty, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 svg.addEventListener('dblclick', e => e.preventDefault());
+// ölçü sonunda tanıma: notanın dışında (araç çubuğu, menü, palet...) bir yere dokunmak da bekleyen ölçüyü tanır; geri al hariç
+document.addEventListener('pointerdown', e => {
+  if (barPend && !svg.contains(e.target) && !(e.target.closest && e.target.closest('#undo'))) finalizeGroup();
+}, true);
 svg.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('gesturestart', e => e.preventDefault()); // Safari'nin kendi kıstırma yakınlaştırması
 
@@ -1126,11 +1139,14 @@ svg.addEventListener('pointerdown', e => {
 
   const erasing = mode === 'erase' || isEraserEvent(e);
   clearTimeout(groupTimer);
+  // ölçü sonunda tanıma: başka ölçüye (ya da açık son ölçüde mürekkebin epey sağına) yazmaya başlandı → bekleyeni tanı
+  let barDone = false;
+  if (!erasing && barPend && (!barMode() || barBreaks(pt))) { commitBarPend(true); barDone = true; }
   try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
   const el = document.createElementNS(NS, 'polyline');
   el.setAttribute('class', 'inkline' + (erasing ? ' erase' : mode === 'teach' ? ' teach' : ''));
   inkG.appendChild(el);
-  current = { id: e.pointerId, pts: [pt], el, erasing, seen: seenFrom(e), rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now() };
+  current = { id: e.pointerId, pts: [pt], el, erasing, seen: seenFrom(e), rect, touch: e.pointerType === 'touch', size: contactSize(e), t0: Date.now(), barDone };
   el.setAttribute('points', `${pt.x},${pt.y}`);
   if (settings.penSound && !erasing) { current.scratch = true; penScratch.down(e); }
   if (erasing) { eraseBatch = eraseBatch || { ids: new Set() }; eraseAt(pt); }
@@ -1225,6 +1241,8 @@ function endPointer(e) {
     const ts = touchScroll;
     touchScroll = null;
     clearTimeout(ts.hold);
+    // ölçü sonunda tanıma: kısa parmak dokunuşu bekleyen ölçüyü tanır
+    if (barPend && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) { finalizeGroup(); return; }
     // paletten işaret seçiliyken kısa parmak dokunuşu: işareti oraya koy
     if (palArmed && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) {
       placeMark(paletteItem(palArmed), eventPoint(e, svg.getBoundingClientRect()));
@@ -1261,7 +1279,15 @@ function endPointer(e) {
     commitErase();
     return;
   }
+  // ölçü sonunda tanıma: boş yere dokunuş tanımayı başlatır, kendisi yazılmaz
+  if (barMode() && isTap(st.pts, Date.now() - st.t0) && (st.barDone || (barPend && farFromInk(st.pts[0], barPend.strokes)))) {
+    st.el.remove();
+    if (!st.barDone) commitBarPend();
+    followBar();
+    return;
+  }
   addStrokeToGroup(st);
+  followBar();
 }
 svg.addEventListener('pointerup', endPointer);
 svg.addEventListener('pointercancel', e => {
@@ -1291,9 +1317,10 @@ function addStrokeToGroup(st) {
   const box = strokeBox(st.pts);
   const staff = staffOfY((box.minY + box.maxY) / 2);
   if (rhythm || calib || wlib || veri) (rhythm || calib || wlib || veri).strokes.push({ t0: st.t0, t1: Date.now(), staff, pts: st.pts.map(p => { const q = toLocal(p, staff); return [Math.round(q.x * 1000) / 1000, Math.round(q.y * 1000) / 1000]; }) });
+  if (barMode()) { addBarStroke(st, staff); return; }
   if (group) {
     const gap = Math.max(box.minX - group.box.maxX, group.box.minX - box.maxX, 0);
-    if (staff !== group.staff || gap > 2.5) finalizeGroup();
+    if (staff !== group.staff || gap > 2.5) finalizeCore();
   }
   if (!group) group = { strokes: [], staff, box: { ...box } };
   group.strokes.push(st);
@@ -1304,10 +1331,103 @@ function addStrokeToGroup(st) {
   clearTimeout(groupTimer);
   // yalnız başlar yazılmışsa (saplar sonra gelecek) daha uzun bekle
   // (Samsung kaydı 08.12: başlardan saplara geçerken 1,4 sn.den uzun duraklanıyor; grup sapsız dörtlük olarak bitiyordu)
-  groupTimer = setTimeout(finalizeGroup, awaitingStems(group.strokes.map(s => s.pts)) ? Math.max(2200, 3 * settings.delay) : settings.delay);
+  groupTimer = setTimeout(finalizeCore, awaitingStems(group.strokes.map(s => s.pts)) ? Math.max(2200, 3 * settings.delay) : settings.delay);
 }
 
+// ---------- ölçü sonunda tanıma ----------
+function barMode() { return settings.recMode === 'bar' && mode === 'pen' && !(rhythm || calib || wlib || veri) && !sozMode && !palArmed; }
+const recNow = () => (recBatch ? recBatch.now : Date.now());
+/** Noktanın ölçüsü: {key, staff, idx, open}; satır başı alanı (anahtar/donanım/ölçü) ayrı sayılır */
+function inkSpot(pt) {
+  const staff = staffOfY(pt.y);
+  const lp = headerPoint(toLocal(pt, staff), staff);
+  if (lp.header) return { key: staff + ':h', staff, idx: -1, header: true, open: false };
+  const idx = measureIndexAt(doc, staff, lp.x);
+  return { key: staff + ':' + idx, staff, idx, open: !isFinite(measureBounds(doc, staff, idx, musicStartOf(staff)).x1) };
+}
+/** Bu noktaya yazmaya başlamak bekleyen ölçüyü bitirir mi */
+function barBreaks(pt) {
+  const sp = inkSpot(pt);
+  if (sp.key !== barPend.key) return true;
+  // açık son ölçüde (kapanış çizgisi henüz yok) mürekkebin epey sağından başlayan çizgi: sonraki ölçü
+  if (barPend.open) { const b = inkUnion(barPend.strokes.map(s => inkBox(s.pts))); return pt.x - b.maxX > OPEN_GAP; }
+  return false;
+}
+function addBarStroke(st, staff) {
+  st.staff = staff;
+  st.off = scrollOffset();
+  if (!barPend) {
+    barPend = { ...inkSpot(st.pts[0]), strokes: [] };
+    if (!barHintShown) { barHintShown = true; toast('Ölçü bitince boş bir yere dokunun: yazdıklarınız o zaman tanınır'); }
+  }
+  barPend.strokes.push(st);
+  drawPendBar();
+  updateUndoButtons();
+}
+/** Bekleyen ölçünün arkasında soluk bant */
+function drawPendBar() {
+  const bp = barPend;
+  if (!bp) return;
+  if (!bp.el) { bp.el = document.createElementNS(NS, 'rect'); bp.el.setAttribute('class', 'pendbar'); inkG.insertBefore(bp.el, inkG.firstChild); }
+  const b = inkUnion(bp.strokes.map(s => inkBox(s.pts)));
+  let x0 = b.minX - 0.4, x1 = b.maxX + 0.4;
+  if (!bp.header) {
+    const m = measureBounds(doc, bp.staff, bp.idx, musicStartOf(bp.staff));
+    if (isFinite(m.x0)) x0 = Math.min(x0, m.x0);
+    if (isFinite(m.x1)) x1 = Math.max(x1, m.x1);
+  }
+  const top = rowY(bp.staff) + STAFF_TOP;
+  const y0 = Math.min(top - 1.5, b.minY - 0.4), y1 = Math.max(top + 5.5, b.maxY + 0.4);
+  bp.el.setAttribute('x', x0); bp.el.setAttribute('width', Math.max(0.5, x1 - x0));
+  bp.el.setAttribute('y', y0); bp.el.setAttribute('height', y1 - y0);
+}
+function dropBarPend() { if (barPend && barPend.el) barPend.el.remove(); barPend = null; updateUndoButtons(); }
+/** Bekleyen ölçünün bütün mürekkebi: yazıldığı sırayla, süreli tanımadaki gibi gruplara ayrılıp tanınır.
+ *  Gruplar tanınırken notalar dizilmez (sonraki grubun mürekkebi yazıldığı yerde kalsın); en sonda bir kez dizilir,
+ *  geri al bütün ölçüyü birden geri alır. */
+function commitBarPend(penDown = false) {
+  const bp = barPend;
+  dropBarPend();
+  if (!bp) return;
+  if (group) finalizeCore();
+  const strokes = bp.strokes;
+  if (!strokes.length) return;
+  const groups = replayGroups(strokes, { delay: settings.delay, awaiting: awaitingStems });
+  recBatch = { undo: false, now: 0 };
+  let done;
+  try {
+    for (const idx of groups) {
+      const sts = idx.map(i => strokes[i]);
+      group = { strokes: sts, staff: sts[0].staff, box: inkUnion(sts.map(s => inkBox(s.pts))), off: sts[0].off };
+      recBatch.now = sts[sts.length - 1].t1 || Date.now();
+      finalizeCore();
+    }
+  } finally { done = recBatch; recBatch = null; }
+  if (!done.undo) return; // hiçbir şey tanınmadı
+  changed();
+  if (isScroll(doc)) {
+    const pts = strokes.map(s => s.pts.map(p => toLocal(p, s.staff)));
+    // kalem değerken görünüm kaydırılmaz (çizilen çizgi kayardı): kalem kalkınca
+    if (penDown) barFollow = pts; else followWriting(pts);
+  }
+}
+function followBar() { if (barFollow) { const f = barFollow; barFollow = null; followWriting(f); } }
+/** Silgi bekleyen mürekkebin üstünden geçti */
+function eraseBarInk(pt) {
+  if (!barPend) return;
+  const keep = barPend.strokes.filter(s => !s.pts.some(p => Math.hypot(p.x - pt.x, p.y - pt.y) < 0.35));
+  if (keep.length === barPend.strokes.length) return;
+  barPend.strokes.filter(s => !keep.includes(s)).forEach(s => s.el.remove());
+  barPend.strokes = keep;
+  if (keep.length) drawPendBar(); else dropBarPend();
+}
+
+/** Bekleyen her şeyi tanı: süreli grup ve ölçü sonunda tanımada bekleyen ölçü */
 function finalizeGroup() {
+  if (barPend) commitBarPend();
+  finalizeCore();
+}
+function finalizeCore() {
   clearTimeout(groupTimer);
   if (!group) return;
   const g = group;
@@ -1315,17 +1435,17 @@ function finalizeGroup() {
   // kalem kaymasıyla kopan çizgileri birleştir
   let strokes = joinPenSkips(g.strokes.map(s => ({ pts: s.pts.map(p => toLocal(p, g.staff)), t0: s.t0, t1: s.t1 }))).map(s => s.pts);
   {
-    const z = layouts[g.staff] && layouts[g.staff].zones, off = scrollOffset();
+    const z = layouts[g.staff] && layouts[g.staff].zones, off = g.off ?? scrollOffset();
     if (z && off > 0 && (g.box.minX + g.box.maxX) / 2 - off < z.musicStart) strokes = strokes.map(s => s.map(p => ({ x: p.x - off, y: p.y })));
   }
   if (mode === 'teach') { openTeach(strokes, g); return; }
 
-  pendingAcc = pendingAcc.filter(p => Date.now() - p.t < 20000);
+  pendingAcc = pendingAcc.filter(p => recNow() - p.t < 20000);
   let ctx = contextFor(g.staff);
   let res = recognizeGroup(strokes, ctx);
   // arızanın sapı çizildikten sonra duraklanınca sap tek başına ölçü çizgisi sanılır; hemen ardından o çizgiyi
   // kesen çizgiler gelirse ikisini birlikte arıza olarak yeniden dene
-  if (lastBar && lastBar.staff === g.staff && Date.now() - lastBar.t < 3000 && doc.symbols.some(x => x.id === lastBar.id)) {
+  if (lastBar && lastBar.staff === g.staff && recNow() - lastBar.t < 3000 && doc.symbols.some(x => x.id === lastBar.id)) {
     const xs = strokes.flat().map(q => q.x), ys = strokes.flat().map(q => q.y), bys = lastBar.strokes.flat().map(q => q.y);
     // yalnız sapla aynı yükseklikteki çizgiler (portenin altındaki D.C./Fin yazısı çizginin altından geçebilir)
     const overlapY = Math.min(...ys) < Math.max(...bys) - 0.3 && Math.max(...ys) > Math.min(...bys) + 0.3;
@@ -1339,12 +1459,12 @@ function finalizeGroup() {
       } else {
         doc.symbols = saved;
         // tek başına tanınmayan çizgi (arızanın ilk çizgisi): sapla birlikte bir sonraki çizgiyi bekle
-        if (!res.ops.length) { lastBar.strokes = both; lastBar.t = Date.now(); } else lastBar = null;
+        if (!res.ops.length) { lastBar.strokes = both; lastBar.t = recNow(); } else lastBar = null;
       }
     } else lastBar = null;
   } else lastBar = null;
   // kollu susun son kancası duraklamadan sonra çizilince ayrı grup olur: az önceki susun kancası say
-  if (lastRest && lastRest.staff === g.staff && Date.now() - lastRest.t < 3000 && doc.symbols.some(x => x.id === lastRest.id)) {
+  if (lastRest && lastRest.staff === g.staff && recNow() - lastRest.t < 3000 && doc.symbols.some(x => x.id === lastRest.id)) {
     const b = lastRest.box, all = strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y);
     const gb = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
     if (gb.maxY - gb.minY <= 0.45 * (b.maxY - b.minY) && gb.maxX - gb.minX <= 1.2 && gb.minX > b.minX - 0.8 && gb.maxX < b.maxX + 0.3 &&
@@ -1364,7 +1484,7 @@ function finalizeGroup() {
     const lb = lastBracket, all = strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y);
     const gb = { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) };
     lastBracket = null; clearTimeout(lb.timer); lb.els.forEach(el => el.remove());
-    if (lb.staff === g.staff && Date.now() - lb.t < 6000 && gb.minY > lb.box.minY - 0.4 && gb.maxY < 0.6 &&
+    if (lb.staff === g.staff && recNow() - lb.t < 6000 && gb.minY > lb.box.minY - 0.4 && gb.maxY < 0.6 &&
       gb.minX > lb.box.minX - 0.8 && gb.maxX < lb.box.minX + 0.5 * (lb.box.maxX - lb.box.minX) + 1.5) {
       const both = lb.strokes.concat(strokes), ctx2 = contextFor(g.staff), res2 = recognizeGroup(both, ctx2);
       if (res2.ops.length) { ctx = ctx2; res = res2; strokes = both; }
@@ -1374,7 +1494,7 @@ function finalizeGroup() {
   const gx = strokes.flat().reduce((a, q) => a + q.x, 0) / Math.max(1, strokes.flat().length);
   const recEntry = {
     kind: 'rec', rid, staff: g.staff, ink: inkOf(strokes), label: res.label,
-    header: !!(ctx.zones && gx < ctx.zones.musicStart), near: (ctx.notes || []).length,
+    header: !!(ctx.zones && gx < ctx.zones.musicStart), near: (ctx.notes || []).length, ...(recBatch ? { bar: 1 } : {}),
     ops: res.ops.map(o => o.op + (o.acc ? ':' + o.acc : '') + (o.notes ? ':' + o.notes.map(n => n.dur + n.heads.map(h => h.p + (h.acc || '')).join('+')).join(' ') : '') + (o.symbol ? ':' + o.symbol.type : '')),
   };
   if (!res.ops.length) logRec(recEntry);
@@ -1390,7 +1510,7 @@ function finalizeGroup() {
     } else if (res.bracket) {
       // rakamı gelene kadar parantez ekranda kalır (ardından yazılan rakamla birlikte tanınır)
       const els = g.strokes.map(s => s.el);
-      lastBracket = { staff: g.staff, strokes, box: res.bracket, t: Date.now(), els, timer: setTimeout(() => { if (lastBracket && lastBracket.els === els) lastBracket = null; els.forEach(el => el.remove()); }, 6000) };
+      lastBracket = { staff: g.staff, strokes, box: res.bracket, t: recNow(), els, timer: setTimeout(() => { if (lastBracket && lastBracket.els === els) lastBracket = null; els.forEach(el => el.remove()); }, 6000) };
       toast(res.label);
     } else {
       g.strokes.forEach(s => s.el.remove());
@@ -1399,7 +1519,8 @@ function finalizeGroup() {
     return;
   }
   g.strokes.forEach(s => s.el.remove());
-  pushUndo();
+  if (!recBatch || !recBatch.undo) pushUndo(); // ölçü sonunda tanımada bütün ölçü tek geri alma adımı
+  if (recBatch) recBatch.undo = true;
   const beforeMap = new Map(doc.symbols.map(x => [x.id, { s: x, d: JSON.stringify(symDesc(x)) }]));
   let soundIds = [];
   for (const op of res.ops) soundIds = soundIds.concat(applyOp(op, g.staff, strokes));
@@ -1420,18 +1541,18 @@ function finalizeGroup() {
   }
   if (res.ops.length === 1 && res.ops[0].op === 'addSymbol' && res.ops[0].symbol.type === 'bar' && res.ops[0].symbol.kind === 'single') {
     const bar = doc.symbols[doc.symbols.length - 1];
-    if (bar && bar.type === 'bar') lastBar = { id: bar.id, staff: g.staff, x: bar.x, t: Date.now(), strokes };
+    if (bar && bar.type === 'bar') lastBar = { id: bar.id, staff: g.staff, x: bar.x, t: recNow(), strokes };
   }
   if (res.ops.length === 1 && res.ops[0].op === 'addSymbol' && res.ops[0].symbol.type === 'rest' && ['8', '16'].includes(res.ops[0].symbol.dur)) {
     const r = doc.symbols[doc.symbols.length - 1], all = strokes.flat(), xs = all.map(q => q.x), ys = all.map(q => q.y);
-    if (r && r.type === 'rest') lastRest = { id: r.id, staff: g.staff, dur: r.dur, t: Date.now(), strokes,
+    if (r && r.type === 'rest') lastRest = { id: r.id, staff: g.staff, dur: r.dur, t: recNow(), strokes,
       box: { minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys) } };
   }
   if (!isScroll(doc) && g.staff === doc.staves.length - 1) doc.staves.push({ clef: doc.staves[g.staff].clef });
   changed();
-  if (isScroll(doc)) followWriting(strokes);
+  if (isScroll(doc) && !recBatch) followWriting(strokes);
   if (res.label) toast(res.label);
-  if (settings.sound && soundIds.length) {
+  if (settings.sound && soundIds.length && !recBatch) {
     const midis = soundIds.flatMap(id => soundingPitches(id));
     if (midis.length) preview(midis, 0.45, timbreOfSym(soundIds[0]));
   }
@@ -1476,7 +1597,7 @@ function applyOp(op, staff, strokes) {
       return s ? [s.id] : [];
     }
     case 'pendingGrace':
-      pendingGrace.push({ staff, x: op.x, xEnd: op.xEnd, graces: op.graces.map(g => ({ ...g })), t: Date.now(), ink: roundInk(strokes) });
+      pendingGrace.push({ staff, x: op.x, xEnd: op.xEnd, graces: op.graces.map(g => ({ ...g })), t: recNow(), ink: roundInk(strokes) });
       return [];
     case 'addGrace': {
       const s = find(op.id);
@@ -1502,7 +1623,7 @@ function applyOp(op, staff, strokes) {
       return s ? [s.id] : [];
     }
     case 'pendingAcc':
-      pendingAcc.push({ staff, x: op.x, y: op.y, acc: op.acc, t: Date.now(), ink: inkOf(strokes) });
+      pendingAcc.push({ staff, x: op.x, y: op.y, acc: op.acc, t: recNow(), ink: inkOf(strokes) });
       return [];
     case 'upgradeAcc': {
       const t = op.target;
@@ -1562,6 +1683,7 @@ function applyOp(op, staff, strokes) {
 
 // ---------- silgi ----------
 function eraseAt(pt) {
+  eraseBarInk(pt);
   const staff = staffOfY(pt.y);
   const lay = layouts[staff];
   if (!lay) return;
@@ -1588,7 +1710,8 @@ function commitErase() {
   const ids = eraseBatch ? [...eraseBatch.ids] : [];
   const keyItems = eraseBatch && eraseBatch.keyItems ? [...eraseBatch.keyItems] : [];
   eraseBatch = null;
-  if (!ids.length && !keyItems.length) { render(); return; }
+  if (!ids.length && !keyItems.length) { if (barPend) drawPendBar(); else render(); return; }
+  if (barPend) commitBarPend(); // bekleyen ölçü önce tanınır, sonra silinir
   pushUndo();
   for (const x of doc.symbols) if (ids.includes(x.id)) logFix(x, 'erase', symDesc(x), null);
   doc.symbols = doc.symbols.filter(s => !ids.includes(s.id));
@@ -3257,6 +3380,13 @@ function setMode(m) {
 $('undo').onclick = () => {
   if (sozPen) { $('lyricBarBack').disabled ? closeSozPen(false) : $('lyricBarBack').click(); return; } // son yerleştirmeyi geri al
   if (sozKey) closeSozKey(true);
+  // ölçü sonunda tanıma: bekleyen son çizgi geri alınır
+  if (barPend) {
+    const st = barPend.strokes.pop();
+    if (st) st.el.remove();
+    if (barPend.strokes.length) drawPendBar(); else dropBarPend();
+    return;
+  }
   finalizeGroup();
   if (!undoStack.length) return;
   redoStack.push(snapshot());
@@ -3312,6 +3442,7 @@ function syncMenu() {
   $('zoom').min = zoomMin(); $('zoom').step = zoomMin() < ZOOM_MIN ? 0.25 : 1;
   $('zoom').value = settings.zoom;
   $('delay').value = settings.delay;
+  $('recMode').value = settings.recMode === 'bar' ? 'bar' : 'timed';
   $('delayVal').textContent = settings.delay + ' ms';
   $('showInk').checked = settings.showInk;
   $('showKunye').checked = settings.showKunye !== false;
@@ -3338,6 +3469,11 @@ $('system').onchange = () => {
 };
 $('tempo').onchange = () => { pushUndo(); doc.tempo = Math.max(20, Math.min(300, +$('tempo').value || 90)); changed(); };
 $('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(true); };
+$('recMode').onchange = () => {
+  finalizeGroup();
+  settings.recMode = $('recMode').value; saveSettings();
+  barHintShown = false;
+};
 $('delay').oninput = () => { settings.delay = +$('delay').value; $('delayVal').textContent = settings.delay + ' ms'; saveSettings(); };
 $('startLibrary').onchange = () => { settings.startLibrary = $('startLibrary').checked; saveSettings(); };
 $('showKunye').onchange = () => { settings.showKunye = $('showKunye').checked; saveSettings(); render(); };
@@ -4328,7 +4464,7 @@ window.addEventListener('popstate', () => {
   if (openDialog) { openDialog.close(); armBackTrap(); return; }
   if (sozPen || sozKey) { closeSozPen(true); closeSozKey(true); armBackTrap(); return; }
   if (!$('editor').hidden) { closeEditor(); armBackTrap(); return; }
-  if (group) finalizeGroup();
+  if (group || barPend) finalizeGroup();
   if (undoStack.length) { $('undo').click(); toast('Geri alındı'); armBackTrap(); return; }
   // tuzağı yeniden kurmuyoruz: bir sonraki geri tuşu uygulamadan çıkar
   toast('Geri alınacak bir şey yok — çıkmak için tekrar geri');
