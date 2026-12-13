@@ -682,7 +682,7 @@ function promoteFor(prims, v) {
   // sapın bir ucuna uzun yatık kiriş değiyor: kirişli grupta tiz notanın sapı kısa kalabilir
   const vEnds = [v.pts.reduce((m, k) => (k.y < m.y ? k : m)), v.pts.reduce((m, k) => (k.y > m.y ? k : m))];
   const beamed = prims.some(q => q !== v && q.f.straight > 0.85 && q.box.w >= 1.5 && q.box.h < 0.6 * q.box.w &&
-    vEnds.some(e => e.x > q.box.minX - 0.3 && e.x < q.box.maxX + 0.3 && Math.abs(e.y - q.box.cy) <= Math.max(0.5, q.box.h / 2 + 0.3)));
+    vEnds.some(e => (Math.abs(e.x - q.box.minX) <= 0.4 || Math.abs(e.x - q.box.maxX) <= 0.4) && Math.abs(e.y - q.box.cy) <= Math.max(0.5, q.box.h / 2 + 0.3)));
   const lineHead = p => {
     // kısa dikey (≈1,2–1,7) çoğu zaman diyez/natürel sapıdır, onun çizgileri baş sayılmaz (tanıma kaydı 11.12)
     if (!(p.f.straight > 0.85 && p.f.L > 0.9 && p.f.L <= 1.75) || p.kind === 'vline' || accSlashes || v.box.h < (beamed ? 1.3 : 1.9)) return false;
@@ -694,7 +694,7 @@ function promoteFor(prims, v) {
   const crossT = p => { const a = p.pts[0], z = p.pts[p.pts.length - 1]; return Math.abs(z.x - a.x) > 1e-6 ? (sx - a.x) / (z.x - a.x) : 0.5; };
   const endTouch = p => { const t = crossT(p); return t <= 0.3 || t >= 0.7; };
   // sapı ortasından kesen başka bir düz çizgi varsa çizgiler arızanındır (koma diyezi, küçük mücenneb diyezi)
-  const accSlashes = prims.some(q => q !== v && q.f.straight > 0.85 && q.f.L >= 0.5 && q.f.L <= 2.2 && q.box.h < 1.4 &&
+  const accSlashes = !beamed && prims.some(q => q !== v && q.f.straight > 0.85 && q.f.L >= 0.5 && q.f.L <= 2.2 && q.box.h < 1.4 &&
     q.box.minX < sx - 0.08 && q.box.maxX > sx + 0.08 && q.box.minY > v.box.minY - 0.3 && q.box.maxY < v.box.maxY + 0.3 && crossT(q) > 0.25 && crossT(q) < 0.75);
   const blob = p => {
     if (p === v || p.bowl || p.kind === 'accpart' || !['restbar', 'dot', 'curve', 'short', 'diag', 'hline'].includes(p.kind)) return false;
@@ -737,8 +737,12 @@ function promoteFor(prims, v) {
   const gapHead = (high && v.box.h >= 1.9 && b.box.maxY < v.box.minY - 0.25 && b.box.w <= 0.6 && b.box.h >= 0.3) || // sapa değmeyen küçük baş: kendi yüksekliği
     (low && b.dash && b.box.minY > v.box.maxY + 0.4 && b.box.h >= 0.3); // (yukarı saplıda ileri geri çizik baş, sap ona inmemiş)
   // tek çizgi başın ortası sapın ucundan daha uzakta kalır (sap çizginin ucundan çıkar): ortası esas alınır
-  const m = lineHead(b) ? 0.8 : 0.3;
-  const cy = gapHead ? b.box.cy : Math.max(v.box.minY - m, Math.min(v.box.maxY + m, b.box.cy));
+  // (kısa düz çizgi baş da: sapa değmeden ~1 aralık aşağıda kalabilir, tek çizgi boncuk örnekleri 13.12)
+  const m = lineHead(b) || (b.f.straight > 0.85 && b.f.L >= 0.5 && b.kind !== 'dot') ? 0.8 : 0.3;
+  let cy = gapHead ? b.box.cy : Math.max(v.box.minY - m, Math.min(v.box.maxY + m, b.box.cy));
+  // yukarı saplı notada tek çizgi baş, ortasından ~0,2 aralık yukarıda okunur: alt ucu aralığa, üst ucu sapa uzanır
+  // (tek çizgi boncuk örnekleri 13.12: ortadan okununca %58, 0,2 yukarıdan %85 doğru perde)
+  if (low && m > 0.3) cy -= 0.2;
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
   const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
