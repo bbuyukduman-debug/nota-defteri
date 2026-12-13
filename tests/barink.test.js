@@ -1,5 +1,5 @@
 // Ölçü sonunda topluca tanıma (Ayarlar → Yazma → Tanıma: Ölçü bitince): bekleyen çizgilerin gruplara ayrılması, dokunuş
-import { replayGroups, isTap, farFromInk } from '../js/barink.js';
+import { barGroups, isTap, farFromInk } from '../js/barink.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -7,28 +7,34 @@ const line = (x0, y0, x1, y1) => Array.from({ length: 6 }, (_, i) => ({ x: x0 + 
 const head = x => line(x - 0.5, 2.5, x + 0.5, 2.6);
 const stem = x => line(x + 0.55, 2.4, x + 0.55, -1);
 const at = (pts, t0, staff = 0) => ({ pts, t0, t1: t0 + 150, staff });
-// başlar yazılmışsa saplar beklenir (uygulamadaki awaitingStems yerine: grupta sap yoksa)
-const awaiting = list => list.every(p => Math.abs(p[0].y - p[p.length - 1].y) < 1);
-
-// önce bütün başlar, 5 sn sonra saplar (sağdan sola): tek grup
+// Samsung kaydı 13.12 gibi: tek çizgi başlar (eğik kısa çizgi) önce, 4 sn sonra saplar (aşağı, solda), en son kiriş
+const dash = x => line(x - 0.35, 2.7, x + 0.35, 2.3);
+const down = x => line(x - 0.3, 2.6, x - 0.3, 5.8);
 {
-  const s = [at(head(0), 0), at(head(3), 300), at(head(6), 600), at(stem(6), 5600), at(stem(3), 5900), at(stem(0), 6200)];
-  check('başlar önce, saplar uzun aradan sonra: tek grup', replayGroups(s, { delay: 600, awaiting }), [[0, 1, 2, 3, 4, 5]]);
-  check('süre sınırıyla (awaiting yok) başlar ve saplar ayrılır', replayGroups(s, { delay: 600 }).length > 1, true);
+  const s = [at(dash(0), 0), at(dash(1.6), 900), at(dash(4.5), 1900), at(dash(6.1), 2900),
+    at(down(0), 7000), at(down(1.6), 8000), at(line(-0.4, 5.8, 1.4, 5.9), 9000), at(down(4.5), 10500), at(down(6.1), 11500)];
+  check('başlar önce, saplar sonra (uzun aralarla): kirişli çift bir grup, kirişsiz notalar ayrı', barGroups(s, { delay: 700 }), [[0, 1, 4, 5, 6], [2, 7], [3, 8]]);
 }
-// nota nota yazım: her nota başı + sapı, notalar arası duraklama → ayrı gruplar (şimdiki tanımadaki gibi)
+// nota nota yazım, notalar arası duraklama: ayrı gruplar
 {
   const s = [at(head(0), 0), at(stem(0), 300), at(head(3), 1500), at(stem(3), 1800)];
-  check('nota nota, aralarda duraklama: iki grup', replayGroups(s, { delay: 600, awaiting }), [[0, 1], [2, 3]]);
+  check('nota nota: iki grup', barGroups(s, { delay: 600 }), [[0, 1], [2, 3]]);
 }
-// uzak çizgi (2,5 aralıktan uzak) hemen ardından gelse de ayrı grup
+// sonradan dönülüp sap eklenen nota: sap kendi başına (ölçü çizgisi sanılmasın) değil, başıyla
 {
-  const s = [at(head(0), 0), at(stem(0), 200), at(head(8), 400), at(stem(8), 600)];
-  check('uzaktaki nota ayrı grup', replayGroups(s, { delay: 600, awaiting }), [[0, 1], [2, 3]]);
+  const s = [at(head(0), 0), at(head(3), 2000), at(stem(3), 2300), at(stem(0), 6000)];
+  check('geri dönüp eklenen sap başıyla', barGroups(s, { delay: 600 }), [[0, 3], [1, 2]]);
 }
+// tek başına çekilen bağ notalara katılmaz, en sonda tanınır
+{
+  const s = [at(head(0), 0), at(stem(0), 200), at(head(4), 1500), at(stem(4), 1700), at(line(0, 3.4, 4, 3.4), 5000)];
+  check('tek başına bağ en sonda', barGroups(s, { delay: 600 }), [[0, 1], [2, 3], [4]]);
+}
+// peş peşe hızlı yazılan yakın notalar (şimdiki tanımadaki gibi) birleşir
+check('hızlı peş peşe yakın notalar birleşir', barGroups([at(head(0), 0), at(stem(0), 200), at(head(2.5), 400), at(stem(2.5), 600)], { delay: 600 }), [[0, 1, 2, 3]]);
 // başka porte ayrı grup
-check('başka porte ayrı grup', replayGroups([at(head(0), 0), at(head(0.5), 100, 1)], { delay: 600, awaiting }), [[0], [1]]);
-check('boş', replayGroups([], {}), []);
+check('başka porte ayrı grup', barGroups([at(head(0), 0), at(head(0.5), 100, 1)], { delay: 600 }), [[0], [1]]);
+check('boş', barGroups([], {}), []);
 
 // dokunuş
 check('kısa dokunuş', isTap([{ x: 1, y: 1 }, { x: 1.05, y: 1.02 }], 120), true);
@@ -37,7 +43,7 @@ check('çizgi dokunuş değil', isTap(line(0, 0, 0, 1), 100), false);
 const ink = [at(head(5), 0), at(stem(5), 200)];
 check('notanın yanındaki nokta boş yer değil', farFromInk({ x: 6.2, y: 2.5 }, ink), false);
 check('uzaktaki dokunuş boş yer', farFromInk({ x: 12, y: 2.5 }, ink), true);
-check('portenin epey altı boş yer', farFromInk({ x: 5, y: 6 }, ink), true);
+check('portenin epey altı boş yer', farFromInk({ x: 5, y: 7.5 }, ink), true);
 
 console.log(`barink: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

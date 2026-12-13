@@ -6,7 +6,7 @@ import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg, ORN_AUX } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
-import { replayGroups, isTap, farFromInk, boxOf as inkBox, unionBox as inkUnion, OPEN_GAP } from './barink.js';
+import { barGroups, isTap, farFromInk, boxOf as inkBox, unionBox as inkUnion, OPEN_GAP } from './barink.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
 import { CATEGORIES, LIB_ITEMS, libRef, libMatches, libTemplates } from './writelib.js';
 import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, removeLast as dbRemoveLast } from './sampledb.js';
@@ -111,6 +111,7 @@ let barPend = null;     // bekleyen ölçü {key, staff, idx, open, strokes:[çi
 let recBatch = null;    // topluca tanıma sürerken {undo, now}
 let barFollow = null;   // kalem değerken yapılan tanımadan sonra görünüm kalem kalkınca kaydırılır
 let barHintShown = false;
+let barTapTimer = null;  // boş yere kalem dokunuşu: hemen ardından kalem yeniden değerse (S Pen'in değme noktası) tanıma yapılmaz
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
@@ -131,7 +132,7 @@ function pushUndo() {
   redoStack = [];
   updateUndoButtons();
 }
-function updateUndoButtons() { $('undo').disabled = !undoStack.length && !barPend; $('redo').disabled = !redoStack.length; }
+function updateUndoButtons() { $('barCommit').hidden = !barPend; $('undo').disabled = !undoStack.length && !barPend; $('redo').disabled = !redoStack.length; }
 let saveTimer = null;
 function changed() {
   // çok partili eserde hangi portede yazılırsa yazılsın ölçü çizgisi, ölçü işareti, volta, dönüş, tempo en üst portede
@@ -1206,6 +1207,7 @@ svg.addEventListener('pointerdown', e => {
   clearTimeout(groupTimer);
   // ölçü sonunda tanıma: başka ölçüye (ya da açık son ölçüde mürekkebin epey sağına) yazmaya başlandı → bekleyeni tanı
   let barDone = false;
+  if (barTapTimer) { clearTimeout(barTapTimer); barTapTimer = null; } // az önceki "dokunuş" yazmaya başlarken bırakılan değme noktasıymış
   if (!erasing && barPend && (!barMode() || barBreaks(pt))) { commitBarPend(true); barDone = true; }
   try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
   const el = document.createElementNS(NS, 'polyline');
@@ -1347,7 +1349,8 @@ function endPointer(e) {
   // ölçü sonunda tanıma: boş yere dokunuş tanımayı başlatır, kendisi yazılmaz
   if (barMode() && isTap(st.pts, Date.now() - st.t0) && (st.barDone || (barPend && farFromInk(st.pts[0], barPend.strokes)))) {
     st.el.remove();
-    if (!st.barDone) commitBarPend();
+    // S Pen çizgiye başlarken çoğu kez ayrı, çok kısa bir değme noktası bırakır: dokunuş sayılmasın diye biraz beklenir
+    if (!st.barDone) { clearTimeout(barTapTimer); barTapTimer = setTimeout(() => { barTapTimer = null; if (barPend) commitBarPend(); }, 250); }
     followBar();
     return;
   }
@@ -1447,6 +1450,7 @@ function drawPendBar() {
   bp.el.setAttribute('y', y0); bp.el.setAttribute('height', y1 - y0);
 }
 function dropBarPend() { if (barPend && barPend.el) barPend.el.remove(); barPend = null; updateUndoButtons(); }
+$('barCommit').onclick = () => finalizeGroup();
 /** Bekleyen ölçünün bütün mürekkebi: yazıldığı sırayla, süreli tanımadaki gibi gruplara ayrılıp tanınır.
  *  Gruplar tanınırken notalar dizilmez (sonraki grubun mürekkebi yazıldığı yerde kalsın); en sonda bir kez dizilir,
  *  geri al bütün ölçüyü birden geri alır. */
@@ -1457,7 +1461,7 @@ function commitBarPend(penDown = false) {
   if (group) finalizeCore();
   const strokes = bp.strokes;
   if (!strokes.length) return;
-  const groups = replayGroups(strokes, { delay: settings.delay, awaiting: awaitingStems });
+  const groups = barGroups(strokes, { delay: settings.delay });
   recBatch = { undo: false, now: 0 };
   let done;
   try {

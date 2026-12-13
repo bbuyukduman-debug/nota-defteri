@@ -4,7 +4,7 @@
 
 export const TAP_LEN = 0.3;   // dokunuş sayılan en uzun çizgi (porte aralığı)
 export const TAP_MS = 350;    // dokunuş sayılan en uzun süre
-export const FAR_TAP = 2.5;   // bekleyen mürekkebe bundan uzak dokunuş: "tanı" (yakınındaki nokta / staccato olabilir)
+export const FAR_TAP = 3.5;   // bekleyen mürekkebe bundan uzak dokunuş: "tanı" (yakınındaki nokta / staccato olabilir)
 export const OPEN_GAP = 5;    // açık son ölçüde mürekkebin bu kadar sağından başlayan çizgi: yeni ölçü sayılır
 export const GROUP_GAP = 2.5; // şimdiki tanımadaki grup aralığı (app.js addStrokeToGroup)
 
@@ -34,27 +34,44 @@ export function farFromInk(p, strokes, d = FAR_TAP) {
   return strokes.every(s => distToBox(p, boxOf(s.pts)) > d);
 }
 
+export const NEAR_X = 0.6;   // birbirine bu kadar yakın (ya da üst üste binen) çizgiler aynı sembolün parçası sayılır
+export const NEAR_Y = 0.8;
+export const WIDE = 3;       // tek başına (öncesinde ve sonrasında duraklanarak) yazılmış bu kadar geniş çizgi: bağ, çatal, sonradan çekilen kiriş
+
 /**
- * Bekleyen çizgileri şimdiki (süreli) tanımanın kuralıyla gruplara ayırır: aynı porte, önceki gruba yatay
- * aralık ≤ 2,5 ve kalem kalkışıyla sonraki değme arası ≤ bekleme süresi. Yalnız başlar yazılmışsa (saplar
- * sonra gelecek) süre sınırı yoktur: önce bütün başları sonra sapları yazanlar için.
- * strokes: [{pts, t0, t1, staff}] yazılış sırasıyla; dönen: çizgi sıra numaralarından gruplar.
+ * Bekleyen ölçünün çizgilerini gruplara ayırır. Yazılış zamanına değil yerine bakılır: üst üste binen ya da
+ * çok yakın çizgiler (baş, sapı, arızası, noktası, kirişi) aynı gruptadır; önce bütün başları sonra sapları
+ * yazanların, bir notaya sonradan dönüp sap ekleyenlerin mürekkebi de böylece birleşir (Samsung kaydı 13.12).
+ * Ayrıca şimdiki tanımadaki gibi peş peşe (bekleme süresinden kısa arayla) ve 2,5 aralıktan yakın yazılanlar
+ * birleşir. Tek başına yazılmış geniş çizgi (bağ, çatal) notalara katılmaz: en sonda kendi başına tanınır.
+ * strokes: [{pts, t0, t1, staff}] yazılış sırasıyla; dönen: çizgi sıra numaralarından gruplar, tanınma sırasıyla
+ * (soldan sağa; tek başına geniş çizgiler en sonda). Grup içinde yazılış sırası korunur.
  */
-export function replayGroups(strokes, { delay = 600, awaiting = () => false } = {}) {
-  const groups = [];
-  let cur = null, box = null, lastT1 = -Infinity;
-  for (let i = 0; i < strokes.length; i++) {
-    const s = strokes[i], b = boxOf(s.pts);
-    if (cur) {
-      const gap = Math.max(b.minX - box.maxX, box.minX - b.maxX, 0);
-      const wait = awaiting(cur.map(j => strokes[j].pts)) ? Infinity : delay;
-      if (s.staff !== strokes[cur[0]].staff || gap > GROUP_GAP || (s.t0 ?? 0) - lastT1 > wait) { groups.push(cur); cur = null; }
+export function barGroups(strokes, { delay = 600 } = {}) {
+  const n = strokes.length;
+  if (!n) return [];
+  const boxes = strokes.map(s => boxOf(s.pts));
+  const t0 = i => strokes[i].t0 ?? 0, t1 = i => strokes[i].t1 ?? t0(i);
+  const lone = i => (i === 0 || t0(i) - t1(i - 1) > delay) && (i === n - 1 || t0(i + 1) - t1(i) > delay);
+  const addOn = boxes.map((b, i) => b.maxX - b.minX > WIDE && lone(i));
+  const parent = strokes.map((_, i) => i);
+  const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  const join = (a, b) => { parent[find(a)] = find(b); };
+  const gapX = (a, b) => Math.max(a.minX - b.maxX, b.minX - a.maxX, 0);
+  const gapY = (a, b) => Math.max(a.minY - b.maxY, b.minY - a.maxY, 0);
+  for (let i = 0; i < n; i++) {
+    if (addOn[i]) continue;
+    for (let j = i + 1; j < n; j++) {
+      if (addOn[j] || strokes[i].staff !== strokes[j].staff) continue;
+      const a = boxes[i], b = boxes[j];
+      if ((gapX(a, b) <= NEAR_X && gapY(a, b) <= NEAR_Y) ||
+        (j === i + 1 && t0(j) - t1(i) <= delay && gapX(a, b) <= GROUP_GAP)) join(i, j);
     }
-    if (!cur) { cur = []; box = { ...b }; }
-    cur.push(i);
-    box = unionBox([box, b]);
-    lastT1 = s.t1 ?? s.t0 ?? 0;
   }
-  if (cur) groups.push(cur);
+  const byRoot = new Map();
+  for (let i = 0; i < n; i++) if (!addOn[i]) { const r = find(i); if (!byRoot.has(r)) byRoot.set(r, []); byRoot.get(r).push(i); }
+  const left = g => Math.min(...g.map(i => boxes[i].minX));
+  const groups = [...byRoot.values()].sort((a, b) => left(a) - left(b));
+  for (let i = 0; i < n; i++) if (addOn[i]) groups.push([i]);
   return groups;
 }
