@@ -49,3 +49,33 @@ export function freshEvents(e, seen) {
 
 /** Çizginin ilk olayından (pointerdown) freshEvents durumu */
 export const seenFrom = e => ({ ts: e.timeStamp, recent: [[e.clientX, e.clientY]] });
+
+/** iPhone / iPad (iPadOS 13+ masaüstü Safari gibi "MacIntel" der ama dokunmatiktir) */
+export function isIOS(nav = typeof navigator !== 'undefined' ? navigator : null) {
+  if (!nav) return false;
+  return /iPad|iPhone|iPod/.test(nav.userAgent || '') || (nav.platform === 'MacIntel' && nav.maxTouchPoints > 1);
+}
+
+/**
+ * Avuç içi sayılan temas genişliği (px). Safari (iOS) dokunma genişliğini parmak yarıçapının iki katı olarak verir
+ * (WebKit PointerEventIOS: width = 2 * radiusX) ve yarıçap kaba adımlarla gelir: parmak ucu 40–105 px görünür.
+ * Android'deki 45 px sınırı iPad'de parmakları avuç sayıp iki parmakla kaydırma / yakınlaştırmayı kapatıyordu
+ * (veri toplama, Apple katılımcısı 13.12). iPadOS, kalem kullanılırken avucu zaten kendisi ayıklar.
+ * lock: ekran kilitliyken tek temasın yazabileceği en büyük genişlik.
+ */
+export function palmLimits(ios) { return ios ? { palm: 120, lock: 80 } : { palm: 45, lock: 30 }; }
+export function isPalmTouch(e, ios) {
+  const lim = palmLimits(ios).palm;
+  return e.pointerType === 'touch' && (e.width > lim || e.height > lim);
+}
+
+/**
+ * Bu kalem olayı "kalem ekranda" sayılıp parmak dokunuşlarını kısa süre durdursun mu (avuç koruması)?
+ * iPad'de Apple Pencil havadayken (hover) de pointermove gönderir; kalemi elde tutup parmakla kaydırırken
+ * bu olaylar parmakları sürekli durduruyordu. iPad'de yalnız ekrana değen kalem sayılır.
+ */
+export function penBlocksTouch(e, ios) {
+  if (e.pointerType !== 'pen') return false;
+  if (!ios) return true;
+  return e.type !== 'pointermove' || (e.buttons & 1) === 1 || e.pressure > 0;
+}

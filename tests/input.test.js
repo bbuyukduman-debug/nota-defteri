@@ -1,5 +1,5 @@
 // Kalem girişi: silgi ucu ve yan tuş (S Pen vb.) silgi sayılır; normal kalem ve parmak yazar.
-import { penButtonErase, BARREL_HOVER_MS, freshEvents, seenFrom } from '../js/input.js';
+import { penButtonErase, BARREL_HOVER_MS, freshEvents, seenFrom, isIOS, isPalmTouch, penBlocksTouch } from '../js/input.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -28,5 +28,22 @@ check('aynı zamanlı ama yeni yerdeki nokta alınır', (() => { const seen = {}
 check('birleştirilmiş olay yoksa olayın kendisi', freshEvents({ ...pt(2), getCoalescedEvents: () => [] }, {}).length, 1);
 
 check('Safari değme noktasını yeniden gönderirse atlanır', (() => { const seen = seenFrom(pt(0)); return [mv([0, 1, 2]), mv([1, 2, 3, 4])].flatMap(b => freshEvents(b, seen)).map(c => c.timeStamp); })(), [1, 2, 3, 4].map(i => 1000 + i * 4));
+
+// iPad: parmak genişliği çap olarak gelir (WebKit: 2 × yarıçap); parmaklar avuç sayılmamalı (Apple katılımcısı 13.12)
+check('iPad (iPadOS masaüstü kimliği) tanınır', isIOS({ userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Safari', platform: 'MacIntel', maxTouchPoints: 5 }), true);
+check('iPhone tanınır', isIOS({ userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 }), true);
+check('Mac (dokunmatik değil) iOS sayılmaz', isIOS({ userAgent: 'Mozilla/5.0 (Macintosh)', platform: 'MacIntel', maxTouchPoints: 0 }), false);
+check('Android iOS sayılmaz', isIOS({ userAgent: 'Mozilla/5.0 (Linux; Android 14; SM-X710)', platform: 'Linux armv81', maxTouchPoints: 10 }), false);
+const tch = (w) => ({ pointerType: 'touch', width: w, height: w });
+check('iPad parmak ucu (yarıçap 26 → 52 px) avuç değil', isPalmTouch(tch(52.1), true), false);
+check('iPad geniş parmak (yarıçap 52 → 104 px) avuç değil', isPalmTouch(tch(104.3), true), false);
+check('iPad avuç (yarıçap 73 → 146 px) avuç', isPalmTouch(tch(146), true), true);
+check('Android 52 px temas yine avuç', isPalmTouch(tch(52), false), true);
+check('Android parmak (24 px) avuç değil', isPalmTouch(tch(24), false), false);
+const pen = (o) => ({ pointerType: 'pen', type: 'pointermove', buttons: 0, pressure: 0, ...o });
+check('iPad: havadaki Pencil parmakları durdurmaz', penBlocksTouch(pen({}), true), false);
+check('iPad: ekrana değen Pencil durdurur', [penBlocksTouch(pen({ buttons: 1, pressure: 0.4 }), true), penBlocksTouch(pen({ type: 'pointerdown', buttons: 1 }), true)], [true, true]);
+check('Android: havadaki kalem de durdurur (avuç koruması)', penBlocksTouch(pen({}), false), true);
+check('parmak olayı kalem sayılmaz', penBlocksTouch({ pointerType: 'touch', type: 'pointermove', buttons: 1 }, true), false);
 console.log(`input: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
