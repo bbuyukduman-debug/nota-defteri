@@ -54,7 +54,7 @@ const BUILD = '118';
 // eksik öğe (eski sayfa) kodu çökertmesin: boş bir yer tutucu döner
 const $ = id => document.getElementById(id) || (console.warn('Nota Defteri: öğe yok:', id), document.createElement('div'));
 const byId = id => document.getElementById(id); // yoksa null (dinamik oluşturulan öğeler için)
-const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
+const sheet = $('sheet'), svg = $('svg'), scaleG = $('scale'), stage = $('stage'), msvg = $('msvg'), mscaleG = $('mscale'), hsvg = $('hsvg'), hscaleG = $('hscale'), musicG = $('music'), inkG = $('ink'), headsG = $('heads');
 const NS = 'http://www.w3.org/2000/svg';
 
 // ---------- kalıcı depolama ----------
@@ -476,22 +476,57 @@ function loadPaperTexture() {
   }).catch(() => {});
 }
 function updateHeads() {
-  headsG.setAttribute('transform', `translate(${scrollOffset()} 0)`);
-  svg.classList.toggle('scrolled', sheet.scrollLeft > 0);
+  hsvg.classList.toggle('scrolled', sheet.scrollLeft > 0);
   // yalnız görünen kısım çizilir: görünüm çizilmiş pencerenin kıyısına yaklaştıysa yeniden çiz;
   // tek portede görünen yerde anahtar ya da donanım değiştiyse satır başını da
   const off = scrollOffset(), vw = sheet.clientWidth / S();
   // dikeyde de (çok partili eser): yalnız görünen porteler ve bir ekran üstü/altı çizilir
   const top = sheet.scrollTop / (SYS_H * S()), vh = sheet.clientHeight / (SYS_H * S());
-  const nearEdge = drawnView && (off < drawnView.x0 + vw * 0.3 && drawnView.x0 > 0 || off + vw > drawnView.x1 - vw * 0.3 ||
+  const nearEdge = drawnView && (!drawnView.fullX && (off < drawnView.x0 + vw * 0.3 && drawnView.x0 > 0 || off + vw > drawnView.x1 - vw * 0.3) ||
     (drawnView.r0 != null && (top < drawnView.r0 + vh * 0.3 && drawnView.r0 > 0 || top + vh > drawnView.r1 - vh * 0.3)));
-  if ((nearEdge || (headSig != null && headSigAt(headerX()) !== headSig)) && !headRaf) headRaf = requestAnimationFrame(() => { headRaf = 0; render(true); });
+  // görünen yer çizilmiş pencerenin dışına taştıysa hemen; yalnız kıyıya yaklaştıysa ya da satır başı değiştiyse
+  // kaydırma durunca çiz: kaydırma sırasındaki her yeniden çizim büyük partisyonda (özellikle uzak ölçekte) takılıyordu
+  const outside = drawnView && (!drawnView.fullX && (off < drawnView.x0 && drawnView.x0 > 0 || off + vw > drawnView.x1) ||
+    (drawnView.r0 != null && (top < drawnView.r0 && drawnView.r0 > 0 || top + vh > drawnView.r1 + 1)));
+  if (outside) {
+    clearTimeout(headIdle); headIdle = 0;
+    if (!headRaf) headRaf = requestAnimationFrame(() => { headRaf = 0; render(true); });
+    return;
+  }
+  if (headRaf) return;
+  if (nearEdge || (headSig != null && headSigAt(headerX()) !== headSig)) {
+    clearTimeout(headIdle);
+    headIdle = setTimeout(() => { headIdle = 0; if (!headRaf) refreshView(); }, 140);
+  }
+}
+let headIdle = 0;
+/** Kaydırma durdu: pencere kıyısındaysa yeniden çiz, değilse yalnız satır başını yenile */
+function refreshView() {
+  const off = scrollOffset(), vw = sheet.clientWidth / S();
+  const top = sheet.scrollTop / (SYS_H * S()), vh = sheet.clientHeight / (SYS_H * S());
+  const nearEdge = drawnView && (!drawnView.fullX && (off < drawnView.x0 + vw * 0.3 && drawnView.x0 > 0 || off + vw > drawnView.x1 - vw * 0.3) ||
+    (drawnView.r0 != null && (top < drawnView.r0 + vh * 0.3 && drawnView.r0 > 0 || top + vh > drawnView.r1 - vh * 0.3)));
+  if (nearEdge) render(true);
+  else if (headSig != null && headSigAt(headerX()) !== headSig) renderHeads();
+}
+// satır başında anahtar/donanım ya da parti adı değişti ama çizili pencere yetiyor: yalnız satır başları yeniden çizilir
+// (uzak ölçekte kaydırırken her anahtar değişiminde bütün partisyon yeniden çiziliyordu)
+function renderHeads() {
+  if (!drawCache || drawCache.doc !== doc || drawCache.symbols !== doc.symbols || !drawCache.layouts || !drawnView) return render(true);
+  headSig = headSigAt(headerX());
+  const v = { x0: -1e9, x1: -1e9, r0: drawnView.r0, r1: drawnView.r1 };
+  const res = eventsScope(() => renderSheet(doc, widthSpaces(), { view: v, selected, multi, headerAt: doc.staves.map(() => headerX()),
+    measureNos: drawCache.mnos, cache: drawCache, reuse: true }));
+  headsG.innerHTML = res.heads;
 }
 // çizilen pencere: görünen ekranın bir ekran solu ile bir ekran sağı (porte aralığı)
 let drawnView = null;
 function viewWindow() {
   const vw = sheet.clientWidth / S(), x0 = scrollOffset();
   const v = { x0: x0 - vw, x1: x0 + 2 * vw };
+  // pencere eserin büyük kısmını tutuyorsa (uzak ölçek ya da kısa eser) bütün eser bir kez çizilir: kaydırınca yeniden çizilmez
+  const W = widthSpaces();
+  if (v.x1 - v.x0 >= 0.6 * W) { v.x0 = -1; v.x1 = W + 1; v.fullX = true; }
   if (isMultiDoc(doc)) { // satır (porte) aralığı: görünenin bir ekran üstü ve altı
     const top = sheet.scrollTop / (SYS_H * S()), vh = sheet.clientHeight / (SYS_H * S());
     v.r0 = Math.max(0, Math.floor(top - vh) - 1); v.r1 = Math.ceil(top + 2 * vh) + 1;
@@ -598,13 +633,20 @@ function render(viewOnly = false) {
   const h = (rowsNow().staffAt.length * SYS_H + (nv >= 2 ? (nv - 1) * VERSE_GAP + 0.6 : 0)) * s;
   svg.setAttribute('width', w);
   svg.setAttribute('height', h);
+  msvg.setAttribute('width', w);
+  msvg.setAttribute('height', h);
+  hsvg.setAttribute('width', Math.min(w, sheet.clientWidth)); // satır başı solda: kaydırma alanını büyütmesin
+  hsvg.setAttribute('height', h);
+  hsvg.style.marginBottom = -h + 'px';
   if (zoomShown != null) { // CSS ile gösterilen ölçek önizlemesi biter: kaydırma yeni boyutta yerine konur
     const sc = zoomScroll;
     zoomShown = null; zoomScroll = null; clearTimeout(zoomTimer);
-    svg.style.transform = '';
+    stage.style.transform = '';
     if (sc) { sheet.scrollLeft = sc[0]; sheet.scrollTop = sc[1]; }
   }
   scaleG.setAttribute('transform', `scale(${s})`);
+  mscaleG.setAttribute('transform', `scale(${s})`);
+  hscaleG.setAttribute('transform', `scale(${s})`);
   const special = !!(rhythm || calib || wlib || tempVeri());
   const scroll = isScroll(doc) && !special;
   headDoc = { of: doc, d: { ...doc, symbols: doc.symbols.filter(x => x.type === 'clef' || x.type === 'keysig' || x.type === 'timesig') } };
@@ -625,7 +667,7 @@ function render(viewOnly = false) {
   layouts = res.layouts;
   // ilk portenin üstüne taşan işaretler (senyö, coda, 1./2. son, yay, yazı) künyenin ya da araç çubuğunun altında
   // kalmasın: gerektiği kadar üst boşluk (dokunma koordinatları porte resminin ekrandaki yerinden hesaplanır)
-  svg.style.marginTop = (p => (p > 0 ? Math.round(p * s) + 'px' : ''))(topOverflow(layouts[0]));
+  stage.style.marginTop = (p => (p > 0 ? Math.round(p * s) + 'px' : ''))(topOverflow(layouts[0]));
   let extra = '';
   for (const pa of pendingAcc) {
     extra += `<g style="color:var(--pending)" transform="translate(0 ${rowY(pa.staff) + STAFF_TOP})">${accidentalSvg(pa.acc, pa.x - 0.5, pa.y)}</g>`;
@@ -638,12 +680,13 @@ function render(viewOnly = false) {
     }).join('') + '</g>';
   }
   // boş eser: ilk portenin altında soluk bir yazma ipucu (ilk nota ya da sus tanınınca kaybolur)
+  // (satır başı katmanında: kaydırınca görünen yerin solunda kalır)
+  let hint = '';
   if (!special && !doc.symbols.some(x => x.type === 'note' || x.type === 'rest')) {
-    const hx = (scroll ? headerX() : zonesFor(doc, 0).musicStart) + 1;
-    extra += `<text class="emptyhint" x="${hx}" y="${STAFF_TOP + 6.6}">Kalemle porteye yazın: nota, sus, arıza, ölçü çizgisi…</text>`;
+    hint = `<text class="emptyhint" x="${zonesFor(doc, 0).musicStart + 1}" y="${STAFF_TOP + 6.6}">Kalemle porteye yazın: nota, sus, arıza, ölçü çizgisi…</text>`;
   }
   musicG.innerHTML = barSelSvg() + res.svg + extra + loopBandSvg();
-  headsG.innerHTML = res.heads;
+  headsG.innerHTML = res.heads + hint;
   updateHeads();
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
@@ -964,8 +1007,8 @@ function previewZoom(z, left, top) {
   if (zoomShown == null) zoomShown = S();
   settings.zoom = z;
   const k = z / zoomShown;
-  svg.style.transformOrigin = '0 0';
-  svg.style.transform = Math.abs(k - 1) < 1e-6 ? '' : `scale(${k})`;
+  stage.style.transformOrigin = '0 0';
+  stage.style.transform = Math.abs(k - 1) < 1e-6 ? '' : `scale(${k})`;
   zoomScroll = [left, top];
   sheet.scrollLeft = left; sheet.scrollTop = top;
   clearTimeout(zoomTimer);
@@ -1576,7 +1619,7 @@ function eraseAt(pt) {
         continue;
       }
       eraseBatch.ids.add(id);
-      const el = svg.querySelector(`[data-id="${id}"]`);
+      const el = stage.querySelector(`[data-id="${id}"]`);
       if (el) el.style.opacity = 0.25;
     }
   }

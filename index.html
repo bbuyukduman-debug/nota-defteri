@@ -58,13 +58,19 @@
   <div id="kunyeBar" title="Künyeyi düzenlemek için dokunun"></div>
 
   <main id="sheet" class="sheet">
-    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
-      <g id="scale">
-        <g id="music"></g>
-        <g id="heads"></g>
-        <g id="ink"></g>
-      </g>
-    </svg>
+    <div id="stage">
+      <svg id="msvg" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <g id="mscale"><g id="music"></g></g>
+      </svg>
+      <svg id="hsvg" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <g id="hscale"><g id="heads"></g></g>
+      </svg>
+      <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+        <g id="scale">
+          <g id="ink"></g>
+        </g>
+      </svg>
+    </div>
     <div id="eserSonu" title="Güfte, açıklama ve telifi düzenlemek için dokunun" hidden></div>
     <div class="addrow"><button id="addStaff">+ Porte ekle</button></div>
   </main>
