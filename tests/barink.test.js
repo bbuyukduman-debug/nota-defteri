@@ -26,6 +26,13 @@ const awaiting = list => list.every(p => Math.abs(p[0].y - p[p.length - 1].y) < 
   const s = [at(head(0), 0), at(stem(0), 200), at(head(8), 400), at(stem(8), 600)];
   check('uzaktaki nota ayrı grup', replayGroups(s, { delay: 600, awaiting }), [[0, 1], [2, 3]]);
 }
+// önce iki öbek baş (arası > 2,5 aralık), sonra geri dönüp ilk öbeğin sapları ve kirişi, sonra ikinci öbeğin sapları:
+// saplar ve kiriş kendi başlarının öbeğine katılır (kullanıcı kaydı 13.12)
+{
+  const s = [at(head(0), 0), at(head(1.5), 300), at(head(5.2), 600), at(head(6.7), 900),
+    at(stem(0), 1500), at(stem(1.5), 1800), at(line(0.5, -1, 2.1, -1), 2100), at(stem(5.2), 2400), at(stem(6.7), 2700)];
+  check('başlar önce, saplar sonra geri dönülerek: öbeklerine', replayGroups(s, { delay: 600, awaiting }), [[0, 1, 4, 5, 6], [2, 3, 7, 8]]);
+}
 // başka porte ayrı grup
 check('başka porte ayrı grup', replayGroups([at(head(0), 0), at(head(0.5), 100, 1)], { delay: 600, awaiting }), [[0], [1]]);
 check('boş', replayGroups([], {}), []);

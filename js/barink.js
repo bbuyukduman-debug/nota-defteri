@@ -41,20 +41,37 @@ export function farFromInk(p, strokes, d = FAR_TAP) {
  * strokes: [{pts, t0, t1, staff}] yazılış sırasıyla; dönen: çizgi sıra numaralarından gruplar.
  */
 export function replayGroups(strokes, { delay = 600, awaiting = () => false } = {}) {
-  const groups = [];
-  let cur = null, box = null, lastT1 = -Infinity;
+  const groups = []; // { idx, box, back }
+  let cur = null, lastT1 = -Infinity;
+  // (sap başın kenarına değer: 0,15 pay)
+  const xOver = (a, b) => {
+    const ov = Math.min(a.maxX, b.maxX) - Math.max(a.minX, b.minX) + 0.15;
+    return ov >= Math.min(0.3, 0.5 * Math.max(0.05, Math.min(a.maxX - a.minX, b.maxX - b.minX)));
+  };
   for (let i = 0; i < strokes.length; i++) {
     const s = strokes[i], b = boxOf(s.pts);
-    if (cur) {
-      const gap = Math.max(b.minX - box.maxX, box.minX - b.maxX, 0);
-      const wait = awaiting(cur.map(j => strokes[j].pts)) ? Infinity : delay;
-      if (s.staff !== strokes[cur[0]].staff || gap > GROUP_GAP || (s.t0 ?? 0) - lastT1 > wait) { groups.push(cur); cur = null; }
+    // Önce birkaç notanın başlarını yazıp (aralarında 2,5 aralıktan fazla boşluk olabilir) sonra geri dönüp saplarını,
+    // kirişlerini çizen el: şimdiki grubun üstüne binmeyen çizgi, yalnız baş yazılmış (sap bekleyen) önceki bir grubun
+    // üstüne biniyorsa ona katılır; o gruba sonradan gelen çizgiler (ikinci sap, kiriş) de öyle (kullanıcı kaydı 13.12:
+    // dört tire baş, sonra saplar ve kiriş ayrı gruplarda tanınıp başlar birlik/dörtlük, saplar natürel sanılıyordu)
+    if (!(cur && xOver(cur.box, b))) {
+      const host = groups.slice().reverse().find(g => g !== cur && strokes[g.idx[0]].staff === s.staff && xOver(g.box, b) &&
+        (g.back || awaiting(g.idx.map(j => strokes[j].pts))));
+      if (host) {
+        host.idx.push(i); host.box = unionBox([host.box, b]); host.back = true;
+        lastT1 = s.t1 ?? s.t0 ?? 0;
+        continue;
+      }
     }
-    if (!cur) { cur = []; box = { ...b }; }
-    cur.push(i);
-    box = unionBox([box, b]);
+    if (cur) {
+      const gap = Math.max(b.minX - cur.box.maxX, cur.box.minX - b.maxX, 0);
+      const wait = awaiting(cur.idx.map(j => strokes[j].pts)) ? Infinity : delay;
+      if (s.staff !== strokes[cur.idx[0]].staff || gap > GROUP_GAP || (s.t0 ?? 0) - lastT1 > wait) cur = null;
+    }
+    if (!cur) { cur = { idx: [], box: { ...b }, back: false }; groups.push(cur); }
+    cur.idx.push(i);
+    cur.box = unionBox([cur.box, b]);
     lastT1 = s.t1 ?? s.t0 ?? 0;
   }
-  if (cur) groups.push(cur);
-  return groups;
+  return groups.map(g => g.idx);
 }

@@ -5,6 +5,9 @@ import { newDoc } from '../js/model.js';
 import { layoutStaff } from '../js/render.js';
 import { recognizeGroup, createPDollar } from '../js/recognizer.js';
 import { applyBeam } from '../js/edit.js';
+import { replayGroups } from '../js/barink.js';
+import { awaitingStems } from '../js/recognizer.js';
+import fs from 'node:fs';
 
 const pd = createPDollar();
 let pass = 0, fail = 0;
@@ -75,6 +78,25 @@ check('8 + 16 + 16 tek çizgi', pairwise([1, 2, 3], ['8', '16', '16']), '8[a] 16
   const d = mk([0, 1, 2, 3, 4, 5], '8');
   draw(d, 0, 1); draw(d, 2, 3); draw(d, 1, 2);
   check('iki grup aradaki çizgiyle birleşir', show(d), '8[a] 8[a] 8[a] 8[a] 8 8');
+}
+
+// kullanıcı kaydı 13.12 (Samsung, tire başlar, saplar aşağı, kiriş altta), "Ölçü bitince" tanıma
+{
+  const kayit = JSON.parse(fs.readFileSync(new URL('./data/kayit-20261213-kiris.json', import.meta.url), 'utf8'));
+  const S = i => kayit[i].map(s => s.map(([x, y]) => ({ x, y })));
+  const ctx = { notes: [], symbols: [], pd, headerEnd: 10.8, system: 'aeu', timesigs: [], keysigs: [], bars: [], barsInfo: [], voltas: [], accMarks: [] };
+  const sum = r => r.ops.map(o => o.notes ? o.notes.map(n => n.dur + (n.dots ? '.' : '') + ':' + n.heads.map(h => h.p).join('+')).join(' ') +
+    ' | ' + o.beams.map(b => b.length).join(',') : o.op).join(' / ');
+  // üç ayrı kirişli 8'lik çifti + dörtlük: üç ayrı kiriş grubu (16'lık değil)
+  check('yan yana üç kirişli çift', sum(recognizeGroup(S(1671), ctx)), '8:5 8:6 8:7 8:8 8:5 8:4 q:3 | 2,2,2');
+  // ileri geri çekilmiş tire baş; üstündeki minik kalem izleri nokta/baş sayılmaz
+  check('ileri geri tire baş, minik izler', sum(recognizeGroup(S(1678), ctx)), '8:5 8:6 q:7 q:8 | 2');
+  // önce dört tire baş (iki öbek arası > 2,5 aralık), sonra geri dönüp saplar ve ilk çiftin kirişi
+  let t = 0;
+  const strokes = [1660, 1661, 1662, 1663, 1664].flatMap(i => kayit[i].map(s => ({ pts: s.map(([x, y]) => ({ x, y })), t0: (t += 300), t1: t + 200, staff: 0 })));
+  const groups = replayGroups(strokes, { delay: 700, awaiting: awaitingStems });
+  check('başlar önce, saplar sonra: iki öbek', groups.length, 2);
+  check('ilk öbek: kirişli iki 8\'lik', sum(recognizeGroup(groups[0].map(k => strokes[k].pts), ctx)), '8:6 8:5 | 2');
 }
 
 console.log(`kiriş: ${pass} geçti, ${fail} kaldı`);
