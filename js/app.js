@@ -33,7 +33,8 @@ import { fillIcons, setButton } from './icons.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
 import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFail, onStoreOk, usingIndexedDB } from './kv.js';
-import { penButtonErase, freshEvents, seenFrom } from './input.js';
+import { penButtonErase, freshEvents, seenFrom, isIOS, palmLimits, isPalmTouch, penBlocksTouch } from './input.js';
+const IOS = isIOS();
 import { isChordText } from './chords.js';
 import { createPenScratch, penFor, PENS } from './penscratch.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
@@ -923,7 +924,7 @@ function touchDraws() { return settings.finger || !penDevice; }
 //  - kalem "kalem" olarak bildiriliyorsa: kilitliyken dokunmaların hepsi yok sayılır
 //  - kalem "dokunma" olarak bildiriliyorsa: yalnız tek temas yazar; ikinci temas yok sayılır,
 //    ama yazan temas daha geniş (avuç) ve yeni gelen daha küçükse (kalem ucu) yazan değiştirilir
-const LOCK_PALM = 30; // kilitliyken avuç sayılan temas genişliği (px)
+const LOCK_PALM = palmLimits(IOS).lock; // kilitliyken avuç sayılan temas genişliği (px); iPad'de genişlik çap olarak gelir
 function contactSize(e) { return (e.width || 1) * (e.height || 1); }
 function setLock(on) {
   settings.lock = on; saveSettings();
@@ -932,7 +933,7 @@ function setLock(on) {
   setButton(b, on ? 'lock' : 'unlock');
   b.classList.toggle('on', on);
 }
-function isPalm(e) { return e.pointerType === 'touch' && (e.width > 45 || e.height > 45); }
+function isPalm(e) { return isPalmTouch(e, IOS); }
 function avgY() { let y = 0; for (const t of touches.values()) y += t.y; return y / touches.size; }
 function avgX() { let x = 0; for (const t of touches.values()) x += t.x; return x / touches.size; }
 function spread() { const [a, b] = [...touches.values()]; return a && b ? Math.hypot(a.x - b.x, a.y - b.y) : 0; }
@@ -1138,7 +1139,7 @@ svg.addEventListener('pointerdown', e => {
 svg.addEventListener('pointermove', e => {
   // kalem ekrana yaklaşınca (havada) da bildirilir: avuç koruması kalem değmeden başlasın
   if (e.pointerType === 'pen') {
-    penSeenAt = Date.now();
+    if (penBlocksTouch(e, IOS)) penSeenAt = Date.now();
     if (e.buttons & 34) { if (!penBarrelAt || Date.now() - penBarrelAt > 2000) logInput(e, 'yan tuş'); penBarrelAt = Date.now(); }
   }
   if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
