@@ -32,7 +32,7 @@ for (const f of files) {
   const d = JSON.parse(fs.readFileSync(f, 'utf8'));
   if (d.kind !== 'veri') { console.log(`${f}: veri toplama dosyası değil, atlandı`); continue; }
   const a = d.answers || {};
-  console.log(`\n${d.code}  ·  ${ans('hand', a.hand)} el · ${ans('music', a.music)} · ${ans('pen', a.pen)} · ${ans('years', a.years)} · ${device(d.device && d.device.ua)} · porte ${d.zoom}`);
+  console.log(`\n${d.code}  ·  ${ans('hand', a.hand)} el · ${ans('music', a.music)} · ${ans('pen', a.pen)} · ${ans('years', a.years)} · ${device(d.device && d.device.ua)} · porte ${d.zoom}${d.device && d.device.version ? ' · ' + d.device.version : ''}`);
   // örnekler
   const g = d.guided || [];
   const ok = g.filter(s => s.ok).length;

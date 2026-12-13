@@ -57,6 +57,8 @@ function replay(s) {
   syms.accSeen = [];
   const DUR = ['q', '8', '16', '32'];
   let lastBar = null, lastRest = null;
+  // uygulamadaki gibi: donanım/ölçü örneği değilse satır başı alanı yoktur (anahtarın yanındaki arıza notanındır)
+  const item = LIB_ITEMS.find(i => i.id === s.label), header = !item || !!(item.key || item.time);
   for (const g of groupsOf(s)) {
     // uygulamadaki gibi: kollu susun geç çizilen kancası az önceki susa eklenir
     if (lastRest) {
@@ -94,7 +96,7 @@ function replay(s) {
       return { ...n, stemDir: dir, tip, artic: n.artic || [], heads: n.heads.map(h => ({ x: n.x, y: (8 - parseInt(h.p)) / 2, p: parseInt(h.p) })) };
     });
     const timesigs = syms.filter(x => x.type === 'timesig').map(x => ({ id: x.id, x: x.x, num: x.num, den: x.den, box: x.box }));
-    const r = recognizeGroup(g.strokes, { notes, timesigs, symbols: [], pd, system: s.system || 'aeu', headerEnd: -10, zones: g.minX < 11 ? { keyStart: 3.4, keyEnd: 7.5, timeEnd: 11, musicStart: 11 } : undefined });
+    const r = recognizeGroup(g.strokes, { notes, timesigs, symbols: [], pd, system: s.system || 'aeu', headerEnd: -10, zones: g.minX < 11 && header ? { keyStart: 3.4, keyEnd: 7.5, timeEnd: 11, musicStart: 11 } : undefined });
     for (const o of r.ops) {
       if (o.op === 'pendingAcc' || o.op === 'setAcc' || o.op === 'keysig') syms.accSeen.push(o.acc);
       if (o.op === 'pendingAcc') pending.push({ x: o.x, y: o.y, acc: o.acc });
