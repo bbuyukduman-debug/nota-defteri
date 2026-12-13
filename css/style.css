@@ -137,6 +137,7 @@ body::before { background: var(--paper-edge, none); }
 :root[data-tex] body::after { background: var(--paper-tex, none); background-size: var(--paper-tex-size, auto); mix-blend-mode: multiply; }
 :is(#svg, #msvg, #hsvg) .loopband { fill: var(--accent); opacity: .7; }
 :is(#svg, #msvg, #hsvg) .barsel { fill: var(--accent); opacity: .13; pointer-events: none; }
+:is(#svg, #msvg, #hsvg) .pendbar { fill: var(--pending); opacity: .07; pointer-events: none; }
 :is(#svg, #msvg, #hsvg) .barghost { fill: var(--accent); opacity: .22; stroke: var(--accent); stroke-width: .08; stroke-dasharray: .3 .2; pointer-events: none; }
 :is(#svg, #msvg, #hsvg) .bargrip circle { fill: var(--accent); }
 :is(#svg, #msvg, #hsvg) .bargrip path { fill: none; stroke: #fff; stroke-width: .1; stroke-linecap: round; stroke-linejoin: round; }

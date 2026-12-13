@@ -263,6 +263,10 @@
 
       <section>
         <h3>Yazma</h3>
+        <label>Tanıma
+          <select id="recMode"><option value="timed">Yazdıkça (bekleme süresi dolunca)</option><option value="bar">Ölçü bitince (boş bir yere dokununca)</option></select>
+        </label>
+        <p class="hint"><b>Ölçü bitince</b>: ölçüye istediğiniz kadar yavaş, istediğiniz sırayla (önce başlar, sonra saplar) yazın; başka bir ölçüye yazmaya başlayınca ya da boş bir yere dokununca ölçünün hepsi birden tanınır. Geri al, bekleyen son çizgiyi siler.</p>
         <label>Tanıma bekleme (ms) <span id="delayVal"></span>
           <input id="delay" type="range" min="250" max="1500" step="50" value="600">
         </label>
