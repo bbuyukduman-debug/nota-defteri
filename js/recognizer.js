@@ -463,7 +463,7 @@ export function recognizeGroup(strokes, ctx) {
   // 2c') 1./2. son: parantez çizgisi portenin üstünde; altına yazılan rakam ve noktası üst çizgiye değebilir.
   //      Parantez + rakam n'leme rakamı, yalnız parantez kiriş/akor sanılmasın diye n'lemeden önce (Samsung kaydı 11.12)
   {
-    const v = recognizeVolta(strokes, gbox, ctx);
+    const v = !ledgerHeadOnly(strokes) && recognizeVolta(strokes, gbox, ctx);
     if (v) return v;
   }
 
@@ -494,7 +494,7 @@ export function recognizeGroup(strokes, ctx) {
     if (ab) return ab;
     // portenin belirgin üstünde tek başına "1"/"2" (ve noktası): 1./2. son. Rakam tanıması arızaya kaydığında
     // (tepesi bayraklı "1" koma diyezi, "2" bakiye diyezi sanılıyordu; Samsung kaydı 11.12) arıza değildir
-    if (gbox.maxY < -0.6 && strokes.length <= 3) {
+    if (gbox.maxY < -0.6 && strokes.length <= 3 && !ledgerHeadOnly(strokes)) {
       const ds = strokes.filter(st => { const b = bbox(st); return Math.max(b.w, b.h) >= 0.3; });
       const db = ds.length ? bbox(ds.flat()) : null;
       if (db && ds.length <= 2 && db.h >= 0.6 && db.h <= 2.6 && db.w <= 2.2) {
@@ -730,7 +730,7 @@ function promoteFor(prims, v) {
   // (küçük yazılmış başla tam boy sapın tepesi arasında ~0,5 aralık boşluk kalabilir)
   // birden çok aday varsa en iri leke (başın üstüne kalem değdirme noktası değil)
   const high = !low && prims.filter(p => highBlob(p) && (Math.abs(p.box.cy - v.box.minY) <= 0.7 || (v.box.h >= 2.2 && p.box.maxY > v.box.minY - 0.6 && p.box.maxY < v.box.minY + 0.3)) &&
-    p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sxTop + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + 0.9)
+    p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sxTop + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + (lineHead(p) ? 1.3 : 0.9))
     .sort((a, b) => b.f.maxDim - a.f.maxDim)[0];
   const b = low || high;
   if (!b) return;
@@ -1060,6 +1060,7 @@ function recognizeNav(strokes, gbox, ctx) {
 
 // ---------- porte üstü / altı işaretler ----------
 function recognizeAboveBelow(strokes, gbox, ctx) {
+  if (ledgerHeadOnly(strokes)) return null;
   const prims = strokes.flatMap((s, i) => decompose(s, i));
   if (prims.some(p => p.kind === 'head')) return null; // yüksek/alçak nota olabilir
   const above = gbox.maxY < -0.3;
@@ -1699,16 +1700,47 @@ export function inTimeZone(g, ctx) {
  */
 function notDigitAfterBar(strokes, gbox, ctx) {
   if ((ctx.timesigs || []).some(t => Math.abs(t.x - gbox.cx) < 1.8 && (!t.num || !t.den))) return false;
+  const prims = strokes.flatMap((s, i) => decompose(s, i));
+  // ölçü başındaki ikilik (boş baş + yanından çıkan sap) üst üste "1/8", "1/2" gibi görünür: sap başın kenarına değiyorsa notadır
+  // (veri toplama K-V7F5 13.12: ölçü başındaki ikilikler sekiz kez ölçü rakamı sanıldı)
+  if (halfNoteShape(prims)) return true;
   const bs = strokes.map(s => bbox(s));
   if (bs.some(b => b.cy < 2) && bs.some(b => b.cy >= 2) && gbox.h >= 2.8) return false;
   // portenin dışına taşan tek rakam yazılmaz
   if (gbox.minY < -0.6 || gbox.maxY > 4.6) return true;
-  const prims = strokes.flatMap((s, i) => decompose(s, i));
   const heads = prims.filter(p => p.kind === 'head' && p.filled);
   const tall = prims.filter(p => (p.kind === 'vline' || p.kind === 'curve' || p.kind === 'short') && p.box.h >= 1.4);
   if (heads.some(h => tall.some(v => v.strokeIndex !== h.strokeIndex && (stemFits(v, h) || stemFitsLoose(v, h))))) return true;
   markFlatBowls(prims, ctx.system === 'aeu');
   return !!classifyAccidental(strokes, prims, { ...ctx, _forceAcc: null });
+}
+
+/**
+ * Portenin üstünde/altında ek çizgi + üstüne yazılmış dolu baş (sapı sonra çekilecek): "1. son" değildir.
+ * Yatay kısa çizgi ek çizgi hizasında (tam sayı aralık), küçük baş çizginin ortasına yakın onu keser
+ * (veri toplama K-V7F5 13.12: önce başları yazan katılımcının ek çizgili la'sı iki kez "1. son" sanıldı)
+ */
+function ledgerHeadOnly(strokes) {
+  if (strokes.length !== 2) return false;
+  const [a, b] = strokes.map(st => ({ st, b: bbox(st) }));
+  for (const [L, H] of [[a, b], [b, a]]) {
+    const lb = L.b, hb = H.b;
+    if (lb.w < 1.1 || lb.w > 3 || lb.h > 0.45) continue;
+    const ly = (lb.minY + lb.maxY) / 2;
+    if (!(ly < -0.6 || ly > 4.6) || Math.abs(ly - Math.round(ly)) > 0.3) continue;
+    if (hb.w > 1.0 || hb.h > 1.0 || Math.max(hb.w, hb.h) < 0.25) continue;
+    const hx = (hb.minX + hb.maxX) / 2, hy = (hb.minY + hb.maxY) / 2;
+    if (Math.abs(hx - (lb.minX + lb.maxX) / 2) <= 0.3 * lb.w && Math.abs(hy - ly) < 0.55) return true;
+  }
+  return false;
+}
+
+/** İki çizgilik ikilik: kapalı, yuvarlak (boş) bir baş ve onun yan kenarından çıkan, başla dikeyde birleşen bir sap */
+function halfNoteShape(prims) {
+  if (prims.length < 2 || prims.length > 3) return false;
+  const heads = prims.filter(p => p.kind === 'head' && !p.filled && p.box.w >= 0.5 && p.box.w <= 1.7 && p.box.h >= 0.4 && p.box.h <= 1.4);
+  const tall = prims.filter(p => (p.kind === 'vline' || p.kind === 'short' || (p.kind === 'curve' && p.f && p.f.straight > 0.8)) && p.box.h >= 1.8 && p.box.w < 0.7);
+  return heads.some(h => tall.some(v => v !== h && stemFits(v, h, 0.35)));
 }
 
 /** Çizgilerin kendileriyle ve birbirleriyle kesişme sayısı (komşu parçalar sayılmaz) */

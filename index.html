@@ -58,13 +58,19 @@
   <div id="kunyeBar" title="Künyeyi düzenlemek için dokunun"></div>
 
   <main id="sheet" class="sheet">
-    <svg id="svg" xmlns="http://www.w3.org/2000/svg">
-      <g id="scale">
-        <g id="music"></g>
-        <g id="heads"></g>
-        <g id="ink"></g>
-      </g>
-    </svg>
+    <div id="stage">
+      <svg id="msvg" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <g id="mscale"><g id="music"></g></g>
+      </svg>
+      <svg id="hsvg" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+        <g id="hscale"><g id="heads"></g></g>
+      </svg>
+      <svg id="svg" xmlns="http://www.w3.org/2000/svg">
+        <g id="scale">
+          <g id="ink"></g>
+        </g>
+      </svg>
+    </div>
     <div id="eserSonu" title="Güfte, açıklama ve telifi düzenlemek için dokunun" hidden></div>
     <div class="addrow"><button id="addStaff">+ Porte ekle</button></div>
   </main>
@@ -257,6 +263,10 @@
 
       <section>
         <h3>Yazma</h3>
+        <label>Tanıma
+          <select id="recMode"><option value="timed">Yazdıkça (bekleme süresi dolunca)</option><option value="bar">Ölçü bitince (boş bir yere dokununca)</option></select>
+        </label>
+        <p class="hint"><b>Ölçü bitince</b>: ölçüye istediğiniz kadar yavaş, istediğiniz sırayla (önce başlar, sonra saplar) yazın; başka bir ölçüye yazmaya başlayınca ya da boş bir yere dokununca ölçünün hepsi birden tanınır. Geri al, bekleyen son çizgiyi siler.</p>
         <label>Tanıma bekleme (ms) <span id="delayVal"></span>
           <input id="delay" type="range" min="250" max="1500" step="50" value="600">
         </label>

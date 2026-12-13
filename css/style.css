@@ -114,13 +114,20 @@ button { font: inherit; cursor: pointer; }
   background: var(--paper);
   touch-action: pan-x pan-y;
 }
-#svg { display: block; touch-action: none; color: var(--ink); overflow: visible; }
+/* nota resmi üç katman: altta partisyon (#msvg), ortada satır başları (#hsvg), üstte mürekkep ve dokunma (#svg).
+   Satır başı yana kaydırınca solda sabit kalır: kendi katmanında CSS ile kaydırılır, partisyon yeniden boyanmaz
+   (aynı SVG'de iken uzak ölçekte her kaydırma karesinde bütün partisyon yeniden işleniyordu). */
+#stage { position: relative; width: max-content; }
+#msvg, #hsvg { display: block; color: var(--ink); overflow: visible; pointer-events: none; }
+#msvg { position: absolute; left: 0; top: 0; }
+#hsvg { position: sticky; left: 0; } /* yüksekliği kadar negatif alt boşluk (app.js): #svg aynı yerden başlar */
+#svg { position: relative; display: block; touch-action: none; color: var(--ink); overflow: visible; }
 /* ekran kilidi: dokunmayla kaydırma/yakınlaştırma kapalı (yalnız kalemle yazılır) */
 body.locked .sheet { touch-action: none; overscroll-behavior: none; }
-:is(#svg, .printsvg) .staffline { stroke: var(--staff); stroke-width: 0.07; }
-:is(#svg, .printsvg) .ledger { stroke: var(--ink); stroke-width: 0.09; }
-:is(#svg, .printsvg) .headerline { stroke: var(--staff); stroke-width: 0.05; stroke-dasharray: 0.3 0.3; opacity: .55; }
-:is(#svg, .printsvg) .headbg { fill: var(--paper); }
+:is(#svg, #msvg, #hsvg, .printsvg) .staffline { stroke: var(--staff); stroke-width: 0.07; }
+:is(#svg, #msvg, #hsvg, .printsvg) .ledger { stroke: var(--ink); stroke-width: 0.09; }
+:is(#svg, #msvg, #hsvg, .printsvg) .headerline { stroke: var(--staff); stroke-width: 0.05; stroke-dasharray: 0.3 0.3; opacity: .55; }
+:is(#svg, #msvg, #hsvg, .printsvg) .headbg { fill: var(--paper); }
 .lookcard .lpaper .headbg { fill: transparent !important; }
 /* dönem kâğıdı (themes.js): kâğıt düz renk; dokusu ve kenar kararması notanın üstünde, ekranı kaplayan sabit
    katmanlarda (dokunmayı engellemez). Doku çarpma karışımıyla kâğıda ve mürekkebe işler: satır başı dahil her yerde
@@ -128,45 +135,46 @@ body.locked .sheet { touch-action: none; overscroll-behavior: none; }
 body::before, body::after { content: ''; position: fixed; inset: 56px 0 0 0; pointer-events: none; z-index: 1; }
 body::before { background: var(--paper-edge, none); }
 :root[data-tex] body::after { background: var(--paper-tex, none); background-size: var(--paper-tex-size, auto); mix-blend-mode: multiply; }
-#svg .loopband { fill: var(--accent); opacity: .7; }
-#svg .barsel { fill: var(--accent); opacity: .13; pointer-events: none; }
-#svg .barghost { fill: var(--accent); opacity: .22; stroke: var(--accent); stroke-width: .08; stroke-dasharray: .3 .2; pointer-events: none; }
-#svg .bargrip circle { fill: var(--accent); }
-#svg .bargrip path { fill: none; stroke: #fff; stroke-width: .1; stroke-linecap: round; stroke-linejoin: round; }
-#svg .barcount { fill: var(--accent); font: bold 1.1px sans-serif; pointer-events: none; }
-#svg .bardrop { stroke: var(--accent); stroke-width: .25; stroke-linecap: round; pointer-events: none; }
+:is(#svg, #msvg, #hsvg) .loopband { fill: var(--accent); opacity: .7; }
+:is(#svg, #msvg, #hsvg) .barsel { fill: var(--accent); opacity: .13; pointer-events: none; }
+:is(#svg, #msvg, #hsvg) .pendbar { fill: var(--pending); opacity: .07; pointer-events: none; }
+:is(#svg, #msvg, #hsvg) .barghost { fill: var(--accent); opacity: .22; stroke: var(--accent); stroke-width: .08; stroke-dasharray: .3 .2; pointer-events: none; }
+:is(#svg, #msvg, #hsvg) .bargrip circle { fill: var(--accent); }
+:is(#svg, #msvg, #hsvg) .bargrip path { fill: none; stroke: #fff; stroke-width: .1; stroke-linecap: round; stroke-linejoin: round; }
+:is(#svg, #msvg, #hsvg) .barcount { fill: var(--accent); font: bold 1.1px sans-serif; pointer-events: none; }
+:is(#svg, #msvg, #hsvg) .bardrop { stroke: var(--accent); stroke-width: .25; stroke-linecap: round; pointer-events: none; }
 #edBarKinds { display: inline-flex; gap: 4px; flex-wrap: wrap; }
-:is(#svg, .printsvg) .headedge { stroke: transparent; stroke-width: 0.06; }
-#svg.scrolled .headedge { stroke: var(--staff); opacity: .35; }
-:is(#svg, .printsvg) .zonelabel { font-family: system-ui, sans-serif; font-size: 0.8px; fill: var(--staff); opacity: .6; }
-:is(#svg, .printsvg) .partname { font-family: system-ui, sans-serif; font-size: 1.05px; font-weight: 600; fill: currentColor; }
-:is(#svg, .printsvg) .inherited { opacity: .6; }
-:is(#svg, .printsvg) .tupletnum, :is(#svg, .printsvg) .voltanum { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.5px; fill: currentColor; }
-:is(#svg, .printsvg) .voltanum { font-size: 1.3px; }
-:is(#svg, .printsvg) .tupletnum { font-size: 1.8px; }
-:is(#svg, .printsvg) .stext { font-family: Georgia, "Times New Roman", serif; font-size: 1.45px; fill: currentColor; }
-:is(#svg, .printsvg) .stext.b { font-weight: 700; }
-:is(#svg, .printsvg) .stext.i { font-style: italic; }
-:is(#svg, .printsvg) .stext.chordsym { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 1.75px; font-weight: 700; }
-:is(#svg, .printsvg) .dyn { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 2.1px; fill: currentColor; letter-spacing: -0.05px; }
-:is(#svg, .printsvg) .lyric { font-family: Georgia, "Times New Roman", serif; font-size: 1.3px; fill: currentColor; }
-:is(#svg, .printsvg) .lyricline { stroke: currentColor; stroke-width: 0.09; }
-:is(#svg, .printsvg) .navtext { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.35px; fill: currentColor; }
-:is(#svg, .printsvg) .timesig { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.6px; fill: currentColor; }
-:is(#svg, .printsvg) .sym.selected, :is(#svg, .printsvg) .clef.selected { color: var(--select); }
-:is(#svg, .printsvg) .sym.playing { color: var(--play); }
-#svg .mcheck { pointer-events: none; }
-#svg .mguide { pointer-events: none; fill: none; stroke: var(--select); stroke-width: 0.08; stroke-dasharray: 0.35 0.3; opacity: .45; }
+:is(#svg, #msvg, #hsvg, .printsvg) .headedge { stroke: transparent; stroke-width: 0.06; }
+#hsvg.scrolled .headedge { stroke: var(--staff); opacity: .35; }
+:is(#svg, #msvg, #hsvg, .printsvg) .zonelabel { font-family: system-ui, sans-serif; font-size: 0.8px; fill: var(--staff); opacity: .6; }
+:is(#svg, #msvg, #hsvg, .printsvg) .partname { font-family: system-ui, sans-serif; font-size: 1.05px; font-weight: 600; fill: currentColor; }
+:is(#svg, #msvg, #hsvg, .printsvg) .inherited { opacity: .6; }
+:is(#svg, #msvg, #hsvg, .printsvg) .tupletnum, :is(#svg, #msvg, #hsvg, .printsvg) .voltanum { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.5px; fill: currentColor; }
+:is(#svg, #msvg, #hsvg, .printsvg) .voltanum { font-size: 1.3px; }
+:is(#svg, #msvg, #hsvg, .printsvg) .tupletnum { font-size: 1.8px; }
+:is(#svg, #msvg, #hsvg, .printsvg) .stext { font-family: Georgia, "Times New Roman", serif; font-size: 1.45px; fill: currentColor; }
+:is(#svg, #msvg, #hsvg, .printsvg) .stext.b { font-weight: 700; }
+:is(#svg, #msvg, #hsvg, .printsvg) .stext.i { font-style: italic; }
+:is(#svg, #msvg, #hsvg, .printsvg) .stext.chordsym { font-family: "Helvetica Neue", Arial, sans-serif; font-size: 1.75px; font-weight: 700; }
+:is(#svg, #msvg, #hsvg, .printsvg) .dyn { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 2.1px; fill: currentColor; letter-spacing: -0.05px; }
+:is(#svg, #msvg, #hsvg, .printsvg) .lyric { font-family: Georgia, "Times New Roman", serif; font-size: 1.3px; fill: currentColor; }
+:is(#svg, #msvg, #hsvg, .printsvg) .lyricline { stroke: currentColor; stroke-width: 0.09; }
+:is(#svg, #msvg, #hsvg, .printsvg) .navtext { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.35px; fill: currentColor; }
+:is(#svg, #msvg, #hsvg, .printsvg) .timesig { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.6px; fill: currentColor; }
+:is(#svg, #msvg, #hsvg, .printsvg) .sym.selected, :is(#svg, #msvg, #hsvg, .printsvg) .clef.selected { color: var(--select); }
+:is(#svg, #msvg, #hsvg, .printsvg) .sym.playing { color: var(--play); }
+:is(#svg, #msvg, #hsvg) .mcheck { pointer-events: none; }
+:is(#svg, #msvg, #hsvg) .mguide { pointer-events: none; fill: none; stroke: var(--select); stroke-width: 0.08; stroke-dasharray: 0.35 0.3; opacity: .45; }
 .printsvg .mguide { display: none; }
-#svg .mcheck.over { fill: var(--bad); opacity: .16; }
-#svg .mcheck.under { fill: #e0b21e; opacity: .2; }
+:is(#svg, #msvg, #hsvg) .mcheck.over { fill: var(--bad); opacity: .16; }
+:is(#svg, #msvg, #hsvg) .mcheck.under { fill: #e0b21e; opacity: .2; }
 .printsvg .mcheck { display: none; }
-:is(#svg, .printsvg) .ghostink { fill: none; stroke: var(--ghost); stroke-width: 0.1; stroke-linecap: round; stroke-linejoin: round; }
-:is(#svg, .printsvg) .inkline { fill: none; stroke: var(--pending); stroke-width: 0.13; stroke-linecap: round; stroke-linejoin: round; }
-:is(#svg, .printsvg) .inkline.bad { stroke: var(--bad); transition: opacity .6s; }
-:is(#svg, .printsvg) .inkline.erase { stroke: #e7a1a1; stroke-width: 0.6; opacity: .6; }
-:is(#svg, .printsvg) .inkline.teach { stroke: var(--accent); }
-:is(#svg, .printsvg) .flash { animation: flash .5s ease-out; }
+:is(#svg, #msvg, #hsvg, .printsvg) .ghostink { fill: none; stroke: var(--ghost); stroke-width: 0.1; stroke-linecap: round; stroke-linejoin: round; }
+:is(#svg, #msvg, #hsvg, .printsvg) .inkline { fill: none; stroke: var(--pending); stroke-width: 0.13; stroke-linecap: round; stroke-linejoin: round; }
+:is(#svg, #msvg, #hsvg, .printsvg) .inkline.bad { stroke: var(--bad); transition: opacity .6s; }
+:is(#svg, #msvg, #hsvg, .printsvg) .inkline.erase { stroke: #e7a1a1; stroke-width: 0.6; opacity: .6; }
+:is(#svg, #msvg, #hsvg, .printsvg) .inkline.teach { stroke: var(--accent); }
+:is(#svg, #msvg, #hsvg, .printsvg) .flash { animation: flash .5s ease-out; }
 @keyframes flash { from { color: var(--select); } to { color: var(--ink); } }
 
 .addrow { padding: 8px 16px 160px; text-align: left; position: sticky; left: 0; width: min(100%, 100vw); }
@@ -215,7 +223,7 @@ body::before { background: var(--paper-edge, none); }
 #multiEd .grp { display: inline-flex; gap: 4px; white-space: nowrap; }
 #multiEd input { width: 3.4em; font-size: 15px; text-align: center; }
 .editor button:disabled { opacity: .35; }
-#svg .lassoline { fill: var(--select); fill-opacity: .08; stroke: var(--select); stroke-width: 0.1; stroke-dasharray: 0.4 0.3; }
+:is(#svg, #msvg, #hsvg) .lassoline { fill: var(--select); fill-opacity: .08; stroke: var(--select); stroke-width: 0.1; stroke-dasharray: 0.4 0.3; }
 
 dialog { border: 0; border-radius: 16px; padding: 0; background: var(--panel); color: var(--panel-text); max-width: min(560px, calc(100% - 32px)); }
 dialog::backdrop { background: rgba(20,16,10,.42); }
@@ -453,7 +461,7 @@ dialog#collect { width: 100%; height: 100%; max-width: none; max-height: none; m
 .keyrows button { min-width: 38px; min-height: 38px; padding: 0 4px; }
 .keyrows button.on { background: var(--accent, #2a6fdb); color: #fff; }
 /* tek porte (kaydırmalı) */
-:is(#svg) .mno { font: italic 1.1px Georgia, "Times New Roman", serif; fill: var(--staff); opacity: .7; }
+:is(#svg, #msvg, #hsvg) .mno { font: italic 1.1px Georgia, "Times New Roman", serif; fill: var(--staff); opacity: .7; }
 #scrollNav { display: none; position: fixed; left: 12px; bottom: 12px; gap: 6px; z-index: 5; }
 body.scrollmode #scrollNav { display: flex; }
 #scrollNav button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--chrome-line); background: var(--chrome); color: var(--chrome-text); box-shadow: 0 2px 8px rgba(40,30,10,.12); font-size: 14px; }
@@ -506,7 +514,7 @@ body.kunye-on.wlib .sheet { top: 214px; }
 #print .printrights { position: absolute; left: 15mm; right: 15mm; bottom: 12mm; text-align: center; font: 8pt/3.6mm Georgia, "Times New Roman", serif; color: #000; }
 
 /* seçili çatalın uç tutamaçları */
-#svg .hhandle { fill: var(--select); fill-opacity: 0.25; stroke: var(--select); stroke-width: 0.08; }
+:is(#svg, #msvg, #hsvg) .hhandle { fill: var(--select); fill-opacity: 0.25; stroke: var(--select); stroke-width: 0.08; }
 #rhythmBar .vref { flex-basis: 100%; background: #fff; color: #000; border-radius: 10px; padding: 2px 6px; box-sizing: border-box; }
 #rhythmBar .vref svg { display: block; width: 100%; height: auto; max-height: 24vh; }
 
@@ -564,7 +572,7 @@ dialog.askdlg[open] { animation: introin .16s ease-out; }
 .askbox input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 .menu .buttons button.danger-primary { background: var(--bad); border-color: var(--bad); color: #fff; }
 /* boş eserde yazma ipucu (porte resminin içinde) */
-#svg .emptyhint { fill: var(--muted, #8a8273); font-family: system-ui, sans-serif; font-size: 0.85px; pointer-events: none; }
+:is(#svg, #msvg, #hsvg) .emptyhint { fill: var(--muted, #8a8273); font-family: system-ui, sans-serif; font-size: 0.85px; pointer-events: none; }
 
 /* işaret paleti: sağ kenarda dikey şerit */
 .palette {
