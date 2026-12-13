@@ -30,3 +30,33 @@ check('arızasız nota', libMatches(get('l_a_sharp'), [note(10, 'q', 5)]), false
 }
 console.log(`tek çizgi boncuk: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
+
+// ---- tanıma: tek kısa düz çizgiyle yazılmış dolu baş (elyazması ölçümü: 0,8–1,5 aralık, çoğu "/" ~50°, bir kısmı yatay) ----
+import { recognizeGroup, createPDollar } from '../js/recognizer.js';
+{
+  let p2 = 0, f2 = 0;
+  const ck = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) p2++; else { f2++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
+  const line = (a, b, step = 0.05) => { const n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); return Array.from({ length: n + 1 }, (_, k) => ({ x: a[0] + (b[0] - a[0]) * k / n, y: a[1] + (b[1] - a[1]) * k / n })); };
+  const pd = createPDollar([]);
+  const ctx = () => ({ notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10, bars: [], barsInfo: [], voltas: [] });
+  const out = st => { const r = recognizeGroup(st, ctx()); const o = r.ops.find(x => x.op === 'addNotes'); return o ? o.notes.map(n => n.dur + ':' + n.heads.map(h => h.p + (h.acc || '')).join('+')) : r.label; };
+  const D = (cx, cy, L, a) => { const r = a * Math.PI / 180, dx = L / 2 * Math.cos(r), dy = L / 2 * Math.sin(r); return { s: line([cx - dx, cy + dy], [cx + dx, cy - dy]), R: [cx + dx, cy - dy], Lf: [cx - dx, cy + dy] }; };
+  for (const [L, a] of [[1.0, 50], [1.3, 50], [1.5, 55], [1.2, 15], [1.2, 0]]) {
+    const up = (cx, cy, top) => { const d = D(cx, cy, L, a); return [d.s, line(d.R, [d.R[0], top])]; };
+    const dn = (cx, cy, bot) => { const d = D(cx, cy, L, a); return [d.s, line(d.Lf, [d.Lf[0], bot])]; };
+    const tag = `çizgi baş ${L}/${a}°`;
+    ck(tag + ': dörtlük sap yukarı', out(up(10, 2.5, -0.8)), ['q:3']);
+    ck(tag + ': dörtlük sap aşağı', out(dn(10, 1, 4.3)), ['q:6']);
+    const a1 = up(10, 2.5, -0.8), a2 = up(12, 2, -0.8);
+    ck(tag + ': iki sekizlik', out([...a1, ...a2, line([a1[1][a1[1].length - 1].x, -0.8], [a2[1][a2[1].length - 1].x, -0.8])]), ['8:3', '8:4']);
+    const ns = [0, 1, 2, 3].map(i => up(10 + 1.8 * i, 3 - 0.5 * i, -0.6)), xs = ns.map(n => n[1][n[1].length - 1].x);
+    ck(tag + ': dört onaltılık', out([...ns.flat(), line([xs[0], -0.6], [xs[3], -0.6]), line([xs[0], -0.1], [xs[3], -0.1])]), ['16:2', '16:3', '16:4', '16:5']);
+    // önce başlar, sonra saplar ve kiriş (aşağı saplı)
+    const ds = [0, 1].map(i => D(10 + 2 * i, 1 + 0.5 * i, L, a));
+    ck(tag + ': önce başlar', out([ds[0].s, ds[1].s, line(ds[0].Lf, [ds[0].Lf[0], 4.4]), line(ds[1].Lf, [ds[1].Lf[0], 4.4]), line([ds[0].Lf[0], 4.4], [ds[1].Lf[0], 4.4])]), ['8:6', '8:5']);
+  }
+  // arızalar baş sanılmaz: sapı iki/üç çizginin kestiği koma diyezi
+  ck('koma diyezi baş değil', out([line([10, 0], [10, 3]), line([9.5, 1.3], [10.5, 0.9]), line([9.5, 2.3], [10.5, 1.9])]), 'Koma diyezi (notayı bekliyor)');
+  console.log(`tek çizgi baş tanıma: ${p2} geçti, ${f2} kaldı`);
+  if (f2) process.exit(1);
+}

@@ -677,17 +677,36 @@ function promoteFor(prims, v) {
   const loop = p => p.box.h >= 0.4 && (() => { const c = ellipseCoverage(p.pts); return c.bins === 8 && c.ring >= 0.65; })();
   // hızlı çizilmiş, tam kapanmamış küçük halka (en az 6 yönü dolaşan)
   const quickLoop = p => p.kind === 'curve' && p.f.maxDim <= 1.0 && p.box.h >= 0.4 && (() => { const c = ellipseCoverage(p.pts); return c.bins >= 6 && c.ring >= 0.6; })();
+  // tek çizgi baş: karalanmadan tek kısa düz çizgiyle yazılmış dolu baş (elyazması ölçümü: orta çizgi 0,8–1,5 aralık,
+  // çoğu sağa yükselen "/" ~50°, bir kısmı yataya yakın). Sağa inen "\" çizgi sayılmaz: düz çekilmiş bayrak öyledir.
+  // sapın bir ucuna uzun yatık kiriş değiyor: kirişli grupta tiz notanın sapı kısa kalabilir
+  const vEnds = [v.pts.reduce((m, k) => (k.y < m.y ? k : m)), v.pts.reduce((m, k) => (k.y > m.y ? k : m))];
+  const beamed = prims.some(q => q !== v && q.f.straight > 0.85 && q.box.w >= 1.5 && q.box.h < 0.6 * q.box.w &&
+    vEnds.some(e => e.x > q.box.minX - 0.3 && e.x < q.box.maxX + 0.3 && Math.abs(e.y - q.box.cy) <= Math.max(0.5, q.box.h / 2 + 0.3)));
+  const lineHead = p => {
+    // kısa dikey (≈1,2–1,7) çoğu zaman diyez/natürel sapıdır, onun çizgileri baş sayılmaz (tanıma kaydı 11.12)
+    if (!(p.f.straight > 0.85 && p.f.L > 0.9 && p.f.L <= 1.75) || p.kind === 'vline' || accSlashes || v.box.h < (beamed ? 1.3 : 1.9)) return false;
+    const a = p.pts[0], z = p.pts[p.pts.length - 1], l = a.x <= z.x ? a : z, r = a.x <= z.x ? z : a;
+    const ang = Math.atan2(l.y - r.y, r.x - l.x) * 180 / Math.PI; // + = sağa yükselen
+    return ang >= -12 && ang <= 75;
+  };
+  // sap çizginin ucuna yakın kesiyor (ortasından kesen çizgi arıza çizgisidir)
+  const crossT = p => { const a = p.pts[0], z = p.pts[p.pts.length - 1]; return Math.abs(z.x - a.x) > 1e-6 ? (sx - a.x) / (z.x - a.x) : 0.5; };
+  const endTouch = p => { const t = crossT(p); return t <= 0.3 || t >= 0.7; };
+  // sapı ortasından kesen başka bir düz çizgi varsa çizgiler arızanındır (koma diyezi, küçük mücenneb diyezi)
+  const accSlashes = prims.some(q => q !== v && q.f.straight > 0.85 && q.f.L >= 0.5 && q.f.L <= 2.2 && q.box.h < 1.4 &&
+    q.box.minX < sx - 0.08 && q.box.maxX > sx + 0.08 && q.box.minY > v.box.minY - 0.3 && q.box.maxY < v.box.maxY + 0.3 && crossT(q) > 0.25 && crossT(q) < 0.75);
   const blob = p => {
     if (p === v || p.bowl || p.kind === 'accpart' || !['restbar', 'dot', 'curve', 'short', 'diag', 'hline'].includes(p.kind)) return false;
-    const isLoop = loop(p);
-    if (p.f.maxDim > (isLoop ? 1.9 : p.kind === 'restbar' ? 2.2 : 1.7) || p.box.h > (isLoop ? 1.6 : 1.1)) return false;
-    if (p.f.straight > 0.85 && p.f.L > 0.9) return false;
+    const isLoop = loop(p), lh = lineHead(p);
+    if (p.f.maxDim > (isLoop ? 1.9 : p.kind === 'restbar' ? 2.2 : 1.7) || p.box.h > (isLoop ? 1.6 : lh ? 1.35 : 1.1)) return false;
+    if (p.f.straight > 0.85 && p.f.L > 0.9 && !lh) return false;
     // açık tek kavis değil; halka ise sap halkanın dibine kadar inmemeli (koma bemolünde sap halkanın dibinde biter)
     const bowlLike = isLoop && p.box.cx < sx && v.box.maxY > p.box.maxY - 0.2 * p.box.h;
     // koma bemolü halkası: sap halkanın dibine kadar iner (nota başında sap başın ortasına/üstüne değer)
     const reachesBottom = p.box.cx < sx && v.box.maxY > p.box.maxY - 0.2 * p.box.h;
     if (p.kind === 'curve' && !(p.box.h <= 0.55 || ratio(p) >= 1.1 || (isLoop && !bowlLike) || (quickLoop(p) && !reachesBottom && p.strokeIndex !== v.strokeIndex))) return false;
-    if (p.f.straight > 0.8 && p.box.minX < sx - 0.08 && p.box.maxX > sx + 0.08) return false; // sapı kesen düz çizgi
+    if (p.f.straight > 0.8 && p.box.minX < sx - 0.08 && p.box.maxX > sx + 0.08 && !(lh && endTouch(p))) return false; // sapı kesen düz çizgi
     // sapla aynı hamledeki küçük kuyruk (ölçü çizgisinin ucu) baş değil
     if (p.strokeIndex === v.strokeIndex && !(p.kind === 'restbar' || ratio(p) >= 1.3 || isLoop)) return false;
     return true;
@@ -696,12 +715,16 @@ function promoteFor(prims, v) {
   const bridges = p => p.box.w >= 1.2 && prims.some(q => q !== v && q !== p && (q.kind === 'vline' || q.kind === 'short') && q.box.h >= 1.0 &&
     Math.abs(q.box.cx - sx) > 0.6 && q.box.cx > p.box.minX - 0.15 && q.box.cx < p.box.maxX + 0.15 &&
     (Math.abs(q.box.minY - p.box.cy) <= 0.8 || Math.abs(q.box.maxY - p.box.cy) <= 0.8));
-  const low = prims.find(p => blob(p) && !bridges(p) && p.box.cy - v.box.maxY <= 1.0 && v.box.maxY - p.box.cy <= 0.6 &&
+  // tek çizgi baş adayının öbür ucu başka bir sapın ucuna varıyorsa kiriş parçasıdır (iPad örneği: iki parçada çekilen kiriş)
+  const otherStemEnd = p => p.f.straight > 0.85 && p.f.L > 0.9 && [p.pts[0], p.pts[p.pts.length - 1]].some(e => prims.some(q => q !== v && q !== p &&
+    (q.kind === 'vline' || q.kind === 'short' || q.stem) && q.box.h >= 1.0 && Math.abs(q.box.cx - sx) > 0.6 &&
+    [q.pts.reduce((m, k) => (k.y < m.y ? k : m)), q.pts.reduce((m, k) => (k.y > m.y ? k : m))].some(t => Math.hypot(e.x - t.x, e.y - t.y) <= 0.55)));
+  const low = prims.find(p => blob(p) && !bridges(p) && !otherStemEnd(p) && p.box.cy - v.box.maxY <= 1.0 && v.box.maxY - p.box.cy <= 0.6 &&
     p.box.cx < sx && p.box.minX < sx - 0.15 && p.box.maxX > sx - 0.9 && p.box.maxX < sx + (p.box.cx < sx - 0.1 ? 0.8 : 0.35));
   // sapın sağ üstünde (aşağı saplı nota) bemol halkasıyla karışma yok: açık halka da baş sayılır
   // yukarı çekilen sapın tepesinden devam eden kıvrım bayraktır (baş değil)
   const flagTail = p => p.fromStemEnd && p.strokeIndex === v.strokeIndex && v.pts[0].y > v.pts[v.pts.length - 1].y;
-  const highBlob = p => !flagTail(p) && !bridges(p) && (blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5));
+  const highBlob = p => !flagTail(p) && !bridges(p) && !otherStemEnd(p) && (blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5));
   // eğik aşağı sapta başa değen uç sapın tepesidir
   const vTop = v.pts.reduce((m, q) => (q.y < m.y ? q : m)), sxTop = v.box.w > 0.3 ? Math.max(sx, vTop.x) : sx;
   // (küçük yazılmış başla tam boy sapın tepesi arasında ~0,5 aralık boşluk kalabilir)
@@ -713,7 +736,9 @@ function promoteFor(prims, v) {
   if (!b) return;
   const gapHead = (high && v.box.h >= 1.9 && b.box.maxY < v.box.minY - 0.25 && b.box.w <= 0.6 && b.box.h >= 0.3) || // sapa değmeyen küçük baş: kendi yüksekliği
     (low && b.dash && b.box.minY > v.box.maxY + 0.4 && b.box.h >= 0.3); // (yukarı saplıda ileri geri çizik baş, sap ona inmemiş)
-  const cy = gapHead ? b.box.cy : Math.max(v.box.minY - 0.3, Math.min(v.box.maxY + 0.3, b.box.cy));
+  // tek çizgi başın ortası sapın ucundan daha uzakta kalır (sap çizginin ucundan çıkar): ortası esas alınır
+  const m = lineHead(b) ? 0.8 : 0.3;
+  const cy = gapHead ? b.box.cy : Math.max(v.box.minY - m, Math.min(v.box.maxY + m, b.box.cy));
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
   const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
