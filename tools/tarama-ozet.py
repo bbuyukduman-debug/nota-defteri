@@ -5,7 +5,7 @@ for l in open(sys.argv[1]):
     r = json.loads(l)
     if not r.get('bas'): continue
     f = r['file'].split('/')[-1]
-    g = f.split('-')[0]  # kaynak: dosya adının ilk parçası
+    g = f.split('-')[0].split('_')[0]  # kaynak: dosya adının ilk parçası
     src.setdefault(g, []).extend([(b, r['kalem']) for b in r['bas']])
 for g in src:
     rows = []
