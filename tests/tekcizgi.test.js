@@ -55,6 +55,11 @@ import { recognizeGroup, createPDollar } from '../js/recognizer.js';
     const ds = [0, 1].map(i => D(10 + 2 * i, 1 + 0.5 * i, L, a));
     ck(tag + ': önce başlar', out([ds[0].s, ds[1].s, line(ds[0].Lf, [ds[0].Lf[0], 4.4]), line(ds[1].Lf, [ds[1].Lf[0], 4.4]), line([ds[0].Lf[0], 4.4], [ds[1].Lf[0], 4.4])]), ['8:6', '8:5']);
   }
+  // aşağı saplı notada sap başın ortasından yukarı taşmış (Nota Mecmuası ölçümü: baş merkezi sap ucunun ~0,6 altında)
+  {
+    const d = D(10.6, 1.1, 1.1, 60);
+    ck('sap tepesi baştan taşkın: dörtlük', out([d.s, line([10.25, 0.5], [10.25, 4])]), ['q:6']);
+  }
   // arızalar baş sanılmaz: sapı iki/üç çizginin kestiği koma diyezi
   ck('koma diyezi baş değil', out([line([10, 0], [10, 3]), line([9.5, 1.3], [10.5, 0.9]), line([9.5, 2.3], [10.5, 1.9])]), 'Koma diyezi (notayı bekliyor)');
   console.log(`tek çizgi baş tanıma: ${p2} geçti, ${f2} kaldı`);
