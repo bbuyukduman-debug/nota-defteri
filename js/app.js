@@ -852,6 +852,13 @@ function accMarksFor(staff, lay) {
   return marks;
 }
 
+/** Şu an yazılan kütüphane/veri toplama örneği donanım ya da ölçü örneği değil mi? */
+function noHeaderSample() {
+  let it = null;
+  if (wlib && wlib.item) it = wlib.item;
+  else if (veri && veri.temp && veri.sess && veri.sess.stage === 'guided') { const g = veri.sess.guided; it = g && LIB_ITEMS.find(i => i.id === g.order[g.i]); }
+  return !!it && !it.key && !it.time;
+}
 /** Tanıyıcıya verilecek mevcut sembol bilgisi */
 function contextFor(staff) {
   const lay = layouts[staff];
@@ -881,7 +888,9 @@ function contextFor(staff) {
     system: doc.system || 'aeu',
     headerEnd: lay && lay.zones ? lay.zones.musicStart : CLEF_END,
     zones: lay && lay.zones,
-    firstMusicX: music.length ? Math.min(...music.map(s => s.x)) : Infinity,
+    // örnek portesinde (yazım kütüphanesi, veri toplama örnekleri) donanım/ölçü örneği değilse satır başı alanı yoktur:
+    // anahtarın hemen sağına yazılan arıza notanın arızasıdır (veri toplama K-V7F5 13.12: 18 arıza örneğinin hepsi donanım sanıldı)
+    firstMusicX: noHeaderSample() ? -Infinity : music.length ? Math.min(...music.map(s => s.x)) : Infinity,
     keysigs: syms.filter(s => s.type === 'keysig').map(s => ({ id: s.id, box: boxOf(s.id) })).filter(k => k.box),
     timesigs: syms.filter(s => s.type === 'timesig').map(s => ({ id: s.id, x: s.x, num: s.num, den: s.den, box: boxOf(s.id) })).filter(t => t.box),
     bars: syms.filter(s => s.type === 'bar').map(s => s.x),
@@ -1002,12 +1011,21 @@ sheet.addEventListener('wheel', e => {
 }, { passive: false });
 
 // Kalem olay kaydı (son ~300 olay): cihaza özgü sorunları (ör. iPad'de kaybolan çizgi) görmek için tanıma kaydıyla dışa aktarılır
+// Her olay: [zaman, tür, aygıt, kimlik, x, y, basınç, düğmeler, not, temas genişliği, yüksekliği]; not: dokunmaya ne yapıldı
+// (avuç / kalem: yok sayıldı, kaydır, 2p: iki parmak, zoom: yakınlaştırma bitti) — iPad parmak hareketleri sorunu (K-V7F5 13.12) için
 const inputLog = [];
 function logInput(e, note = '') {
   inputLog.push([Date.now() % 1e7, e.type.replace('pointer', ''), (e.pointerType || '?')[0], e.pointerId, Math.round(e.clientX), Math.round(e.clientY),
-    Math.round((e.pressure || 0) * 100) / 100, e.buttons, note]);
+    Math.round((e.pressure || 0) * 100) / 100, e.buttons, note, Math.round(e.width || 0), Math.round(e.height || 0)]);
   if (inputLog.length > 300) inputLog.splice(0, inputLog.length - 300);
 }
+/** Son kaydedilen olaya (bu dokunmaya) ne yapıldığını yaz */
+function noteInput(id, note) {
+  for (let i = inputLog.length - 1; i >= Math.max(0, inputLog.length - 6); i--) if (inputLog[i][3] === id) { inputLog[i][8] = note; return; }
+}
+// uygulama sürümü (önbellek adı, ör. nd-v149): dışa aktarılan kayıtlarda hangi sürümle yazıldığı görünsün
+let appVersion = '';
+try { if (self.caches) caches.keys().then(k => { appVersion = k.find(x => /^nd-v\d+/.test(x)) || ''; }).catch(() => {}); } catch { /* önbellek yok */ }
 for (const ty of ['pointerdown', 'pointerup', 'pointercancel']) svg.addEventListener(ty, e => logInput(e), true);
 // iPadOS/Safari: dokunma olaylarını burada durdur ki sistem hareketleri (çift dokunma algısı, büyüteç, kaydırma)
 // kalem çizgisini iptal etmesin (pointercancel). Kaydırma ve yakınlaştırmayı zaten kendimiz yapıyoruz.
@@ -1032,7 +1050,8 @@ svg.addEventListener('pointerdown', e => {
       else return;
     }
   } else if (e.pointerType === 'touch') {
-    if (isPalm(e) || Date.now() - penSeenAt < 800) return;
+    if (isPalm(e)) { noteInput(e.pointerId, 'avuç'); return; }
+    if (Date.now() - penSeenAt < 800) { noteInput(e.pointerId, 'kalem'); return; }
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
     try { svg.setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
     if (touches.size >= 2) {
@@ -1040,9 +1059,11 @@ svg.addEventListener('pointerdown', e => {
       if (current && current.touch) { current.el.remove(); current = null; }
       touchScroll = null;
       startTwoFinger();
+      noteInput(e.pointerId, '2p');
       return;
     }
     if (!touchDraws()) {
+      noteInput(e.pointerId, 'kaydır');
       touchScroll = { id: e.pointerId, x: e.clientX, y: e.clientY, left: sheet.scrollLeft, top: sheet.scrollTop, t0: Date.now() };
       if (mode === 'select' && !sozMode) {
         const ts = touchScroll, pt0 = eventPoint(e, svg.getBoundingClientRect());
@@ -1198,7 +1219,7 @@ function releaseTouch(e) {
   touches.delete(e.pointerId);
   if (twoFinger) {
     if (touches.size >= 2) startTwoFinger();
-    else if (touches.size === 0) { if (twoFinger.pinching) { commitZoom(); saveSettings(); toast(`Porte boyutu: ${S()}`); } twoFinger = null; }
+    else if (touches.size === 0) { if (twoFinger.pinching) { commitZoom(); saveSettings(); toast(`Porte boyutu: ${S()}`); noteInput(e.pointerId, 'zoom ' + S()); } twoFinger = null; }
   }
 }
 
@@ -3525,7 +3546,7 @@ $('exportLog').onclick = () => {
   const log = recLog;
   if (!log.length) { toast('Tanıma kaydı boş'); return; }
   const d = new Date(), stamp = `${d.getFullYear()}${String(d.getMonth() + 1).padStart(2, '0')}${String(d.getDate()).padStart(2, '0')}`;
-  download(`tanima-kaydi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'reclog', version: 2, templates: templates.length, ua: navigator.userAgent, delay: settings.delay, input: inputLog, log }, null, 0), 'application/json');
+  download(`tanima-kaydi-${stamp}.json`, JSON.stringify({ app: 'Nota Defteri', kind: 'reclog', version: 2, templates: templates.length, ua: navigator.userAgent, appVersion, delay: settings.delay, input: inputLog, log }, null, 0), 'application/json');
   toast(`${log.filter(e => e.kind === 'rec').length} tanıma, ${log.filter(e => e.kind === 'fix' || e.kind === 'undo').length} düzeltme dışa aktarıldı`);
 };
 // ---------- ritim toplama: gerçek portede, uygulamanın kendi tanımasıyla ----------
@@ -3896,7 +3917,8 @@ function libResult(syms) {
 async function wlibSave() {
   finalizeGroup();
   if (!wlib.strokes.length) { toast('Önce işareti yazın'); return; }
-  if (accWithoutNote(wlib.item) && !wlib.accWarned) { wlib.accWarned = true; toast('Arızanın sağına bir dörtlük nota da yazın, sonra kaydedin', true); return; }
+  const accMiss = accWithoutNote(wlib.item);
+  if (accMiss && !wlib.accWarned) { wlib.accWarned = true; accNoteToast(accMiss, 'kaydedin'); return; }
   wlib.accWarned = false;
   const it = wlib.item, syms = doc.symbols.map(s => JSON.parse(JSON.stringify(s)));
   const ok = libMatches(it, syms);
@@ -4111,16 +4133,22 @@ function veriGuided() {
   veriBlank();
   veriBarTop();
 }
-/** Arıza örneği: arıza tanınıp notayı bekliyor ama nota yazılmamış */
+/** Arıza örneği: arıza tanınıp notayı bekliyor ama nota yazılmamış ('none') ya da nota arızadan çok uzakta kalmış ('far') */
 function accWithoutNote(it) {
-  return !!(it && it.acc) && pendingAcc.length > 0 && !doc.symbols.some(s => s.type === 'note');
+  if (!(it && it.acc) || !pendingAcc.length) return null;
+  return doc.symbols.some(s => s.type === 'note') ? 'far' : 'none';
+}
+/** accWithoutNote sonucuna göre hatırlatma (veri toplama K-V7F5 13.12: arıza anahtarın yanına, nota birkaç aralık ötesine yazılmıştı) */
+function accNoteToast(kind, then) {
+  toast(kind === 'far' ? `Arıza notadan uzak kaldı: arızayı notanın hemen soluna yazın, sonra ${then}` : `Arızanın sağına bir dörtlük nota da yazın, sonra ${then}`, true);
 }
 function veriGuidedNext() {
   finalizeGroup();
   if (!veri.strokes.length) { toast('Önce işareti yazın'); return; }
   const g = veri.sess.guided, it = LIB_ITEMS.find(i => i.id === g.order[g.i]);
   // arıza örneğinde yalnız arıza yazılıp nota unutulursa bir kez hatırlat (veri toplama K-BHZ3, K-FV6E, K-3RJY: arızalar notasız yazılmıştı)
-  if (accWithoutNote(it) && !veri.accWarned) { veri.accWarned = true; toast('Arızanın sağına bir dörtlük nota da yazın, sonra "Sonraki"ye basın', true); return; }
+  const accMiss = accWithoutNote(it);
+  if (accMiss && !veri.accWarned) { veri.accWarned = true; accNoteToast(accMiss, '"Sonraki"ye basın'); return; }
   const syms = doc.symbols.map(s => JSON.parse(JSON.stringify(s)));
   // yazım kütüphanesi örneğiyle aynı biçim (araçlar ikisini de okur); temizlenen denemeler de saklanır
   g.samples.push({ kind: 'lib', label: it.id, cat: it.cat, rep: g.i < Veri.GUIDED_IDS.length ? 1 : 2, strokes: veri.strokes, cleared: veri.cleared,
@@ -4196,7 +4224,7 @@ function veriCopyIntro() {
 // 5) bitiş: dosyayı gönder / indir / sil
 function veriExport(sess) {
   return JSON.stringify(Veri.buildExport(sess, {
-    ua: navigator.userAgent, screen: { w: screen.width, h: screen.height, dpr: window.devicePixelRatio || 1 },
+    ua: navigator.userAgent, screen: { w: screen.width, h: screen.height, dpr: window.devicePixelRatio || 1 }, version: appVersion,
     settings: { ...VERI_SETTINGS, zoom: sess.zoom }, input: inputLog,
   }));
 }

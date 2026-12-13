@@ -89,7 +89,7 @@ export function exportName(sess, date = new Date()) {
 export function buildExport(sess, env = {}) {
   return {
     app: 'Nota Defteri', kind: 'veri', format: VERI_FORMAT, code: sess.code,
-    consent: sess.consent, answers: sess.answers, device: { ua: env.ua || null, screen: env.screen || null },
+    consent: sess.consent, answers: sess.answers, device: { ua: env.ua || null, screen: env.screen || null, version: env.version || null },
     settings: env.settings || null, zoom: sess.zoom, started: sess.started, finished: sess.finished,
     guided: sess.guided.samples,
     copy: { piece: PIECE_ID, doc: sess.copy.doc, strokes: sess.copy.strokes, erases: sess.copy.erases, undos: sess.copy.undos,
