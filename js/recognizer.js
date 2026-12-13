@@ -223,6 +223,12 @@ export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
     if (b2 && b2.len >= Math.min(minRun, 1.5) && b2.s <= 5) {
       const rest = pts.slice(b2.e), top = pts[b2.e];
       if (len(rest) >= 0.8 && Math.max(...rest.map(q => q.x)) > top.x + 0.15 && Math.max(...rest.map(q => q.y)) > top.y + 0.4) best = { ...b2, slant: true };
+      // yatık sap + tepesinden sağa düz kiriş (K-RWM8: Γ biçiminde kısa, eğik sap)
+      else if (b2.len >= 1.1 && len(rest) >= 1.6) {
+        const k = Math.round(rest.length * 0.15), mid = rest.slice(k, rest.length - k);
+        const of = mid.length >= 3 ? strokeFeatures(mid) : null;
+        if (of && of.straight >= 0.85 && of.w >= 1.2 && of.h <= 0.4 * of.w && mid[mid.length - 1].x > mid[0].x) best = { ...b2, slant: true };
+      }
     }
   }
   // tek hamlede karalanmış baş + kısa sap (iPad örneği: baş üstte, sap ondan ~1,4 aralık aşağı iner)
@@ -230,7 +236,16 @@ export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
     const hp = pts.slice(0, best.s + 1), c = len(hp) >= 1.0 ? classifyPart(hp, strokeIndex) : null;
     if (c && c.f.maxDim <= 1.1 && ((c.kind === 'head' && c.filled) || c.dash)) best.headStem = true;
   }
-  if (best && (best.len >= minRun || best.slant || best.headStem)) {
+  // sap + kiriş tek hamlede (Γ / ⅃ köşesi): kısa sapın ucundan dönüp düz yatay giden kiriş. Kısa saplı yazan
+  // (veri toplama K-RWM8 13.12: 1,2–1,7 aralık saplar) sap kiriş köşesini ayırmıyordu, sekizlikler dörtlük sanılıyordu
+  if (best && best.len >= 1.1 && best.len < minRun && !best.slant && !best.headStem && (best.s <= 5 || best.e >= n - 5)) {
+    const other = best.s <= 5 ? pts.slice(best.e) : pts.slice(0, best.s + 1);
+    // köşenin yuvarlağı ve öbür ucun kancası (karşı sap başlangıcı) sayılmasın: ortadaki %70
+    const k = Math.round(other.length * 0.15), mid = other.slice(k, other.length - k);
+    const of = len(other) >= 1.6 && mid.length >= 3 ? strokeFeatures(mid) : null;
+    if (of && of.straight >= 0.85 && of.w >= 1.2 && of.h <= 0.4 * of.w) best.corner = true;
+  }
+  if (best && (best.len >= minRun || best.slant || best.headStem || best.corner)) {
     const parts = [];
     const before = pts.slice(0, best.s + 1);
     const run = pts.slice(best.s, best.e + 1);
@@ -528,7 +543,10 @@ export function recognizeGroup(strokes, ctx) {
   // AEU: tek hamlede yazılmış küçük ♭ / koma bemolü (sap + altta yana açılan halka). İkilik nota baş ve sap
   // olarak genellikle iki hamlede yazılır; tek hamle ve kısa boy arızayı gösterir.
   if (ctx.system === 'aeu' && strokes.length === 1 && gbox.h <= 3.6) {
-    const side = singleStrokeFlat(strokes[0]);
+    // "d" biçimi tek hamle ikilik de olabilir: sapı önce çekilen küçük bemol yalnız yanında (arızasını bekleyen) bir nota varken
+    // (bu yazar arızayı notanın sağına da yazdı; uygulama onu soldaki notaya bağlar)
+    const noteNear = (ctx.notes || []).some(n => n.heads.some(h => Math.abs(h.x - gbox.cx) < 3.5 && Math.abs(h.x - gbox.cx) > 0.6 && h.y > gbox.minY - 0.3 && h.y < gbox.maxY + 0.3));
+    const side = singleStrokeFlat(strokes[0]) || (gbox.h <= 2.4 && noteNear ? stemFirstFlat(strokes[0]) : null);
     if (side) { prims.forEach(p => { if (p.kind === 'head') p.kind = 'accpart'; }); ctx._forceAcc = side; }
   }
   // tek hamlede natürel: sol sap aşağı, kutunun iki çizgisi (gidip gelerek), sağ sap aşağı
@@ -779,6 +797,44 @@ function compositeHead(prims, strokes) {
 //  halkasız: 1 dikey + 2 yatay → koma diyezi (d1); 1 dikey + 3 yatay → küçük mücenneb diyezi (d5)
 //            2 dikey + 2 yatay → ♯ (ya da natürel); 2 dikey + 3 yatay → büyük mücenneb diyezi (d8)
 /** Tek hamle bemol biçimi: üstten başlayan dar sap, altta yana açılıp sapa dönen halka. 'flat' (halka sağda), 'b1' (solda) ya da null */
+/**
+ * Küçük yazılmış tek hamle bemol / koma bemolü, sap baştan sona (yatık da olabilir) çizilip halka sapın dibinden
+ * yana açılır, sapı keserek öbür yana kısa bir kuyrukla biter (veri toplama K-RWM8 13.12: "d" biçimli koma bemolü
+ * birlik, natürel ya da dörtlük sus sanılıyordu). Sap çizgisi ilk inişten (baştan en alt noktaya) ölçülür.
+ */
+function stemFirstFlat(stroke) {
+  const pts = resample(stroke, 0.06);
+  if (pts.length < 12) return null;
+  const b = bbox(pts);
+  if (b.h < 1.3 || b.w > 1.0 * b.h || b.w < 0.4) return null;
+  if (pts[0].y > b.minY + 0.2 * b.h) return null;
+  let i = 0;
+  for (let k = 1; k < pts.length; k++) { if (pts[k].y > pts[i].y) i = k; else if (pts[k].y < pts[i].y - 0.15) break; }
+  if (pts[i].y < b.minY + 0.8 * b.h) return null; // sap dibe iner
+  const a = pts[0], z = pts[i];
+  const stemX = y => a.x + (z.x - a.x) * (y - a.y) / Math.max(0.01, z.y - a.y);
+  if (Math.abs(z.x - a.x) > 0.6 * (z.y - a.y)) return null;
+  // sap düz iner: inişin orta bölümü uçları birleştiren doğrudan az sapar (boş başın / birliğin kenarı kıvrıktır)
+  {
+    const d = pts.slice(Math.round(i * 0.15), Math.max(Math.round(i * 0.85), Math.round(i * 0.15) + 1));
+    const dev = Math.max(0, ...d.map(q => Math.abs(q.x - stemX(q.y))));
+    if (dev > 0.2) return null;
+  }
+  const rest = pts.slice(i);
+  if (rest.length < 10) return null;
+  const rb = bbox(rest);
+  if (rb.minY > b.minY + 0.7 * b.h || rb.minY < b.minY + 0.1 * b.h) return null; // halka alt yarıda kalır
+  const body = rest.slice(0, Math.max(3, Math.round(rest.length * 0.75)));
+  let lExt = 0, rExt = 0;
+  for (const q of body) { const d = q.x - stemX(q.y); lExt = Math.max(lExt, -d); rExt = Math.max(rExt, d); }
+  const end = pts[pts.length - 1], ed = end.x - stemX(end.y);
+  if (end.y < b.minY + 0.25 * b.h || end.y > b.maxY - 0.1 * b.h) return null;
+  if (Math.max(lExt, rExt) > 0.95) return null;
+  if (lExt >= 0.25 && lExt > 1.5 * rExt && ed >= -0.45 && ed <= 0.8) return 'b1';
+  if (rExt >= 0.25 && rExt > 1.5 * lExt && ed <= 0.45 && ed >= -0.8) return 'flat';
+  return null;
+}
+
 function singleStrokeFlat(stroke, topFrac = 0.4) {
   const pts = resample(stroke, 0.06);
   if (pts.length < 8) return null;
@@ -1704,6 +1760,9 @@ function notDigitAfterBar(strokes, gbox, ctx) {
   // ölçü başındaki ikilik (boş baş + yanından çıkan sap) üst üste "1/8", "1/2" gibi görünür: sap başın kenarına değiyorsa notadır
   // (veri toplama K-V7F5 13.12: ölçü başındaki ikilikler sekiz kez ölçü rakamı sanıldı)
   if (halfNoteShape(prims)) return true;
+  // ölçü başındaki birlik (tek hamlede boş halka) payda "8" ya da "0" sanılmasın; rakam iki aralık boyunda yazılır
+  // (veri toplama K-RWM8 13.12: son ölçünün birliği yedi kez "ölçü (diğer rakamı bekliyor)" oldu)
+  if (strokes.length === 1 && prims.length === 1 && prims[0].kind === 'head' && !prims[0].filled && gbox.h <= 1.4 && gbox.w >= 0.6 && gbox.w <= 1.8) return true;
   const bs = strokes.map(s => bbox(s));
   if (bs.some(b => b.cy < 2) && bs.some(b => b.cy >= 2) && gbox.h >= 2.8) return false;
   // portenin dışına taşan tek rakam yazılmaz
@@ -2639,6 +2698,74 @@ export function describeNote(n) {
   return `${DUR_NAMES[n.dur]}${n.dots ? ' noktalı' : ''}${n.heads.length > 1 ? ' akor' : ''}`;
 }
 
+/**
+ * Sapsız (yalnız başı yazılmış) notalara sonradan çekilen saplar ve kirişleri. Her sap ayrı bir sapsız notanın başına
+ * değmeli; kalan çizgiler sap uçlarını birleştiren kiriş(ler) olmalı. Döndürür: modify (+ beam) işlemleri ya da null
+ */
+function stemsOntoStemless(prims, notes) {
+  const bare = (notes || []).filter(n => !n.hasStem && n.dur === 'q' && n.heads && n.heads.length); // birlik sapsızdır, arızası yanına yazılır
+  if (!bare.length) return null;
+  const parts = prims.filter(p => !(p.kind === 'dot' || p.f.maxDim < 0.45));
+  const isStem = p => p.kind === 'vline' || ((p.kind === 'short' || (p.kind === 'curve' && p.f.straight > 0.8)) && p.box.h >= 0.9 && p.box.w <= 0.5 * p.box.h);
+  const stems = parts.filter(isStem);
+  if (!stems.length) return null;
+  // porteyi boydan geçen çizgi ölçü çizgisidir
+  if (stems.some(v => v.box.minY <= 0.3 && v.box.maxY >= 3.7)) return null;
+  const used = new Map(); // sap -> {n, dir, tip}
+  for (const v of stems) {
+    let hit = null;
+    for (const n of bare) {
+      if ([...used.values()].some(u => u.n === n)) continue;
+      for (const h of n.heads) {
+        const hb = { minX: h.x - HEAD_RX, maxX: h.x + HEAD_RX, minY: h.y - 0.45, maxY: h.y + 0.45, cx: h.x, cy: h.y };
+        // kısa sap (≥ 0,9 aralık) da olur; bu yazar aşağı sapı da başın sağından indirir: sapın bir ucu başa değmeli
+        const inX = v.box.cx >= hb.minX - 0.5 && v.box.cx <= hb.maxX + 0.5;
+        const dir = !inX ? null
+          : v.box.maxY >= hb.minY - 0.3 && v.box.maxY <= hb.maxY + 0.5 && v.box.minY < hb.minY - 0.6 ? 'up'
+            : v.box.minY <= hb.maxY + 0.3 && v.box.minY >= hb.minY - 0.5 && v.box.maxY > hb.maxY + 0.6 ? 'down' : null;
+        if (dir) { hit = { n, dir, tip: { x: v.box.cx, y: dir === 'up' ? v.box.minY : v.box.maxY } }; break; }
+      }
+      if (hit) break;
+    }
+    if (!hit) return null;
+    used.set(v, hit);
+  }
+  const lines = parts.filter(p => !stems.includes(p));
+  const levels = {};
+  if (lines.length) {
+    if (stems.length < 2 || lines.length > 3) return null;
+    const tips = [...used.values()];
+    for (const p of lines) {
+      if (!(['hline', 'diag', 'restbar'].includes(p.kind) || (p.kind === 'curve' && p.f.straight > 0.75)) || p.box.w < 0.6 || p.box.h >= Math.max(1.0, 0.6 * p.box.w)) return null;
+      const [l, r] = lineEnds(p);
+      const lineY = x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x);
+      // diyez / natürel: çizgi sapları ortadan keser; kiriş sap ucundadır
+      if (stems.some(v => { const y = lineY(v.box.cx); return v.box.cx > l.x + 0.1 && v.box.cx < r.x - 0.1 && y > v.box.minY + 0.25 * v.box.h && y < v.box.maxY - 0.25 * v.box.h; })) return null;
+      const hit = tips.filter(u => u.tip.x >= l.x - 0.6 && u.tip.x <= r.x + 0.6 && Math.abs(lineY(u.tip.x) - u.tip.y) < 1.2);
+      if (!hit.length) return null;
+      for (const u of hit) levels[u.n.id] = (levels[u.n.id] || 0) + 1;
+    }
+    // kiriş bütün sapları birleştirmeli
+    if (tips.some(u => !levels[u.n.id])) return null;
+  }
+  const ops = [...used.values()].map(u => ({ op: 'modify', id: u.n.id, changes: { hasStem: true, dur: 'q' } }));
+  if (lines.length) ops.push({ op: 'beam', ids: [...used.values()].map(u => u.n.id), levels });
+  return { ops, label: lines.length ? 'Sap ve kiriş eklendi' : 'Sap eklendi' };
+}
+
+/** Uzatma noktasının ait olduğu nota: başın sağında (2 aralık içinde), aynı yükseklikte en yakın baş */
+function dotTarget(dot, notes, minDx = -0.2) {
+  const d = dot.box;
+  let best = null, bd = Infinity;
+  for (const n of notes || []) {
+    for (const h of n.heads) {
+      const dx = d.cx - (h.x + HEAD_RX);
+      if (dx > minDx && dx < 2.0 && Math.abs(d.cy - h.y) < 1.0 && dx < bd) { bd = dx; best = n; }
+    }
+  }
+  return best;
+}
+
 function interpretWithoutHeads(prims, strokes, gbox, ctx) {
   const pd = ctx.pd;
   const notes = ctx.notes;
@@ -2657,6 +2784,13 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
         }
       }
     }
+  }
+
+  // önce başları yazıp saplara geçmeden duraklayan yazar: başlar sapsız dörtlük olarak tanınmıştı; sonra çekilen
+  // saplar (ve kirişleri) o notalara eklenir (veri toplama K-RWM8 13.12: tek sap "dörtlük sus", sap + kiriş yeni nota sanılıyordu)
+  {
+    const sb = stemsOntoStemless(prims, notes);
+    if (sb) return sb;
   }
 
   // zaten sapı olan notanın üstünden çizilen sap → yok say (ölçü çizgisi sanılmasın)
@@ -2766,6 +2900,16 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
   {
     const beamOp = recognizeBeamLines(prims, notes);
     if (beamOp) return beamOp;
+    // uzatma noktası + kanca kiriş birlikte yazılmış (noktalı sekizlik + onaltılık; veri toplama K-RWM8 13.12:
+    // nokta ve kısa kiriş bir grupta "dörtlük sus" sanılıyordu)
+    const dts = prims.filter(p => p.kind === 'dot'), lines = prims.filter(p => p.kind !== 'dot');
+    if (dts.length === 1 && lines.length >= 1) {
+      // yalnız tek kanca kiriş; nokta aynı kirişteki soldaki notaya (noktalı + onaltılık)
+      const bo = lines.length === 1 ? recognizeBeamLines(lines, notes) : null, ids = bo ? bo.ops[0].ids : [];
+      const sn = ids.length === 1 ? notes.find(n => n.id === ids[0]) : null;
+      const dn = sn && sn.beam && dotTarget(dts[0], notes, -0.45); // nokta başın sağ üstüne, biraz içeri de yazılabilir
+      if (dn && dn !== sn && dn.beam === sn.beam && dn.x < sn.x && dts[0].box.cx < sn.x) return { ops: [...bo.ops, { op: 'modify', id: dn.id, changes: { dots: Math.min(2, (dn.dots || 0) + 1) } }], label: bo.label + ' ve nokta' };
+    }
   }
 
   // bayrak (mevcut sap ucuna)
@@ -2807,14 +2951,7 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
 
   // nokta (uzatma noktası)
   if (prims.length === 1 && prims[0].kind === 'dot') {
-    const d = prims[0].box;
-    let best = null, bd = Infinity;
-    for (const n of notes) {
-      for (const h of n.heads) {
-        const dx = d.cx - (h.x + HEAD_RX);
-        if (dx > -0.2 && dx < 2.0 && Math.abs(d.cy - h.y) < 1.0 && dx < bd) { bd = dx; best = n; }
-      }
-    }
+    const best = dotTarget(prims[0], notes);
     if (best) return { ops: [{ op: 'modify', id: best.id, changes: { dots: Math.min(2, (best.dots || 0) + 1) } }], label: 'Nokta eklendi' };
     return { ops: [], label: '' };
   }
