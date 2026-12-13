@@ -3800,11 +3800,11 @@ $('calibBtn').onclick = () => { $('menu').close(); openCalibIntro(false); };
 // ---------- yazım kütüphanesi: eserlerdeki her yazım biçimi, gerçek portede, birçok kez ----------
 // Örnekler IndexedDB'de (sampledb.js); şablonla tanınan sınıflarda kişisel şablon olarak da kullanılır (lib: true).
 const LIB_TPL_MAX = 12; // sınıf başına en çok kişisel kütüphane şablonu (en yenileri)
-async function startWlib() {
+async function startWlib(cat) {
   if (rhythm) stopRhythm();
   if (calib) stopCalib(false);
   finalizeGroup(); saveNow();
-  wlib = { stash: { doc, undo: undoStack, redo: redoStack }, strokes: [], erases: 0, undos: 0, cat: settings.wlibCat || 'grup', reps: settings.wlibReps || 8, item: null, counts: {}, recent: [] };
+  wlib = { stash: { doc, undo: undoStack, redo: redoStack }, strokes: [], erases: 0, undos: 0, cat: cat || settings.wlibCat || 'grup', reps: settings.wlibReps || 8, item: null, counts: {}, recent: [] };
   const sys = doc.system;
   doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   let bar = byId('rhythmBar');
@@ -3852,7 +3852,8 @@ function wlibNext(skip = false) {
   const it = wlib.item;
   $('wRef').innerHTML = libRef(it);
   $('wName').textContent = it.name;
-  $('wHint').textContent = (it.hint ? it.hint + ' — ' : '') + 'her zamanki gibi; notaları istediğiniz perdeye yazın';
+  $('wHint').textContent = it.line ? it.hint + '; sıra size kalmış (önce başlar, sonra saplar da olur)'
+    : (it.hint ? it.hint + ' — ' : '') + 'her zamanki gibi; notaları istediğiniz perdeye yazın';
   wlibShowProgress();
   wlibClear();
 }
@@ -3936,6 +3937,8 @@ function stopWlib() {
   toast('Yazım kütüphanesi kapandı — örnekler cihazda saklı; Dışa aktar ile bana gönderebilirsiniz');
 }
 $('wlibBtn').onclick = () => { $('menu').close(); startWlib(); };
+// tek çizgi boncuk örnekleri: aynı kütüphane, yalnız o başlık (dışa aktarılan dosya da aynı)
+$('lineHeadBtn').onclick = () => { $('menu').close(); startWlib('tekcizgi'); };
 // ilk açılışta bir kez sor (eser yoksa ya da boşsa)
 setTimeout(() => {
   if (store.get('nd.calibAsked', false) || store.get('nd.profile', null)) return;

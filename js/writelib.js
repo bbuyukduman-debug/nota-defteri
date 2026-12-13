@@ -11,7 +11,7 @@ export const CATEGORIES = [
   ['grup', 'Kirişli gruplar'], ['nota', 'Tek notalar'], ['sus', 'Suslar'], ['ariza', 'Arızalar'],
   ['donanim', 'Donanımlar'], ['olcu', 'Ölçüler'], ['cizgi', 'Ölçü çizgileri'], ['susleme', 'Süslemeler'],
   ['diger', 'Legato, bağ, üçleme, 1./2. son'], ['donus', 'Senyö, Coda, D.C., Fin, Son'], ['nuans', 'Nüanslar, çatallar, cresc., rit.'],
-  ['artik', 'Artikülasyonlar'],
+  ['artik', 'Artikülasyonlar'], ['tekcizgi', 'Tek çizgi boncuk'],
 ];
 // nüans/yazı sınıfı → yazı (Öğret şablonu adı)
 // sözcüklerin hazır şablonu yoktur: ilk örnek tanınmaz, Kaydet'le kişisel şablon olur
@@ -102,7 +102,45 @@ export const LIB_ITEMS = [
   { id: 'a_tenuto', cat: 'artik', name: 'Tenuto (çizgi)', art: 'tenuto', hint: 'Bir dörtlük nota yazın, sonra başın sapsız yanına kısa yatay çizgi' },
   { id: 'a_accent', cat: 'artik', name: 'Aksan (>)', art: 'accent', hint: 'Bir dörtlük nota yazın, sonra başın sapsız yanına küçük >' },
   { id: 'a_fermata', cat: 'artik', name: 'Fermata', art: 'fermata', hint: 'Bir dörtlük nota yazın, sonra notanın üstüne yay ve altına nokta' },
+  // --- tek çizgi boncuk: dolu baş karalanmaz, tek kısa (eğik) çizgiyle yazılır; örnekteki perdelere ---
+  ...TEK_CIZGI(),
 ];
+
+// tek çizgi boncuk biçimleri. ps: perdeler (0 = alt çizgi mi … 8 = üst çizgi fa); bg: kiriş grubu (null = kirişsiz)
+function TEK_CIZGI() {
+  const L = (id, name, notes, ps, extra = {}) => ({ id: 'l_' + id, cat: 'tekcizgi', name, notes, ps, line: true, beam: false,
+    hint: 'Boncukları karalamadan, tek kısa çizgiyle yazın; örnekteki perdelere', ...extra });
+  const q = N('q'), e = N('8'), s = N('16');
+  return [
+    L('q_up_cizgi', 'Dörtlük, çizgide — sap yukarı', [q], [2], { dir: 'up' }),
+    L('q_up_aralik', 'Dörtlük, aralıkta — sap yukarı', [q], [3], { dir: 'up' }),
+    L('q_down_cizgi', 'Dörtlük, çizgide — sap aşağı', [q], [6], { dir: 'down' }),
+    L('q_down_aralik', 'Dörtlük, aralıkta — sap aşağı', [q], [7], { dir: 'down' }),
+    L('q_ek_alt', 'Dörtlük, ek çizgide (alt do)', [q], [-2], { dir: 'up' }),
+    L('q_ek_ust', 'Dörtlük, ek çizgide (üst la)', [q], [10], { dir: 'down' }),
+    L('qd', 'Noktalı dörtlük', [N('q', { dot: 1 })], [3], { dir: 'up' }),
+    L('8_up', 'Sekizlik (bayraklı) — sap yukarı', [e], [1], { dir: 'up' }),
+    L('8_down', 'Sekizlik (bayraklı) — sap aşağı', [e], [7], { dir: 'down' }),
+    L('16_up', 'Onaltılık (bayraklı)', [s], [2], { dir: 'up' }),
+    L('g_8_8', 'İki sekizlik, kirişli', [e, e], [2, 3], { bg: [0, 0], dir: 'up' }),
+    L('g_8_8_down', 'İki sekizlik, kirişli — sap aşağı', [e, e], [7, 6], { bg: [0, 0], dir: 'down' }),
+    L('g_16x4', 'Dört onaltılık', [s, s, s, s], [1, 2, 3, 2], { bg: [0, 0, 0, 0], dir: 'up' }),
+    L('g_16x4_down', 'Dört onaltılık — sap aşağı', [s, s, s, s], [8, 7, 6, 5], { bg: [0, 0, 0, 0], dir: 'down' }),
+    L('g_8d_16', 'Noktalı sekizlik + onaltılık', [N('8', { dot: 1 }), s], [3, 2], { bg: [0, 0], dir: 'up' }),
+    L('g_8_16_16', 'Sekizlik + iki onaltılık', [e, s, s], [2, 3, 4], { bg: [0, 0, 0], dir: 'up' }),
+    L('g_16_16_8', 'İki onaltılık + sekizlik', [s, s, e], [6, 5, 4], { bg: [0, 0, 0], dir: 'down' }),
+    L('g_8x3_seq', 'Üç sekizlik, adım adım', [e, e, e], [1, 2, 3], { bg: [0, 0, 0], dir: 'up' }),
+    L('a_sharp', 'Bakiye diyezi + nota', [q], [5], { acc: 'sharp', dir: 'down' }),
+    L('a_b4', 'Bakiye bemolü + nota', [q], [4], { acc: 'b4', dir: 'down' }),
+    L('a_b1', 'Koma bemolü + nota', [q], [3], { acc: 'b1', dir: 'up' }),
+    L('a_natural', 'Natürel + nota', [q], [2], { acc: 'natural', dir: 'up' }),
+    L('o_dortluk4', 'Bir ölçü: dört dörtlük', [q, q, q, q], [1, 3, 5, 7], { dir: 'auto' }),
+    L('o_karisik', 'Bir ölçü: dörtlük, iki sekizlik, dört onaltılık, dörtlük', [q, e, e, s, s, s, s, q], [5, 6, 7, 8, 7, 6, 5, 4],
+      { bg: [null, 0, 0, 1, 1, 1, 1, null], dir: 'down' }),
+    L('o_inis', 'Bir ölçü: iki sekizlik, iki sekizlik, dörtlük, dörtlük', [e, e, e, e, q, q], [4, 3, 2, 1, 0, 2],
+      { bg: [0, 0, 1, 1, null, null], dir: 'up' }),
+  ];
+}
 
 // ---------- örnek resimler ----------
 const LEVEL = d => ({ '8': 1, '16': 2, '32': 3 })[d] || 0;
@@ -157,7 +195,62 @@ function simpleRef(body, w = 6) {
 const BL = (x, wd = 0.14) => `<line x1="${x}" x2="${x}" y1="0" y2="4" stroke="currentColor" stroke-width="${wd}"/>`;
 const DOT2 = x => `<circle cx="${x}" cy="1.5" r="0.2" fill="currentColor"/><circle cx="${x}" cy="2.5" r="0.2" fill="currentColor"/>`;
 const HEAD = (x, y, s = 1) => `<ellipse cx="${x}" cy="${y}" rx="${0.6 * s}" ry="${0.43 * s}" transform="rotate(-22 ${x} ${y})" fill="currentColor"/>`;
+/** Tek çizgi boncuklu örnek: başlar kısa eğik çizgi, gerçek perdelerinde; ek çizgiler, kiriş grupları */
+export function lineRefSvg(item) {
+  const ns = item.notes, n = ns.length, gap = n > 4 ? 1.6 : 2.1;
+  const accW = item.acc ? (ACCS[item.acc] ? ACCS[item.acc].w : 1) + 1.6 : 0;
+  const w = Math.max(6, n * gap + 1.4 + accW);
+  const staff = [0, 1, 2, 3, 4].map(y => `<line x1="-0.5" x2="${w}" y1="${y}" y2="${y}" class="st"/>`).join('');
+  const ys = item.ps.map(p => (8 - p) / 2), xs = ns.map((_, i) => 1 + accW + i * gap);
+  const dirOf = i => item.dir === 'auto' || !item.dir ? (item.ps[i] >= 4 ? 'down' : 'up') : item.dir;
+  const bg = item.bg || ns.map(() => null);
+  // kiriş grubunun ortak sap ucu (düz kiriş)
+  const tip = i => {
+    const d = dirOf(i), mates = bg[i] == null ? [i] : bg.map((g, k) => g === bg[i] ? k : -1).filter(k => k >= 0);
+    return d === 'up' ? Math.min(...mates.map(k => ys[k])) - 3.3 : Math.max(...mates.map(k => ys[k])) + 3.3;
+  };
+  const sx = i => dirOf(i) === 'up' ? xs[i] + 0.5 : xs[i] - 0.5;
+  let body = '';
+  if (item.acc) body += glyphSvg(item.acc, xs[0] - accW + 0.1, ys[0]);
+  ns.forEach((nn, i) => {
+    const x = xs[i], y = ys[i];
+    // ek çizgiler
+    for (let ly = 5; ly <= y + 0.01; ly++) body += `<line x1="${x - 0.9}" x2="${x + 0.9}" y1="${ly}" y2="${ly}" class="st"/>`;
+    for (let ly = -1; ly >= y - 0.01; ly--) body += `<line x1="${x - 0.9}" x2="${x + 0.9}" y1="${ly}" y2="${ly}" class="st"/>`;
+    body += `<line x1="${x - 0.55}" x2="${x + 0.55}" y1="${y + 0.22}" y2="${y - 0.22}" stroke="currentColor" stroke-width="0.26" stroke-linecap="round"/>`;
+    body += `<line x1="${sx(i)}" x2="${sx(i)}" y1="${y}" y2="${tip(i)}" stroke="currentColor" stroke-width="0.12"/>`;
+    if (nn.dot) body += `<circle cx="${x + 0.95}" cy="${y - (item.ps[i] % 2 ? 0 : 0.5)}" r="0.17" fill="currentColor"/>`;
+  });
+  const done = new Set();
+  ns.forEach((nn, i) => {
+    const sg = dirOf(i) === 'up' ? 1 : -1, ty = tip(i);
+    if (bg[i] == null) {
+      for (let k = 0; k < LEVEL(nn.d); k++) { const y0 = ty + sg * k * 0.8; body += `<path d="M${sx(i)} ${y0} c 0.3 ${sg * 0.7} 1.2 ${sg * 1.1} 0.8 ${sg * 2.2}" fill="none" stroke="currentColor" stroke-width="0.16"/>`; }
+      return;
+    }
+    if (done.has(bg[i])) return;
+    done.add(bg[i]);
+    const idx = bg.map((g, k) => g === bg[i] ? k : -1).filter(k => k >= 0), m = idx.length;
+    for (let lv = 1; lv <= 3; lv++) {
+      const by = ty + sg * (lv - 1) * 0.75;
+      for (let a = 0; a < m; a++) {
+        if (LEVEL(ns[idx[a]].d) < lv) continue;
+        let b = a; while (b + 1 < m && LEVEL(ns[idx[b + 1]].d) >= lv) b++;
+        if (lv === 1) b = m - 1;
+        if (b > a) body += `<line x1="${sx(idx[a])}" x2="${sx(idx[b])}" y1="${by}" y2="${by}" stroke="currentColor" stroke-width="0.45"/>`;
+        else {
+          const toLeft = a === m - 1 || (a > 0 && !!ns[idx[a - 1]].dot);
+          body += `<line x1="${sx(idx[a])}" x2="${sx(idx[a]) + (toLeft ? -0.9 : 0.9)}" y1="${by}" y2="${by}" stroke="currentColor" stroke-width="0.45"/>`;
+        }
+        a = b;
+      }
+    }
+  });
+  const top = Math.min(-2.5, ...ys.map(y => y - 4)), bot = Math.max(6.5, ...ys.map(y => y + 4));
+  return `<svg viewBox="-0.8 ${top} ${w + 0.6} ${bot - top}" class="ref wide">${staff}${body}</svg>`;
+}
 export function libRef(item) {
+  if (item.line) return lineRefSvg(item);
   if (item.notes) return notesRefSvg(item);
   if (item.rest) return simpleRef(restSvg(item.rest, 3));
   if (item.acc) return refSvg('acc_' + item.acc);
@@ -189,6 +282,16 @@ export function libMatches(item, syms) {
     if (notes.length !== item.notes.length || rests.length) return false;
     const ok = item.notes.every((w, i) => notes[i].dur === w.d && (notes[i].dots || 0) === (w.dot || 0) && !!notes[i].tuplet === !!w.tup);
     if (!ok) return false;
+    // perdesi verilmiş örnekler (tek çizgi boncuk): tek baş, doğru perde; arıza istenmişse o arıza
+    if (item.ps && !notes.every((nn, i) => nn.heads && nn.heads.length === 1 && nn.heads[0].p === item.ps[i])) return false;
+    if (item.ps && item.acc && notes[0].heads[0].acc !== item.acc) return false;
+    if (item.bg) {
+      return notes.every((nn, i) => {
+        if (item.bg[i] == null) return !nn.beam;
+        if (!nn.beam) return false;
+        return notes.every((mm, k) => item.bg[k] == null || (item.bg[k] === item.bg[i]) === (mm.beam === nn.beam));
+      });
+    }
     if (item.beam && notes.length > 1) return notes.every(n => n.beam && n.beam === notes[0].beam);
     return notes.every(n => !n.beam);
   }
@@ -216,6 +319,7 @@ export function libMatches(item, syms) {
 // ---------- kişisel şablon ----------
 /** Bu örnekten çıkarılabilecek şablonlar (yalnız şablonla tanınan sınıflar). zones: satır başı alanları */
 export function libTemplates(item, strokes, syms, zones) {
+  if (item.line) return []; // tek çizgi boncuk örnekleri yalnız ölçüm/ayar verisi
   if (item.rest) return templatesFromAttempt({ type: 'rest', dur: item.rest }, strokes, syms, zones);
   if (item.acc) return templatesFromAttempt({ type: 'acc', acc: item.acc }, strokes, syms, zones);
   if (item.time) return templatesFromAttempt({ type: 'timesig', num: item.time[0], den: item.time[1] }, strokes, syms, zones);
