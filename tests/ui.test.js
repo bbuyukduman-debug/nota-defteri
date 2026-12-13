@@ -99,5 +99,8 @@ check('çok partili yazdırma penceresi', [html.includes('<dialog id="printDlg">
 check('yardımda partisyon ve parti nüshası', html.includes('ne basılacağını sorar') && html.includes('Bütün partiler'), true);
 check('yardımda çok partili MusicXML/MuseScore', html.includes('her parti ayrı bölüm olur') && html.includes('çok partili eser olarak açılır'), true);
 check('yardımda sessiz/tek ve MIDI parçaları', html.includes('<i>Sessiz</i> partiyi çalarken susturur') && html.includes('her parti ayrı parça olur'), true);
+// ?veri bağlantısı veri toplamayı doğrudan açar; tanıtım ve ayar sorusu araya girmez
+check('?veri bağlantısı veri toplamayı açar', /if \(VERI_LINK\) setTimeout\(openVeri/.test(app), true);
+check('veri bağlantısında ayar sorusu yok', /if \(VERI_LINK \|\| store\.get\('nd\.calibAsked'/.test(app), true);
 console.log(`Arayüz yapısı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

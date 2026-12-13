@@ -3939,9 +3939,11 @@ function stopWlib() {
 $('wlibBtn').onclick = () => { $('menu').close(); startWlib(); };
 // tek çizgi boncuk örnekleri: aynı kütüphane, yalnız o başlık (dışa aktarılan dosya da aynı)
 $('lineHeadBtn').onclick = () => { $('menu').close(); startWlib('tekcizgi'); };
-// ilk açılışta bir kez sor (eser yoksa ya da boşsa)
+// Doğrudan veri toplama bağlantısı: …/nota-defteri/?veri (ya da #veri) katılımcıyı menüsüz oturuma götürür
+const VERI_LINK = /(^|[?&])veri(=|&|$)/.test(location.search.slice(1)) || location.hash === '#veri';
+// ilk açılışta bir kez sor (eser yoksa ya da boşsa); veri bağlantısıyla gelen katılımcıya sorulmaz
 setTimeout(() => {
-  if (store.get('nd.calibAsked', false) || store.get('nd.profile', null)) return;
+  if (VERI_LINK || store.get('nd.calibAsked', false) || store.get('nd.profile', null)) return;
   if (document.querySelector('dialog[open]')) return;
   openCalibIntro(true);
 }, 1200);
@@ -4483,7 +4485,8 @@ document.addEventListener('keydown', e => {
 updateUndoButtons();
 normalizeLayout();
 render();
-if (!store.get('nd.seenHelp', false) && !store.get(INTRO_KEY, false)) { store.set('nd.seenHelp', true); setTimeout(() => openIntro(true), 400); }
+if (VERI_LINK) setTimeout(openVeri, 300);
+else if (!store.get('nd.seenHelp', false) && !store.get(INTRO_KEY, false)) { store.set('nd.seenHelp', true); setTimeout(() => openIntro(true), 400); }
 // açılış ekranı: birden çok eser varsa Defter (en son düzenlenen önde, tek dokunuşla devam)
 else if (settings.startLibrary !== false && library.length > 1) openLibrary();
 
