@@ -730,7 +730,7 @@ function promoteFor(prims, v) {
   // (küçük yazılmış başla tam boy sapın tepesi arasında ~0,5 aralık boşluk kalabilir)
   // birden çok aday varsa en iri leke (başın üstüne kalem değdirme noktası değil)
   const high = !low && prims.filter(p => highBlob(p) && (Math.abs(p.box.cy - v.box.minY) <= 0.7 || (v.box.h >= 2.2 && p.box.maxY > v.box.minY - 0.6 && p.box.maxY < v.box.minY + 0.3)) &&
-    p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sxTop + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + 0.9)
+    p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sxTop + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + (lineHead(p) ? 1.3 : 0.9))
     .sort((a, b) => b.f.maxDim - a.f.maxDim)[0];
   const b = low || high;
   if (!b) return;
