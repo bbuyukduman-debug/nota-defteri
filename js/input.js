@@ -79,3 +79,10 @@ export function penBlocksTouch(e, ios) {
   if (!ios) return true;
   return e.type !== 'pointermove' || (e.buttons & 1) === 1 || e.pressure > 0;
 }
+
+/**
+ * Kalem kalktıktan sonra parmak dokunuşları ne kadar süre (ms) yok sayılsın (avuç koruması)? iPadOS avucu kalem
+ * yazarken zaten kendisi ayıklar; 800 ms, yazıp hemen iki parmakla kaydırmak / yakınlaştırmak isteyeni durduruyordu
+ * (veri toplama K-RWM8 13.12, iPad: kalem kalktıktan 0,7 sn sonra başlayan iki parmak hareketi yok sayıldı).
+ */
+export function penTouchBlockMs(ios) { return ios ? 350 : 800; }

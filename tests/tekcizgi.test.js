@@ -60,6 +60,13 @@ import { recognizeGroup, createPDollar } from '../js/recognizer.js';
     const d = D(10.6, 1.1, 1.1, 60);
     ck('sap tepesi baştan taşkın: dörtlük', out([d.s, line([10.25, 0.5], [10.25, 4])]), ['q:6']);
   }
+  // Bedirhan'ın tablet örneği (13.12, noktalı sekizlik + onaltılık): başlar sapa değmiyor (~0,7 aralık boşluk),
+  // kısa sapta onaltılığın kanca kirişi sapı ortasından kesiyor; arıza çizgisi sanılmamalı
+  {
+    const st = [line([54.24, 2.85], [54.69, 2.37]), line([55.65, 3.46], [56.41, 2.77]), line([54.85, -0.41], [54.6, 1.66]),
+      line([56.9, -0.07], [56.42, 2.25]), line([55.45, -0.3], [57.24, 0.3]), line([56.1, 0.95], [57.19, 1.4]), line([55.37, 2.57], [55.41, 2.57])];
+    ck('sapa değmeyen kısa çizgi başlar: noktalı sekizlik + onaltılık', out(st), ['8:3', '16:2']);
+  }
   // arızalar baş sanılmaz: sapı iki/üç çizginin kestiği koma diyezi
   ck('koma diyezi baş değil', out([line([10, 0], [10, 3]), line([9.5, 1.3], [10.5, 0.9]), line([9.5, 2.3], [10.5, 1.9])]), 'Koma diyezi (notayı bekliyor)');
   console.log(`tek çizgi baş tanıma: ${p2} geçti, ${f2} kaldı`);
