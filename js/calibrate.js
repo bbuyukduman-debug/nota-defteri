@@ -36,7 +36,7 @@ export const CALIB_ITEMS = [
 ];
 
 export function calibRef(item) {
-  return item.type === 'group' ? rhythmRefSvg(item.id) : refSvg(item.id);
+  return item.type === 'group' ? rhythmRefSvg(item.id) : refSvg(item.id, { withNote: item.type === 'acc' });
 }
 
 /** Portedeki sonuç hedefle aynı mı? syms: geçici porte sembolleri */

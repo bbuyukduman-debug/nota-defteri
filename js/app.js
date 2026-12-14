@@ -2337,6 +2337,8 @@ $('mDelete').onclick = () => { const n = multi.size; multiEdit(ids => deleteSymb
 $('mClose').onclick = () => { multi = new Set(); pasteArmed = false; render(); updateMultiBar(); };
 $('mDiaUp').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, 1));
 $('mDiaDown').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, -1));
+$('mOctUp').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, 7));
+$('mOctDown').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, -7));
 const chrN = () => Math.max(1, Math.min(53, parseInt($('mChrN').value, 10) || 1));
 $('mChrUp').onclick = () => multiEdit(ids => transposeChromatic(doc, ids, chrN()));
 $('mChrDown').onclick = () => multiEdit(ids => transposeChromatic(doc, ids, -chrN()));
@@ -2396,7 +2398,7 @@ function openEditor() {
   [...ed.querySelectorAll('[data-dur]')].forEach(b => b.classList.toggle('on', b.dataset.dur === s.dur));
   $('edDot').classList.toggle('on', !!s.dots);
   [...ed.querySelectorAll('[data-acc]')].forEach(b => { b.style.display = isNote ? '' : 'none'; });
-  $('edUp').style.display = $('edDown').style.display = isNote ? '' : 'none';
+  $('edUp').style.display = $('edDown').style.display = $('edOctUp').style.display = $('edOctDown').style.display = isNote ? '' : 'none';
   if (isNote) {
     const h = s.heads.find(h => h.p === selectedHeadP) || s.heads[0];
     [...ed.querySelectorAll('[data-acc]')].forEach(b => b.classList.toggle('on', (h.acc || '') === b.dataset.acc));
@@ -2517,6 +2519,10 @@ $('editor').addEventListener('click', e => {
 $('edDot').onclick = () => editSel(s => { s.dots = s.dots ? 0 : 1; });
 $('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
 $('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
+// oktav: bütün başlar (ve çarpmalar) 7 basamak; yazılı arızalar korunur
+const octSel = n => editSel(s => { transposeDiatonic(doc, [s.id], n); selectedHeadP += n; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
+$('edOctUp').onclick = () => octSel(7);
+$('edOctDown').onclick = () => octSel(-7);
 $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
@@ -3856,7 +3862,7 @@ function openCalibIntro(first = false) {
     `${prof.fill ? ` · dolu baş ≥ ${prof.fill} tur` : ''}${prof.stemMin ? ` · sap ≥ ${prof.stemMin}` : ''}${prof.dotMax ? ` · nokta ≤ ${prof.dotMax}` : ''} · bekleme ${prof.delay} ms</p>` : '';
   const share = Pay.shareState(store.get, store.set);
   d.innerHTML = `<form method="dialog" class="menu">
-    <h2>${first ? 'Hoş geldiniz! Önce uygulamayı yazınıza alıştıralım' : 'Uygulamayı yazınıza alıştıralım'}</h2>
+    <h2>${first && !store.get('nd.calibSkips', 0) ? 'Hoş geldiniz! Önce uygulamayı yazınıza alıştıralım' : 'Uygulamayı yazınıza alıştıralım'}</h2>
     <p>Örnek bir notanın işaretlerini (nota süreleri, kirişli gruplar, suslar, dokuz AEU arızası, ölçü rakamları, ölçü çizgileri)
     portede <b>tek tek</b>, her zamanki gibi yazacaksınız. Uygulama yazınızı ölçüp tanımayı size göre ayarlar ve
     yanlış tanıdığı yazımlarınızı öğrenir. Yaklaşık <b>2 dakika</b> sürer; ayarlar bu cihazda kalır.</p>
@@ -3865,15 +3871,13 @@ function openCalibIntro(first = false) {
     <details class="sharedetails"><summary>Ne gönderilir?</summary>${Pay.SHARE_DETAILS_HTML}<p class="hint">Katılımcı kodunuz: <b>${share.code}</b></p></details>
     <div class="buttons">
       ${prof ? '<button type="button" id="calibReset" class="danger">Ayarlarımı sıfırla</button>' : ''}
-      ${first ? '<button type="button" id="calibNever">Bir daha sorma</button>' : ''}
       <button value="cancel">${first ? 'Şimdi değil' : 'Kapat'}</button>
       <button type="button" id="calibStart" class="primary">Başla</button>
     </div></form>`;
   const shareBox = d.querySelector('#calibShare');
   // izin yalnız kutuya dokunulunca değişir (varsayılan kapalı); geri almak da buradan
   shareBox.onchange = () => { Pay.setConsent(store.get, store.set, shareBox.checked); if (shareBox.checked) flushShare(); };
-  d.querySelector('#calibStart').onclick = () => { store.set('nd.calibAsked', true); afterCalibIntro = null; d.close(); startCalib(); };
-  const never = d.querySelector('#calibNever'); if (never) never.onclick = () => { store.set('nd.calibAsked', true); d.close(); };
+  d.querySelector('#calibStart').onclick = () => { store.set('nd.calibAsked', true); store.set('nd.calibStartedOnce', true); afterCalibIntro = null; d.close(); startCalib(); };
   const reset = d.querySelector('#calibReset'); if (reset) reset.onclick = async () => {
     if (!(await ask({ title: 'Kişisel ayarlar sıfırlansın mı?', text: 'Kişisel ayarlar ve "Kendini tanıt" ile öğrenilen şablonlar silinecek.', ok: 'Sıfırla', danger: true }))) return;
     store.set('nd.profile', null); setProfile(null);
@@ -3882,9 +3886,13 @@ function openCalibIntro(first = false) {
     d.close(); toast('Kişisel ayarlar sıfırlandı');
   };
   // ilk açılışta "Şimdi değil" denirse kısa tanıtım gösterilir
-  afterCalibIntro = first ? () => { if (!store.get(INTRO_KEY, false)) setTimeout(() => openIntro(false), 200); } : null;
+  afterCalibIntro = first && !store.get('nd.calibSkips', 0) ? () => { if (!store.get(INTRO_KEY, false)) setTimeout(() => openIntro(false), 200); } : null;
   d.addEventListener('close', () => {
-    if (first) store.set('nd.calibAsked', true);
+    if (first) {
+      store.set('nd.calibAsked', true);
+      // yapmadan kapatılırsa sonraki iki açılışta bir kez daha sorulur (Kendini tanıt verisi geliştirme için gerekli)
+      if (!store.get('nd.calibStartedOnce', false) && !store.get('nd.profile', null)) store.set('nd.calibSkips', (store.get('nd.calibSkips', 0) || 0) + 1);
+    }
     const f = afterCalibIntro; afterCalibIntro = null; if (f) f();
   }, { once: true });
   d.showModal();
@@ -4601,7 +4609,7 @@ function applyTheme() {
   setButton($('themeBtn'), dark ? 'sun' : 'moon', dark ? 'Gündüz' : 'Gece');
   $('themeBtn').title = dark ? 'Gündüz moduna geç' : 'Gece moduna geç';
   document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#1f1d1a' : '#f6f2e8');
-  $('theme').value = settings.theme;
+  $('themeAuto').checked = settings.theme === 'auto';
   const t = applyPaperTheme(document.documentElement, settings.paper, dark);
   loadPaperTexture();
   penScratch.setPen(penFor(t.id));
@@ -4676,7 +4684,7 @@ $('themeBtn').onclick = () => {
   saveSettings(); applyTheme();
   toast(settings.theme === 'dark' ? 'Gece modu' : 'Gündüz modu');
 };
-$('theme').onchange = () => { settings.theme = $('theme').value; saveSettings(); applyTheme(); };
+$('themeAuto').onchange = () => { settings.theme = $('themeAuto').checked ? 'auto' : (effectiveDark() ? 'dark' : 'light'); saveSettings(); applyTheme(); };
 if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', applyTheme);
 applyTheme();
 
@@ -4732,6 +4740,10 @@ if (VERI_LINK) setTimeout(openVeri, 300);
 else if (!store.get('nd.seenHelp', false) && !store.get(INTRO_KEY, false)) {
   store.set('nd.seenHelp', true);
   setTimeout(() => { if (store.get('nd.calibAsked', false) || store.get('nd.profile', null)) openIntro(true); else openCalibIntro(true); }, 400);
+}
+// Kendini tanıt atlanmışsa (en çok 3 kez) sonraki açılışlarda yeniden sor
+else if (!store.get('nd.profile', null) && !store.get('nd.calibStartedOnce', false) && store.get('nd.calibAsked', false) && (store.get('nd.calibSkips', 0) || 0) > 0 && store.get('nd.calibSkips', 0) < 3) {
+  setTimeout(() => { if (!document.querySelector('dialog[open]')) openCalibIntro(true); }, 600);
 }
 // açılış ekranı: birden çok eser varsa Defter (en son düzenlenen önde, tek dokunuşla devam)
 else if (settings.startLibrary !== false && library.length > 1) openLibrary();

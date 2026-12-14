@@ -17,7 +17,7 @@ const panes = [...ed.matchAll(/data-pane="(\w+)"/g)].map(m => m[1]);
 check('düzenleyici sekmeleri', tabs, ['dur', 'acc', 'orn', 'more']);
 check('her sekmenin bölmesi var', panes, tabs);
 for (const id of ['edDur', 'edToRest', 'edTupRow', 'edTuplet']) check(`${id} Süre bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="dur"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="acc"'), true);
-for (const id of ['edAcc', 'edUp', 'edDown']) check(`${id} Arıza bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="acc"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="orn"'), true);
+for (const id of ['edAcc', 'edUp', 'edDown', 'edOctUp', 'edOctDown']) check(`${id} Arıza bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="acc"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="orn"'), true);
 for (const id of ['edOrn', 'edArt']) check(`${id} Süsleme bölmesinde`, ed.indexOf(`id="${id}"`) > ed.indexOf('data-pane="orn"') && ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="more"'), true);
 check('sil ve kapat başlıkta', ['edDelete', 'edClose'].every(id => ed.indexOf(`id="${id}"`) < ed.indexOf('data-pane="dur"')), true);
 // onaylar uygulamanın kendi penceresiyle (tarayıcının confirm/prompt kutuları kullanılmıyor)
