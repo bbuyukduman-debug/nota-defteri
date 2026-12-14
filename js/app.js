@@ -1179,12 +1179,12 @@ svg.addEventListener('pointerdown', e => {
     // seçili yazı/çatal: sürükleyerek taşı
     const hs = selected && hitTest(pt).hit;
     const ss = hs && hs.id === selected ? hs.g.sym : null;
-    if (ss && (ss.type === 'text' || SPANS.has(ss.type))) {
+    if (ss && (ss.type === 'text' || isSpan(ss))) {
       // çatalın ucundan tutulursa o uç uzar/kısalır, ortasından tutulursa çatal taşınır
       const g = hs.g, lx = hs.lp.x;
-      const part = !SPANS.has(ss.type) ? 'move' : Math.abs(lx - g.x2) <= HAIR_GRAB && Math.abs(lx - g.x2) <= Math.abs(lx - g.x1) ? 'end'
+      const part = !isSpan(ss) ? 'move' : Math.abs(lx - g.x2) <= HAIR_GRAB && Math.abs(lx - g.x2) <= Math.abs(lx - g.x1) ? 'end'
         : Math.abs(lx - g.x1) <= HAIR_GRAB ? 'start' : 'move';
-      current = { id: e.pointerId, drag: true, part, sym: ss, x0: pt.x, sx: ss.x, ex: SPANS.has(ss.type) ? hairEnd(ss) : ss.endX, moved: false, rect };
+      current = { id: e.pointerId, drag: true, part, sym: ss, x0: pt.x, sx: ss.x, ex: isSpan(ss) ? (ss.type === 'volta' ? g.x2 : hairEnd(ss)) : ss.endX, moved: false, rect };
       return;
     }
     // nota başından tutulursa: yukarı/aşağı sürükleyerek perde (seçiliyse bütün seçili notalar)
@@ -1328,7 +1328,7 @@ function endPointer(e) {
         if (measureTap(pt)) return;
       }
       const h = hitTest(pt).hit;
-      if (h && (h.g.sym.type === 'text' || SPANS.has(h.g.sym.type))) { selected = h.id; render(); openEditor(); }
+      if (h && (h.g.sym.type === 'text' || isSpan(h.g.sym))) { selected = h.id; render(); openEditor(); }
     }
     return;
   }
@@ -1797,7 +1797,10 @@ function commitErase() {
 // ---------- seçim ve düzenleyici ----------
 // çatal: uçlarındaki tutamaçtan sürüklenerek uzatılır/kısaltılır
 const HAIR_GRAB = 0.9, HAIR_MIN = 1;
-const hairEnd = s => (s.endX != null ? s.endX : s.x + 6);
+const hairEnd = s => (s.endX != null ? s.endX : s.type === 'volta' ? voltaEnd(s) : s.x + 6);
+// çatal, ottava, pedal ve volta parantezi uçlarından sürüklenerek boyutlandırılır
+const isSpan = s => SPANS.has(s.type) || s.type === 'volta';
+function voltaEnd(s) { for (const lay of layouts) { const g = lay && lay.geoms.get(s.id); if (g) return g.x2; } return s.x + 6; }
 
 function hitTest(pt) {
   const staff = staffOfY(pt.y);
@@ -2383,8 +2386,8 @@ function openEditor() {
     [...document.querySelectorAll('[data-edtup]')].forEach(b => b.classList.toggle('on', +b.dataset.edtup === n));
   }
   $('edText').style.display = s.type === 'text' ? '' : 'none';
-  $('edNudgeL').style.display = $('edNudgeR').style.display = s.type === 'text' || SPANS.has(s.type) ? '' : 'none';
-  $('edHairShort').style.display = $('edHairLong').style.display = SPANS.has(s.type) ? '' : 'none';
+  $('edNudgeL').style.display = $('edNudgeR').style.display = s.type === 'text' || isSpan(s) ? '' : 'none';
+  $('edHairShort').style.display = $('edHairLong').style.display = isSpan(s) ? '' : 'none';
   $('edHairFlip').style.display = s.type === 'hairpin' ? '' : 'none';
   $('edBarKinds').style.display = s.type === 'bar' ? '' : 'none';
   if (s.type === 'bar') document.querySelectorAll('[data-barkind]').forEach(b => b.classList.toggle('on', b.dataset.barkind === s.kind));
@@ -2430,7 +2433,7 @@ function openEditor() {
   else if (s.type === 'ottava') info = `${OTTAVA_LABELS[s.shift || 1]} · ${(s.shift || 1) > 0 ? (s.shift === 2 ? 'iki oktav tiz' : 'bir oktav tiz') : 'bir oktav pes'} çalınır · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın`;
   else if (s.type === 'pedal') info = 'Pedal · altındaki sesler pedalın sonuna kadar uzar · uçlarından sürükleyerek uzatın ya da kısaltın';
   else if (s.type === 'mrepeat') info = 'Ölçü tekrarı · bir önceki ölçü yeniden çalınır';
-  else if (s.type === 'volta') info = `${s.n}. son`;
+  else if (s.type === 'volta') info = `${s.n}. son · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın`;
   else if (s.type === 'nav') info = s.kind === 'segno' ? 'Senyö' : s.kind === 'coda' ? 'Coda' : s.kind === 'dc' ? 'D.C. (başa dön)' : `${s.text || 'Son'} (dönüşten sonra burada biter)`;
   else if (s.type === 'bar') {
     info = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı', final: 'Bitiş çizgisi' }[s.kind] || 'Ölçü çizgisi';
@@ -3243,7 +3246,7 @@ $('textChord').onclick = () => { textEd.chord = !textIsChord(textEd, $('textIn')
 $('textLyric').onclick = () => { $('textDlg').close(); textEd = null; $('sozDlg').showModal(); };
 $('textDlg').addEventListener('close', () => { textEd = null; });
 $('edText').onclick = () => { const s = selSym(); if (s && s.type === 'text') openTextDlg(s); };
-const nudge = dx => editSel(s => { s.x = Math.round((s.x + dx) * 10) / 10; if (SPANS.has(s.type) && s.endX != null) s.endX = Math.round((s.endX + dx) * 10) / 10; });
+const nudge = dx => editSel(s => { s.x = Math.round((s.x + dx) * 10) / 10; if (isSpan(s) && s.endX != null) s.endX = Math.round((s.endX + dx) * 10) / 10; });
 $('edNudgeL').onclick = () => nudge(-0.5);
 $('edNudgeR').onclick = () => nudge(0.5);
 $('edHairLong').onclick = () => editSel(s => { s.endX = hairEnd(s) + 1; });
