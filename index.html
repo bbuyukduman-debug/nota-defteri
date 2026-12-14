@@ -237,7 +237,7 @@
               <option value="west">Batı müziği (12 ses)</option>
             </select>
           </label>
-          <label>Tempo (♩/dk)
+          <label>Tempo (vuruş/dk)
             <input id="tempo" type="number" min="20" max="300" value="90">
           </label>
           <label>Anahtar stili
@@ -310,15 +310,15 @@
   <dialog id="lookDlg">
     <form method="dialog" class="menu">
       <h2>Görünüm</h2>
-      <p class="hint">Dönemin kâğıdını ve mürekkebini seçin; dokununca hemen uygulanır. Notalar ve anahtarlar değişmez.</p>
+      <p class="hint">Dokununca hemen uygulanır; notalar ve anahtarlar değişmez.</p>
       <div id="lookGrid" class="lookgrid"></div>
-      <label class="check"><input id="paperPdf" type="checkbox"> PDF'e de uygula (kapalıyken PDF beyaz kâğıda siyah basılır; dokulu baskı mürekkep harcar)</label>
+      <label class="check"><input id="paperPdf" type="checkbox"> PDF'e de uygula (kapalıyken PDF beyaz kâğıda basılır)</label>
       <div class="pensound">
-        <label class="check"><input id="penSound" type="checkbox"> <span>Kalem sesi: yazarken kalemin kâğıda sürtünme sesi (şimdiki kâğıtta <span id="penKind">Kurşun kalem</span>)</span></label>
+        <label class="check"><input id="penSound" type="checkbox"> <span>Kalem sesi (şimdiki kâğıtta <span id="penKind">Kurşun kalem</span>)</span></label>
         <div class="penrow"><label for="penVol">Ses düzeyi</label><input id="penVol" type="range" min="5" max="100" step="5" value="50"><button type="button" id="penTry">Dinle</button></div>
-        <p class="hint">Kalem kâğıda göre değişir: Rönesans ve Barok'ta kaz tüyü, Klasik ve Romantik'te çelik uçlu dip kalem, Çağdaş'ta dolma kalem, Defter'de kurşun kalem. Ses uygulamanın içinde üretilir; kalemin hızı ve basıncıyla değişir, kalem kalkınca susar.</p>
+        <p class="hint">Kâğıda göre: kaz tüyü (Rönesans, Barok), dip kalem (Klasik, Romantik), dolma kalem (Çağdaş), kurşun kalem (Defter). Hıza ve basınca göre değişir.</p>
       </div>
-      <p class="hint">Gece modunda kâğıt temaları kullanılmaz: gece modu kendi koyu görünümüyle kalır, seçtiğiniz kâğıt gündüze dönünce uygulanır.</p>
+      <p class="hint">Gece modunda kâğıt teması uygulanmaz; gündüze dönünce geri gelir.</p>
       <div class="buttons"><button value="close" class="primary">Tamam</button></div>
     </form>
   </dialog>

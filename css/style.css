@@ -473,7 +473,7 @@ dialog#collect { width: 100%; height: 100%; max-width: none; max-height: none; m
 body.scrollmode #scrollNav { display: flex; }
 #scrollNav button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--chrome-line); background: var(--chrome); color: var(--chrome-text); box-shadow: 0 2px 8px rgba(40,30,10,.12); font-size: 14px; }
 #scrollNav button:hover { background: var(--chrome-2); }
-#portraitHint { display: none; position: fixed; left: 50%; top: 64px; transform: translateX(-50%); z-index: 6; padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--panel-text); box-shadow: 0 2px 10px #0004; }
+#portraitHint { display: none; position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 6; padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--panel-text); box-shadow: 0 2px 10px #0004; }
 #portraitHint button { margin-left: 8px; min-height: 40px; padding: 0 14px; }
 @media (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   body.scrollmode:not(.portrait-ok) #portraitHint { display: block; }

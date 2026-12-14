@@ -3856,7 +3856,7 @@ function openCalibIntro(first = false) {
     `${prof.fill ? ` · dolu baş ≥ ${prof.fill} tur` : ''}${prof.stemMin ? ` · sap ≥ ${prof.stemMin}` : ''}${prof.dotMax ? ` · nokta ≤ ${prof.dotMax}` : ''} · bekleme ${prof.delay} ms</p>` : '';
   const share = Pay.shareState(store.get, store.set);
   d.innerHTML = `<form method="dialog" class="menu">
-    <h2>${first ? 'Hoş geldiniz! Önce uygulamayı yazınıza alıştıralım' : 'Uygulamayı yazınıza alıştıralım'}</h2>
+    <h2>${first && !store.get('nd.calibSkips', 0) ? 'Hoş geldiniz! Önce uygulamayı yazınıza alıştıralım' : 'Uygulamayı yazınıza alıştıralım'}</h2>
     <p>Örnek bir notanın işaretlerini (nota süreleri, kirişli gruplar, suslar, dokuz AEU arızası, ölçü rakamları, ölçü çizgileri)
     portede <b>tek tek</b>, her zamanki gibi yazacaksınız. Uygulama yazınızı ölçüp tanımayı size göre ayarlar ve
     yanlış tanıdığı yazımlarınızı öğrenir. Yaklaşık <b>2 dakika</b> sürer; ayarlar bu cihazda kalır.</p>
@@ -3865,15 +3865,13 @@ function openCalibIntro(first = false) {
     <details class="sharedetails"><summary>Ne gönderilir?</summary>${Pay.SHARE_DETAILS_HTML}<p class="hint">Katılımcı kodunuz: <b>${share.code}</b></p></details>
     <div class="buttons">
       ${prof ? '<button type="button" id="calibReset" class="danger">Ayarlarımı sıfırla</button>' : ''}
-      ${first ? '<button type="button" id="calibNever">Bir daha sorma</button>' : ''}
       <button value="cancel">${first ? 'Şimdi değil' : 'Kapat'}</button>
       <button type="button" id="calibStart" class="primary">Başla</button>
     </div></form>`;
   const shareBox = d.querySelector('#calibShare');
   // izin yalnız kutuya dokunulunca değişir (varsayılan kapalı); geri almak da buradan
   shareBox.onchange = () => { Pay.setConsent(store.get, store.set, shareBox.checked); if (shareBox.checked) flushShare(); };
-  d.querySelector('#calibStart').onclick = () => { store.set('nd.calibAsked', true); afterCalibIntro = null; d.close(); startCalib(); };
-  const never = d.querySelector('#calibNever'); if (never) never.onclick = () => { store.set('nd.calibAsked', true); d.close(); };
+  d.querySelector('#calibStart').onclick = () => { store.set('nd.calibAsked', true); store.set('nd.calibStartedOnce', true); afterCalibIntro = null; d.close(); startCalib(); };
   const reset = d.querySelector('#calibReset'); if (reset) reset.onclick = async () => {
     if (!(await ask({ title: 'Kişisel ayarlar sıfırlansın mı?', text: 'Kişisel ayarlar ve "Kendini tanıt" ile öğrenilen şablonlar silinecek.', ok: 'Sıfırla', danger: true }))) return;
     store.set('nd.profile', null); setProfile(null);
@@ -3882,9 +3880,13 @@ function openCalibIntro(first = false) {
     d.close(); toast('Kişisel ayarlar sıfırlandı');
   };
   // ilk açılışta "Şimdi değil" denirse kısa tanıtım gösterilir
-  afterCalibIntro = first ? () => { if (!store.get(INTRO_KEY, false)) setTimeout(() => openIntro(false), 200); } : null;
+  afterCalibIntro = first && !store.get('nd.calibSkips', 0) ? () => { if (!store.get(INTRO_KEY, false)) setTimeout(() => openIntro(false), 200); } : null;
   d.addEventListener('close', () => {
-    if (first) store.set('nd.calibAsked', true);
+    if (first) {
+      store.set('nd.calibAsked', true);
+      // yapmadan kapatılırsa sonraki iki açılışta bir kez daha sorulur (Kendini tanıt verisi geliştirme için gerekli)
+      if (!store.get('nd.calibStartedOnce', false) && !store.get('nd.profile', null)) store.set('nd.calibSkips', (store.get('nd.calibSkips', 0) || 0) + 1);
+    }
     const f = afterCalibIntro; afterCalibIntro = null; if (f) f();
   }, { once: true });
   d.showModal();
@@ -4732,6 +4734,10 @@ if (VERI_LINK) setTimeout(openVeri, 300);
 else if (!store.get('nd.seenHelp', false) && !store.get(INTRO_KEY, false)) {
   store.set('nd.seenHelp', true);
   setTimeout(() => { if (store.get('nd.calibAsked', false) || store.get('nd.profile', null)) openIntro(true); else openCalibIntro(true); }, 400);
+}
+// Kendini tanıt atlanmışsa (en çok 3 kez) sonraki açılışlarda yeniden sor
+else if (!store.get('nd.profile', null) && !store.get('nd.calibStartedOnce', false) && store.get('nd.calibAsked', false) && (store.get('nd.calibSkips', 0) || 0) > 0 && store.get('nd.calibSkips', 0) < 3) {
+  setTimeout(() => { if (!document.querySelector('dialog[open]')) openCalibIntro(true); }, 600);
 }
 // açılış ekranı: birden çok eser varsa Defter (en son düzenlenen önde, tek dokunuşla devam)
 else if (settings.startLibrary !== false && library.length > 1) openLibrary();
