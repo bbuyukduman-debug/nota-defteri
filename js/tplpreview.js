@@ -65,3 +65,28 @@ export function templateMeta(t) {
   const list = names.length ? names.join(' · ') : t.staves[0].clef === 'bass' ? 'Fa anahtarlı boş porte' : 'Sol anahtarlı boş porte: melodi, şarkı, saz eseri';
   return { count, list };
 }
+
+/**
+ * Bir eserin kart önizlemesi: ilk birkaç sistem baskı dizgisiyle (nota kâğıdı gibi), { svg, systems }.
+ * Büyük eserlerde baştan birkaç ölçü yeter; ölçüsüz (boş) eserde sistem sayısı 0 döner (çağıran tek satıra düşer).
+ * doc: yazım ya da baskı kopyası (migrate edilmiş); maxSys: en çok sistem; Wt: sistem genişliği (aralık).
+ */
+export function workPreview(doc, maxSys = 4, Wt = 64) {
+  const d = migrate(JSON.parse(JSON.stringify(doc)));
+  const bars = d.symbols.filter(s => s.type === 'bar').length;
+  if (!d.symbols.some(s => s.type === 'note' || s.type === 'rest') && !bars) return { svg: '', systems: 0 };
+  const systems = buildScore(d, Wt).slice(0, maxSys);
+  let body = '', y = 0, nameW = 0;
+  for (const sy of systems) nameW = Math.max(nameW, sy.nameW);
+  for (const sy of systems) {
+    const res = renderSheet(sy.doc, Wt - sy.nameW, { showInk: false, openEnd: sy.openEnd });
+    let g = res.svg + res.heads;
+    for (const nm of sy.names) g += `<text class="pname" x="-0.9" y="${f3(nm.y)}" text-anchor="end">${esc(nm.text)}</text>`;
+    body += `<g transform="translate(${f3(sy.nameW)} ${f3(y)})">${g}</g>`;
+    y += staffRows(sy.doc).staffAt.length * SYS_H + SYS_GAP;
+  }
+  const h = Math.max(0, y - SYS_GAP);
+  const vw = Wt + PAD * 2, vh = h + PAD * 2;
+  const svg = `<svg class="printsvg tplsvg" viewBox="${f3(-PAD)} ${f3(-PAD)} ${f3(vw)} ${f3(vh)}" preserveAspectRatio="xMidYMin meet" aria-hidden="true">${body}</svg>`;
+  return { svg, systems: systems.length };
+}

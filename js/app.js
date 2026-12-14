@@ -13,6 +13,7 @@ import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, remo
 import { SYMBOL_LABELS, ORN_CLASSES, ORN_LABELS } from './templates.js';
 import { applyTemplate } from './scoretemplates.js';
 import { initNewScreen } from './newscreen.js';
+import { workPreview } from './tplpreview.js';
 import { ORN_GLYPHS, ORN_W } from './glyphs.js';
 import { ensureAudio, preview, playEvents, loadSet, missingSets } from './audio.js';
 import { timbreMap, timbreAtStaff } from './timbres.js';
@@ -223,43 +224,84 @@ function newPiece(tpl = null) {
   toast('Yeni eser');
 }
 const fmtDate = t => new Date(t).toLocaleString('tr-TR', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
-// Defter: önizlemeli kartlar, en son düzenlenen önde; arama künyede (ad, usûl, bestekâr…) yapılır
-const libPreviews = new Map(); // id → { updated, svg }: aynı eserin önizlemesi her açılışta yeniden çizilmesin
-function libPreview(e, d) {
-  const c = libPreviews.get(e.id);
-  if (c && c.updated === e.updated) return c.svg;
-  let svg;
+// ---------- Açılış ekranı: Ana Sayfa / Kütüphane / Şablonlar / Yardım ----------
+// Üç tam sayfa pencere aynı üst çubuğu paylaşır (logo + sekmeler); sekme değişince biri kapanır, öteki açılır.
+// Ana Sayfa: son 4 eser; Kütüphane: bütün eserler (A–Z ya da son düzenlenen); Şablonlar: Yeni eser ekranı.
+const HOME_TABS = [['home', 'Ana Sayfa'], ['lib', 'Kütüphane'], ['tpl', 'Şablonlar'], ['help', 'Yardım']];
+const libPreviews = new Map(); // "id:güncelleme:tür" → svg: aynı eserin önizlemesi her açılışta yeniden çizilmesin
+let libTab = 'home', libSort = 'az', libFillToken = 0;
+/** Boş ya da çok büyük eser için eski tek satırlık önizleme */
+function libLinePreview(d) {
   try {
     const r = renderSheet(migrate(JSON.parse(JSON.stringify(d))), 40, {});
-    svg = `<svg class="libpreview printsvg" viewBox="0 0.6 40 11" preserveAspectRatio="xMinYMid slice" aria-hidden="true">${r.staffSvgs[0] || ''}${r.staffHeads[0] || ''}</svg>`;
-  } catch { svg = '<div class="libpreview"></div>'; }
-  libPreviews.set(e.id, { updated: e.updated, svg });
+    return `<svg class="libpreview printsvg" viewBox="0 0.6 40 11" preserveAspectRatio="xMidYMid meet" aria-hidden="true">${r.staffSvgs[0] || ''}${r.staffHeads[0] || ''}</svg>`;
+  } catch { return ''; }
+}
+/** Kartın nota kâğıdı: eserin ilk sistemleri (baskı dizgisi); olmazsa tek satır */
+function libPreview(e, d) {
+  const key = `${e.id}:${e.updated}`;
+  let svg = libPreviews.get(key);
+  if (svg != null) return svg;
+  try {
+    const big = d.symbols.length > 6000;
+    const p = big ? null : workPreview(printCopy(d), 4, 64);
+    svg = p && p.systems ? p.svg : libLinePreview(d);
+  } catch { svg = libLinePreview(d); }
+  libPreviews.set(key, svg);
   return svg;
+}
+function homeTabsInit() {
+  for (const nav of document.querySelectorAll('.hometabs')) {
+    const dlg = nav.closest('dialog');
+    const cur = dlg.id === 'newDlg' ? 'tpl' : dlg.id === 'homeHelp' ? 'help' : null;
+    nav.innerHTML = HOME_TABS.map(([k, t]) => `<button type="button" data-tab="${k}"${cur === k ? ' class="on" aria-current="page"' : ''}>${t}</button>`).join('');
+    nav.onclick = ev => { const b = ev.target.closest('button[data-tab]'); if (b) goTab(b.dataset.tab); };
+  }
+  $('helpClose').onclick = () => $('homeHelp').close();
+}
+function goTab(k) {
+  for (const id of ['library', 'newDlg', 'homeHelp']) { const d = $(id); if (d.open && !(k === 'home' || k === 'lib' ? id === 'library' : id === (k === 'tpl' ? 'newDlg' : 'homeHelp'))) d.close(); }
+  if (k === 'home' || k === 'lib') openLibrary(k);
+  else if (k === 'tpl') { if (!$('newDlg').open) openNewDlg(); }
+  else if (!$('homeHelp').open) openHelpHome();
 }
 function renderLibrary() {
   saveNow();
   const list = $('libList');
-  const q = $('libSearch').value;
-  list.innerHTML = q.trim() ? '' : `<button type="button" id="libNew" class="libcard libaction primary"><i data-icon="plus"></i><b>Yeni eser</b><small>boş porte ya da şablondan</small></button>
-    <button type="button" id="libImport" class="libcard libaction"><i data-icon="import"></i><b>Dosyadan ekle</b><small>.json · MuseScore · MusicXML</small></button>`;
-  if (!q.trim()) {
-    $('libNew').onclick = () => { $('library').close(); openNewDlg(); };
-    $('libImport').onclick = () => $('fileInput').click();
-  }
-  let shown = 0;
-  for (const e of library.slice().sort((a, b) => b.updated - a.updated)) {
+  const q = libTab === 'lib' ? $('libSearch').value : '';
+  const home = libTab === 'home';
+  $('library').dataset.tab = libTab;
+  $('libTools').hidden = home;
+  $('homeCta').hidden = !home;
+  for (const b of $('library').querySelectorAll('.hometabs button')) { const on = b.dataset.tab === libTab; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  for (const b of $('library').querySelectorAll('.libsort button')) b.classList.toggle('on', b.dataset.sort === libSort);
+  list.className = 'liblist ' + (home ? 'homerow' : 'libgrid');
+  list.innerHTML = '';
+  let entries = library.slice().sort((a, b) => b.updated - a.updated);
+  if (home) entries = entries.slice(0, 4);
+  const items = [];
+  for (const e of entries) {
     const d = e.id === docId ? doc : Lib.loadDoc(e.id);
-    if (!d || !kunyeMatches(d, q)) continue;
-    shown++;
-    const k = kunyeOf(d);
+    if (!d || (q.trim() && !kunyeMatches(d, q))) continue;
+    items.push({ e, d, k: kunyeOf(d) });
+  }
+  if (libTab === 'lib' && libSort === 'az') items.sort((a, b) => a.k.title.localeCompare(b.k.title, 'tr'));
+  $('libCount').textContent = `${items.length} eser`;
+  const token = ++libFillToken, pending = [];
+  for (const { e, d, k } of items) {
     const card = document.createElement('div');
-    card.className = 'libcard' + (e.id === docId ? ' current' : '');
+    card.className = 'wcard libcard' + (e.id === docId ? ' current' : '');
     const notes = d.symbols.filter(s => s.type === 'note').length;
     const meta = [k.usul, (d.system || 'aeu') === 'aeu' ? 'AEU' : 'Batı', `${notes} nota`].filter(Boolean).join(' · ');
-    card.innerHTML = `<button type="button" class="libopen" data-a="open">${libPreview(e, d)}<span class="libinfo"><b></b><small class="libsub"></small><small>${meta}</small><small>${fmtDate(e.updated)}</small></span>${e.id === docId ? '<span class="libbadge">açık</span>' : ''}</button>
+    card.innerHTML = `<button type="button" class="libopen" data-a="open"><span class="tplpaper"></span><span class="tplinfo"><span class="tplcat"></span><b class="tplname"></b><span class="tplcount"></span><span class="libsub"></span></span>${e.id === docId ? '<span class="libbadge">açık</span>' : ''}</button>
       <div class="libbtns"><button type="button" data-a="rename" data-icon="text" title="Adlandır" aria-label="Adlandır"></button><button type="button" data-a="copy" data-icon="file" title="Kopyasını oluştur" aria-label="Kopyasını oluştur"></button><button type="button" data-a="pdf" data-icon="pdf" title="PDF" aria-label="PDF"></button><button type="button" data-a="del" data-icon="trash" class="danger" title="Sil" aria-label="Sil"></button></div>`;
-    card.querySelector('b').textContent = k.title;
+    card.querySelector('.tplcat').textContent = new Date(e.updated).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' });
+    card.querySelector('.tplname').textContent = k.title;
+    card.querySelector('.tplcount').textContent = meta;
     card.querySelector('.libsub').textContent = [k.subtitle, k.composer].filter(Boolean).join(' · ');
+    const paper = card.querySelector('.tplpaper');
+    const cached = libPreviews.get(`${e.id}:${e.updated}`);
+    if (cached != null) paper.innerHTML = cached; else pending.push({ e, d, paper });
     card.onclick = async ev => {
       const a = ev.target.closest('[data-a]')?.dataset.a;
       if (!a) return;
@@ -277,7 +319,7 @@ function renderLibrary() {
       if (a === 'del') {
         if (!(await ask({ title: 'Eser silinsin mi?', text: `"${d.title || 'Adsız'}" kalıcı olarak silinecek. Bu geri alınamaz.`, ok: 'Sil', danger: true }))) return;
         Lib.deleteDoc(library, e.id);
-        libPreviews.delete(e.id);
+        for (const key of [...libPreviews.keys()]) if (key.startsWith(e.id + ':')) libPreviews.delete(key);
         if (e.id === docId) {
           if (library.length) openPiece(library.slice().sort((a, b) => b.updated - a.updated)[0].id);
           else { docId = null; newPiece(); }
@@ -287,20 +329,48 @@ function renderLibrary() {
     };
     list.appendChild(card);
   }
-  if (q.trim() && !shown) list.insertAdjacentHTML('beforeend', '<p class="libempty">Eşleşen eser yok.</p>');
+  if (!items.length) list.insertAdjacentHTML('beforeend', `<p class="libempty">${q.trim() ? 'Eşleşen eser yok.' : 'Henüz eser yok. Yeni eser ya da Şablonlar ile başlayın.'}</p>`);
   fillIcons(list);
+  // önizlemeler sırayla çizilir (açılış takılmasın); pencere yeniden çizilirse eski dolum durur
+  const step = () => {
+    if (token !== libFillToken) return;
+    const t0 = performance.now();
+    while (pending.length && performance.now() - t0 < 20) { const p = pending.shift(); p.paper.innerHTML = libPreview(p.e, p.d); }
+    if (pending.length) setTimeout(step, 0);
+  };
+  setTimeout(step, 0);
 }
-function openLibrary() {
+function openLibrary(tab = 'home') {
   if (veri) pauseVeri(); if (rhythm) stopRhythm(); if (calib) stopCalib(false); if (wlib) stopWlib();
   finalizeGroup();
+  libTab = tab === 'lib' ? 'lib' : 'home';
   $('libSearch').value = '';
   renderLibrary();
-  $('library').showModal();
+  if (!$('library').open) $('library').showModal();
   $('libList').scrollTop = 0;
 }
-$('libBtn').onclick = openLibrary;
+$('libBtn').onclick = () => openLibrary('home');
 $('libSearch').oninput = () => renderLibrary();
 $('libSearch').onkeydown = e => { if (e.key === 'Enter') e.preventDefault(); };
+$('library').querySelector('.libsort').onclick = ev => { const b = ev.target.closest('button[data-sort]'); if (b) { libSort = b.dataset.sort; renderLibrary(); } };
+$('homeNew').onclick = () => { $('library').close(); openNewDlg(); };
+$('homeImport').onclick = () => $('fileInput').click();
+// Yardım sekmesi: konu kartları; her biri ilgili pencereyi açar
+const HELP_CARDS = [
+  ['Başlangıç', 'Kısa tanıtım', 'Üç adımda yazmayı, düzeltmeyi ve çalmayı gösterir.', () => openIntro(false)],
+  ['Yazma', 'Nasıl yazılır?', 'Notayı, arızayı, sus ve işaretleri kalemle nasıl yazacağınız.', () => $('help').showModal()],
+  ['Tanıma', 'Kendini tanıt', 'Tanımayı el yazınıza göre ayarlar; birkaç dakika sürer.', () => openCalibIntro(false)],
+  ['Defter', 'Eserleriniz', 'Ana Sayfa son dört eseri, Kütüphane hepsini alfabetik gösterir.', () => goTab('lib')],
+  ['Başlamak', 'Şablonlar', 'Yaylı dörtlüsünden senfoni orkestrasına hazır partisyon kadroları.', () => goTab('tpl')],
+  ['Paylaşma', 'Dışa aktarma', 'PDF, MusicXML, MuseScore ve MIDI: ⋮ Menü → Bu eser.', () => $('help').showModal()],
+];
+function openHelpHome() {
+  $('helpCards').innerHTML = HELP_CARDS.map((c, i) => `<button type="button" class="hcard" data-i="${i}"><svg class="hstaff" viewBox="0 0 300 52" preserveAspectRatio="none" aria-hidden="true">${[0, 1, 2, 3, 4].map(k => `<line x1="0" x2="300" y1="${12 + k * 7}" y2="${12 + k * 7}"/>`).join('')}</svg><span class="tplcat">${htmlEsc(c[0])}</span><b class="tplname">${htmlEsc(c[1])}</b><span class="hdesc">${htmlEsc(c[2])}</span></button>`).join('');
+  $('homeHelp').showModal();
+}
+$('helpCards').onclick = ev => { const b = ev.target.closest('.hcard'); if (!b) return; $('homeHelp').close(); HELP_CARDS[+b.dataset.i][3](); };
+$('helpIntro').onclick = () => { $('homeHelp').close(); openIntro(false); };
+$('helpAll').onclick = () => { $('homeHelp').close(); $('help').showModal(); };
 
 // ---------- PDF (dosya) ve yazdırma ----------
 let pdfBusy = false;
@@ -3588,6 +3658,7 @@ const safeName = () => (doc.title || 'nota').replace(/[\\/:*?"<>|]+/g, '_');
 $('newDoc').onclick = () => { $('menu').close(); openNewDlg(); };
 // Yeni eser: boş eser ya da şablondan (scoretemplates.js)
 const openNewDlg = initNewScreen($('newDlg'), tpl => newPiece(tpl), store);
+homeTabsInit();
 $('newClose').onclick = () => $('newDlg').close();
 $('pdfDoc').onclick = () => { $('menu').close(); askPrint('pdf'); };
 $('printDoc').onclick = () => { $('menu').close(); askPrint('print'); };
@@ -4746,7 +4817,7 @@ else if (!store.get('nd.profile', null) && !store.get('nd.calibStartedOnce', fal
   setTimeout(() => { if (!document.querySelector('dialog[open]')) openCalibIntro(true); }, 600);
 }
 // açılış ekranı: birden çok eser varsa Defter (en son düzenlenen önde, tek dokunuşla devam)
-else if (settings.startLibrary !== false && library.length > 1) openLibrary();
+else if (settings.startLibrary !== false && library.length > 1) openLibrary('home');
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
   navigator.serviceWorker.register('sw.js').catch(() => { /* çevrimdışı önbellek kurulamadı */ });
