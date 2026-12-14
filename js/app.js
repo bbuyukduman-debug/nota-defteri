@@ -4601,7 +4601,7 @@ function applyTheme() {
   setButton($('themeBtn'), dark ? 'sun' : 'moon', dark ? 'Gündüz' : 'Gece');
   $('themeBtn').title = dark ? 'Gündüz moduna geç' : 'Gece moduna geç';
   document.querySelector('meta[name="theme-color"]').setAttribute('content', dark ? '#1f1d1a' : '#f6f2e8');
-  $('theme').value = settings.theme;
+  $('themeAuto').checked = settings.theme === 'auto';
   const t = applyPaperTheme(document.documentElement, settings.paper, dark);
   loadPaperTexture();
   penScratch.setPen(penFor(t.id));
@@ -4676,7 +4676,7 @@ $('themeBtn').onclick = () => {
   saveSettings(); applyTheme();
   toast(settings.theme === 'dark' ? 'Gece modu' : 'Gündüz modu');
 };
-$('theme').onchange = () => { settings.theme = $('theme').value; saveSettings(); applyTheme(); };
+$('themeAuto').onchange = () => { settings.theme = $('themeAuto').checked ? 'auto' : (effectiveDark() ? 'dark' : 'light'); saveSettings(); applyTheme(); };
 if (darkMQ && darkMQ.addEventListener) darkMQ.addEventListener('change', applyTheme);
 applyTheme();
 
