@@ -114,7 +114,8 @@ export function rhythmMatches(id, notes) {
 const W = 12;          // yazma alanı genişliği (porte aralığı)
 const TOP = -3.5, BOT = 7.5; // porte çevresindeki boşluk (porte: y = 0 … 4)
 
-export function refSvg(id) {
+/** withNote: arıza örneğinde arızanın sağına bir dörtlük nota da çizilir (Kendini tanıt: arıza notasıyla yazılır) */
+export function refSvg(id, { withNote = false } = {}) {
   const NS = 'viewBox="-0.5 -2.5 7 9" class="ref"';
   const staff = [0, 1, 2, 3, 4].map(y => `<line x1="-1" x2="7" y1="${y}" y2="${y}" class="st"/>`).join('');
   const head = (x, y, filled) => `<ellipse cx="${x}" cy="${y}" rx="0.62" ry="0.44" transform="rotate(-22 ${x} ${y})" ${filled ? 'fill="currentColor"' : 'fill="none" stroke="currentColor" stroke-width="0.16"'}/>`;
@@ -141,6 +142,7 @@ export function refSvg(id) {
     body = note(1.5, 3, true, 'up', 0) + note(4.5, 2.5, true, 'up', 0);
     for (let i = 0; i < n; i++) body += `<line x1="2.06" x2="5.06" y1="${-0.4 + i * 0.6}" y2="${-0.9 + i * 0.6}" stroke="currentColor" stroke-width="0.4"/>`;
   } else if (id.startsWith('rest_')) body = restSvg(id.slice(5), 3);
+  else if (id.startsWith('acc_') && withNote) body = glyphSvg(id.slice(4), 1.6, 2) + note(4.1, 2, true, 'up', 0);
   else if (id.startsWith('acc_')) body = `<g transform="translate(2.4 0) scale(1.5)">${glyphSvg(id.slice(4), 0, 1.4)}</g>`;
   else if (id.startsWith('dig_')) body = `<text x="3" y="1.75" font-size="2.2" text-anchor="middle" font-family="Georgia, serif" font-weight="700" fill="currentColor">${id.slice(4)}</text>`;
   else if (id.startsWith('ts_')) {

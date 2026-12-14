@@ -2337,6 +2337,8 @@ $('mDelete').onclick = () => { const n = multi.size; multiEdit(ids => deleteSymb
 $('mClose').onclick = () => { multi = new Set(); pasteArmed = false; render(); updateMultiBar(); };
 $('mDiaUp').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, 1));
 $('mDiaDown').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, -1));
+$('mOctUp').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, 7));
+$('mOctDown').onclick = () => multiEdit(ids => transposeDiatonic(doc, ids, -7));
 const chrN = () => Math.max(1, Math.min(53, parseInt($('mChrN').value, 10) || 1));
 $('mChrUp').onclick = () => multiEdit(ids => transposeChromatic(doc, ids, chrN()));
 $('mChrDown').onclick = () => multiEdit(ids => transposeChromatic(doc, ids, -chrN()));
@@ -2396,7 +2398,7 @@ function openEditor() {
   [...ed.querySelectorAll('[data-dur]')].forEach(b => b.classList.toggle('on', b.dataset.dur === s.dur));
   $('edDot').classList.toggle('on', !!s.dots);
   [...ed.querySelectorAll('[data-acc]')].forEach(b => { b.style.display = isNote ? '' : 'none'; });
-  $('edUp').style.display = $('edDown').style.display = isNote ? '' : 'none';
+  $('edUp').style.display = $('edDown').style.display = $('edOctUp').style.display = $('edOctDown').style.display = isNote ? '' : 'none';
   if (isNote) {
     const h = s.heads.find(h => h.p === selectedHeadP) || s.heads[0];
     [...ed.querySelectorAll('[data-acc]')].forEach(b => b.classList.toggle('on', (h.acc || '') === b.dataset.acc));
@@ -2517,6 +2519,10 @@ $('editor').addEventListener('click', e => {
 $('edDot').onclick = () => editSel(s => { s.dots = s.dots ? 0 : 1; });
 $('edUp').onclick = () => editSel(s => { s.heads.forEach(h => h.p++); selectedHeadP++; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
 $('edDown').onclick = () => editSel(s => { s.heads.forEach(h => h.p--); selectedHeadP--; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
+// oktav: bütün başlar (ve çarpmalar) 7 basamak; yazılı arızalar korunur
+const octSel = n => editSel(s => { transposeDiatonic(doc, [s.id], n); selectedHeadP += n; if (settings.sound) setTimeout(() => preview(soundingPitches(s.id), 0.35, timbreOfSym(s.id))); });
+$('edOctUp').onclick = () => octSel(7);
+$('edOctDown').onclick = () => octSel(-7);
 $('edToRest').onclick = () => editSel(s => {
   if (s.type === 'note') { s.type = 'rest'; s._heads = s.heads; delete s.heads; delete s.beam; }
   else { s.type = 'note'; s.heads = s._heads || [{ p: 4, acc: null }]; delete s._heads; selectedHeadP = s.heads[0].p; }
