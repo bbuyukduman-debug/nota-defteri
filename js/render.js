@@ -414,7 +414,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     } else if (s.type === 'volta') {
       const v = voltas.get(s.id);
       box = { minX: s.x - 0.2, maxX: v.end + 0.2, minY: v.y - 0.4, maxY: v.y + 1.55 };
-      geoms.set(s.id, { type: 'volta', sym: s, end: v.end, y: v.y });
+      geoms.set(s.id, { type: 'volta', sym: s, end: v.end, y: v.y, x1: s.x, x2: v.end, box });
     } else if (s.type === 'nav') {
       if (s.kind === 'segno' || s.kind === 'coda') {
         // portenin üstünde, yazıldığı notanın hizasında (yüksek notanın üstüne çıkar)
