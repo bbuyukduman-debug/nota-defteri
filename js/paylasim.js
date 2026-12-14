@@ -5,7 +5,7 @@
 // Bu dosyadaki işlevler saftır (testlerde de çalışır); arayüz app.js'tedir.
 
 // Apps Script web uygulamasının /exec adresi (boşsa hiçbir şey gönderilmez; kuyrukta bekler)
-export const SHARE_URL = '';
+export const SHARE_URL = 'https://script.google.com/macros/s/AKfycby8457Qfn7WMjbjadf36VauLRt8-kl_D4CgFxi6qtmcMJ61v7VXCiNL9Y3YIa8lg7fp7Q/exec';
 export const SHARE_KEY = 'nd.share';          // { ok, v, t, code }
 export const QUEUE_KEY = 'nd.shareQueue';     // gönderilmeyi bekleyen dosyalar
 export const SHARE_CONSENT_VERSION = 1;
