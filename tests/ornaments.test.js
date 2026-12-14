@@ -98,15 +98,16 @@ check(`süsleme doğruluğu ≥ %95 (${accPct.toFixed(1)}%)`, accPct >= 95, true
   check('ikiye bölünmüş yay', slurOf(recognizeGroup([head, rest], ctx)), 'yay:a-d');
 }
 
-// çarpma: küçük baş + kısa sap + bayrak/eğik çizgi, asıl notanın solunda
+// Kalemle çarpma yalnız Çarpma düğmesi açıkken (14.12 kararı): düğme kapalıyken küçük yazılmış nota da normal notadır
 for (let t = 0; t < 6; t++) {
   const main = note('m', 14, 3, 'up');
   const ctx = { notes: [main], symbols: [], pd, system: 'aeu', headerEnd: -10 };
   const gy = yFromPos(4);
   const grace = [scr(12, gy, 0.3), poly([[12.32, gy], [12.32, gy - 2.1]]), poly([[12.32, gy - 2.1], [12.7, gy - 1.6], [12.85, gy - 1.1]])];
-  check('sonradan çarpma', sum(recognizeGroup(grace, ctx)), 'grace:4');
+  check('düğme kapalı: küçük nota çarpma değil', sum(recognizeGroup(grace, ctx)), 'notes:8:4');
   // aynı grupta çarpma + asıl nota
-  check('çarpma + nota birlikte', sum(recognizeGroup([...grace.map(s => s.map(p => ({ x: p.x + 8, y: p.y }))), scr(22, yFromPos(3)), poly([[22.6, yFromPos(3)], [22.6, yFromPos(3) - 3.4]])], { ...ctx, notes: [] })), 'notes:q:3(g4)');
+  check('düğme kapalı: küçük nota + nota iki nota', sum(recognizeGroup([...grace.map(s => s.map(p => ({ x: p.x + 8, y: p.y }))), scr(22, yFromPos(3)), poly([[22.6, yFromPos(3)], [22.6, yFromPos(3) - 3.4]])], { ...ctx, notes: [] })), 'notes:8:4 q:3');
+  check('düğme açık: küçük nota çarpma', sum(recognizeGroup(grace, { ...ctx, graceMode: true })), 'grace:4');
   // normal boy nota çarpma sayılmaz
   check('normal nota çarpma değil', sum(recognizeGroup([scr(11.5, gy), poly([[12.1, gy], [12.1, gy - 3.4]])], ctx)).startsWith('notes:'), true);
 }
@@ -115,7 +116,7 @@ for (let t = 0; t < 6; t++) {
 for (let t = 0; t < 4; t++) {
   const gy = yFromPos(5), my = yFromPos(4);
   const g = [scr(12.6, gy, 0.27), poly([[12.88, gy - 0.1], [12.88, gy - 1.7]])], m = [scr(14, my, 0.3), poly([[14.36, my], [14.36, my - 2.5]])];
-  check('küçük yazılmış asıl nota + çarpma', sum(recognizeGroup([...g, ...m], { notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10 })), 'notes:q:4(g5)');
+  check('kısa saplı ilk nota çarpma değil', sum(recognizeGroup([...g, ...m], { notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10 })), 'notes:q:5 q:4');
 }
 // çarpma kipi (düğme): normal boyda yazılan nota da çarpmadır; sağda nota yoksa asıl notayı bekler
 {

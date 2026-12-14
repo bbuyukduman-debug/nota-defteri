@@ -2693,28 +2693,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     return cand ? { ops: [{ op: 'addGrace', id: cand.id, graces }], label: 'Çarpma' }
       : { ops: [{ op: 'pendingGrace', x: Math.min(...xs), xEnd: lastX, graces }], label: 'Çarpma — sağına asıl notayı yazın' };
   }
-  // çarpma: küçük notayı sağındaki (aynı gruptaki ya da mevcut) asıl notaya bağla
+  // Kalemle çarpma yalnız Çarpma düğmesi açıkken yazılır (kullanıcı kararı 14.12): küçük ya da kısa saplı yazılmış nota
+  // normal yazımda çarpma sayılmaz (kısa saplı ilk nota çarpma sanılıyordu). Bu yüzden boy karşılaştırması yapılmaz.
   const ops = [];
-  // sağdan sola: asıl nota önce belirlenir; küçük yazan kişinin asıl notası da "küçük" sayılabilir, bu yüzden
-  // ölçü sabit boy değil, sağdaki notaya göre belirgin küçüklüktür (ardışık çift çarpma da sağdaki asıl notaya bağlanır)
-  const smallerThan = (n, cand) => {
-    const candStem = cand._sl || (cand.tip && cand.heads && cand.heads.length ? Math.abs(cand.tip.y - cand.heads[0].y) : 0);
-    const smallerStem = candStem > 0 && n._sl <= 0.75 * candStem;
-    const smallerHead = cand._hs > 0 && n._hs <= 0.75 * cand._hs;
-    return smallerStem || smallerHead || !(candStem > 0 || cand._hs > 0);
-  };
-  for (const n of notes.filter(n => n._small).sort((a, b) => b.x - a.x)) {
-    const cand = [...notes.filter(m => m !== n && !m._grace), ...(ctx.notes || [])]
-      .filter(m => m.x > n.x + 0.3 && m.x - n.x < 3.8).sort((a, b) => a.x - b.x)
-      .find(m => smallerThan(n, m));
-    if (!cand) continue;
-    // çarpma, yanındaki notadan belirgin küçük yazılır (kısa sap ya da küçük baş); benzer boydaki küçük el yazısı nota değil
-    const gr = n.heads.map(h => ({ p: h.p, acc: h.acc || null }));
-    if (cand.type === 'note') cand.graces = (cand.graces || []).concat(gr); // aynı grupta yeni nota
-    else ops.push({ op: 'addGrace', id: cand.id, graces: gr });
-    n._grace = true;
-  }
-  for (let i = notes.length - 1; i >= 0; i--) if (notes[i]._grace) notes.splice(i, 1);
   notes.forEach(n => { delete n._small; delete n._sl; delete n._hs; });
 
   // akor: mevcut bir notanın hizasına (üstüne/altına) sonradan yazılan baş o notaya eklenir
