@@ -1,5 +1,5 @@
 // Ölçü sonunda topluca tanıma (Ayarlar → Yazma → Tanıma: Ölçü bitince): bekleyen çizgilerin gruplara ayrılması, dokunuş
-import { barGroups, isTap, farFromInk } from '../js/barink.js';
+import { barGroups, isTap, farFromInk, skipDots } from '../js/barink.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -51,5 +51,11 @@ check('notanın yanındaki nokta boş yer değil', farFromInk({ x: 6.2, y: 2.5 }
 check('uzaktaki dokunuş boş yer', farFromInk({ x: 12, y: 2.5 }, ink), true);
 check('portenin epey altı boş yer', farFromInk({ x: 5, y: 7.5 }, ink), true);
 
+// kalem değme noktası (kayıt 14.12 (2)): asıl çizgiden 10 ms önce, başlangıcına yakın tek nokta atılır; kasıtlı nokta kalır
+{
+  const dot = (x, y, t) => ({ pts: [{ x, y }], t0: t, t1: t + 5, staff: 0 });
+  const s = [dot(-0.3, 2.45, 0), at(head(0), 15), at(stem(0), 400), dot(1.4, 2.5, 900), at(head(3), 2000), at(stem(3), 2300), dot(3.6, -0.9, 2470)];
+  check('değme noktaları atılır, kasıtlı nokta kalır', skipDots(s), [0, 6]);
+}
 console.log(`barink: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

@@ -6,7 +6,7 @@ import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg, ORN_AUX } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
-import { barGroups, isTap, farFromInk, boxOf as inkBox, unionBox as inkUnion, OPEN_GAP } from './barink.js';
+import { barGroups, skipDots, isTap, farFromInk, boxOf as inkBox, unionBox as inkUnion, OPEN_GAP } from './barink.js';
 import { CALIB_ITEMS, calibRef, calibMatches, describeResult, templatesFromAttempt, computeProfile } from './calibrate.js';
 import { CATEGORIES, LIB_ITEMS, libRef, libMatches, libTemplates } from './writelib.js';
 import { addSample as dbAdd, allSamples as dbAll, sampleCounts as dbCounts, removeLast as dbRemoveLast } from './sampledb.js';
@@ -112,7 +112,8 @@ let barPend = null;     // bekleyen ölçü {key, staff, idx, open, strokes:[çi
 let recBatch = null;    // topluca tanıma sürerken {undo, now}
 let barFollow = null;   // kalem değerken yapılan tanımadan sonra görünüm kalem kalkınca kaydırılır
 let barHintShown = false;
-let barTapTimer = null;  // boş yere kalem dokunuşu: hemen ardından kalem yeniden değerse (S Pen'in değme noktası) tanıma yapılmaz
+let barTapTimer = null;
+let lastBarInk = null;   // son tanınan ölçünün mürekkebi: geri al, ölçüyü tanınmamış mürekkebine döndürür {strokes, n}  // boş yere kalem dokunuşu: hemen ardından kalem yeniden değerse (S Pen'in değme noktası) tanıma yapılmaz
 
 // ---------- yardımcılar ----------
 const S = () => settings.zoom;
@@ -1462,7 +1463,10 @@ function commitBarPend(penDown = false) {
   dropBarPend();
   if (!bp) return;
   if (group) finalizeCore();
-  const strokes = bp.strokes;
+  // kalemin asıl çizgiye yapışık minik değmeleri nokta sanılmasın
+  const drop = new Set(skipDots(bp.strokes));
+  bp.strokes.forEach((st, k) => { if (drop.has(k)) st.el.remove(); });
+  const strokes = bp.strokes.filter((_, k) => !drop.has(k));
   if (!strokes.length) return;
   const groups = barGroups(strokes, { delay: settings.delay });
   recBatch = { undo: false, now: 0 };
@@ -1477,6 +1481,7 @@ function commitBarPend(penDown = false) {
   } finally { done = recBatch; recBatch = null; }
   if (!done.undo) return; // hiçbir şey tanınmadı
   changed();
+  lastBarInk = { strokes, n: undoStack.length };
   if (isScroll(doc)) {
     const pts = strokes.map(s => s.pts.map(p => toLocal(p, s.staff)));
     // kalem değerken görünüm kaydırılmaz (çizilen çizgi kayardı): kalem kalkınca
@@ -3459,6 +3464,9 @@ $('undo').onclick = () => {
   }
   finalizeGroup();
   if (!undoStack.length) return;
+  // ölçü bitince tanıma: az önce tanınan ölçü geri alınınca mürekkebi bekleyen hâline döner (düzeltip yeniden tanıtmak için)
+  const barBack = lastBarInk && lastBarInk.n === undoStack.length ? lastBarInk : null;
+  lastBarInk = null;
   redoStack.push(snapshot());
   const prev = doc.symbols;
   if (rhythm || calib || wlib || veri) (rhythm || calib || wlib || veri).undos++;
@@ -3475,9 +3483,15 @@ $('undo').onclick = () => {
   pendingAcc = [];
   pruneMulti();
   updateUndoButtons(); changed();
+  if (barBack && barMode()) {
+    for (const st of barBack.strokes) { st.el.classList.remove('bad'); st.el.style.opacity = ''; inkG.appendChild(st.el); }
+    barPend = { ...inkSpot(barBack.strokes[0].pts[0]), strokes: barBack.strokes.slice() };
+    drawPendBar(); updateUndoButtons();
+  }
 };
 $('redo').onclick = () => {
   if (!redoStack.length) return;
+  if (barPend) { barPend.strokes.forEach(st => st.el.remove()); dropBarPend(); } // yinelenen ölçü bekleyen mürekkebin yerine geçer
   undoStack.push(snapshot());
   doc = restore(redoStack.pop());
   pruneMulti();

@@ -75,3 +75,24 @@ export function barGroups(strokes, { delay = 600 } = {}) {
   for (let i = 0; i < n; i++) if (addOn[i]) groups.push([i]);
   return groups;
 }
+
+/**
+ * S Pen değerken çoğu kez asıl çizgiden hemen önce (ya da hemen sonra) 1–20 ms'lik, bir iki noktalık bir değme
+ * bırakıyor. Ölçünün içinde kalınca nokta (uzatma noktası, staccato) sanılıp notaları bozuyordu (kayıt 14.12 (2):
+ * üç dörtlük "dörtlük noktalı" oldu). Asıl çizgiye çok yakın ve ondan en çok 60 ms ayrı minik çizgiler atılır;
+ * kasıtlı nokta ayrı bir hamledir, ondan önce ve sonra kalem kalkar.
+ * Dönen: atılacak çizgilerin sıra numaraları.
+ */
+export function skipDots(strokes, { gapMs = 60, near = 0.8, tiny = 0.15 } = {}) {
+  const out = [];
+  const t0 = s => s.t0 ?? 0, t1 = s => s.t1 ?? t0(s);
+  const dist = (p, q) => Math.hypot(p.x - q.x, p.y - q.y);
+  strokes.forEach((s, i) => {
+    if (pathLen(s.pts) >= tiny) return;
+    const p = s.pts[0], next = strokes[i + 1], prev = strokes[i - 1];
+    const before = next && pathLen(next.pts) >= tiny && t0(next) - t1(s) <= gapMs && dist(p, next.pts[0]) <= near;
+    const after = prev && pathLen(prev.pts) >= tiny && t0(s) - t1(prev) <= gapMs && dist(p, prev.pts[prev.pts.length - 1]) <= near;
+    if (before || after) out.push(i);
+  });
+  return out;
+}
