@@ -14,3 +14,4 @@ tanima-kaydi-*.json
 /*.json
 !/package.json
 /El Yazım Kütüphanesi/
+graphify-out/
