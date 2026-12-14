@@ -1086,9 +1086,12 @@ for (const ty of ['pointerdown', 'pointerup', 'pointercancel']) svg.addEventList
 // kalem çizgisini iptal etmesin (pointercancel). Kaydırma ve yakınlaştırmayı zaten kendimiz yapıyoruz.
 for (const ty of ['touchstart', 'touchmove', 'touchend']) svg.addEventListener(ty, e => { if (e.cancelable) e.preventDefault(); }, { passive: false });
 svg.addEventListener('dblclick', e => e.preventDefault());
-// ölçü sonunda tanıma: notanın dışında (araç çubuğu, menü, palet...) bir yere dokunmak da bekleyen ölçüyü tanır; geri al hariç
+// ölçü sonunda tanıma: araç çubuğu, menü, palet gibi bir düğmeye dokunmak da bekleyen ölçüyü tanır; geri al hariç.
+// Parmak/avuç (dokunma) yalnız düğmelerde sayılır: yazarken kâğıdın kenarına değen avuç ölçüyü tanıtmasın (kullanıcı 14.12)
 document.addEventListener('pointerdown', e => {
-  if (barPend && !svg.contains(e.target) && !(e.target.closest && e.target.closest('#undo'))) finalizeGroup();
+  if (!barPend || svg.contains(e.target) || !e.target.closest || e.target.closest('#undo')) return;
+  if (e.pointerType === 'touch' && !e.target.closest('button, select, input, label, a, dialog, [role=button]')) return;
+  finalizeGroup();
 }, true);
 svg.addEventListener('contextmenu', e => e.preventDefault());
 document.addEventListener('gesturestart', e => e.preventDefault()); // Safari'nin kendi kıstırma yakınlaştırması
@@ -1309,8 +1312,6 @@ function endPointer(e) {
     const ts = touchScroll;
     touchScroll = null;
     clearTimeout(ts.hold);
-    // ölçü sonunda tanıma: kısa parmak dokunuşu bekleyen ölçüyü tanır
-    if (barPend && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) { finalizeGroup(); return; }
     // paletten işaret seçiliyken kısa parmak dokunuşu: işareti oraya koy
     if (palArmed && Date.now() - (ts.t0 || 0) < 400 && Math.hypot(e.clientX - ts.x, e.clientY - ts.y) < 8) {
       placeMark(paletteItem(palArmed), eventPoint(e, svg.getBoundingClientRect()));
@@ -1351,7 +1352,8 @@ function endPointer(e) {
   if (barMode() && isTap(st.pts, Date.now() - st.t0) && (st.barDone || (barPend && farFromInk(st.pts[0], barPend.strokes)))) {
     st.el.remove();
     // S Pen çizgiye başlarken çoğu kez ayrı, çok kısa bir değme noktası bırakır: dokunuş sayılmasın diye biraz beklenir
-    if (!st.barDone) { clearTimeout(barTapTimer); barTapTimer = setTimeout(() => { barTapTimer = null; if (barPend) commitBarPend(); }, 250); }
+    // dokunmayla (parmak/avuç) gelen uzak dokunuş tanımaz, yalnız yok sayılır (avuç ölçüyü tanıtmasın); ✓ Tanı düğmesi var
+    if (!st.barDone && !st.touch) { clearTimeout(barTapTimer); barTapTimer = setTimeout(() => { barTapTimer = null; if (barPend) commitBarPend(); }, 250); }
     followBar();
     return;
   }
