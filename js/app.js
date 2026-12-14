@@ -3825,7 +3825,7 @@ function openIntro(first = false) {
       <div class="introdots">${INTRO_STEPS.map((_, k) => `<i class="${k === i ? 'on' : ''}"></i>`).join('')}</div>
       <h2>${i + 1}. ${st.title}</h2>
       <p>${st.text}</p>
-      ${last ? `<div class="introcalib"><b>Son bir öneri:</b> "Kendini tanıt" ile uygulamayı 8–10 dakikada el yazınıza alıştırın; tanıma belirgin biçimde iyileşir. İsterseniz sonra ⋮&nbsp;Menü'den de yapabilirsiniz.</div>` : ''}
+      ${last ? `<div class="introcalib"><b>Son bir öneri:</b> "Kendini tanıt" ile uygulamayı 2 dakikada el yazınıza alıştırın; tanıma belirgin biçimde iyileşir. İsterseniz sonra ⋮&nbsp;Menü'den de yapabilirsiniz.</div>` : ''}
       <div class="buttons">
         <button type="button" id="introSkip" class="link">${last ? 'Nasıl yazılır?' : 'Geç'}</button>
         <span class="grow"></span>
@@ -3859,7 +3859,7 @@ function openCalibIntro(first = false) {
     <h2>${first ? 'Hoş geldiniz! Önce uygulamayı yazınıza alıştıralım' : 'Uygulamayı yazınıza alıştıralım'}</h2>
     <p>Örnek bir notanın işaretlerini (nota süreleri, kirişli gruplar, suslar, dokuz AEU arızası, ölçü rakamları, ölçü çizgileri)
     portede <b>tek tek</b>, her zamanki gibi yazacaksınız. Uygulama yazınızı ölçüp tanımayı size göre ayarlar ve
-    yanlış tanıdığı yazımlarınızı öğrenir. Yaklaşık <b>8–10 dakika</b> sürer; ayarlar bu cihazda kalır.</p>
+    yanlış tanıdığı yazımlarınızı öğrenir. Yaklaşık <b>2 dakika</b> sürer; ayarlar bu cihazda kalır.</p>
     ${profTxt}
     <label class="check share"><input type="checkbox" id="calibShare"${Pay.hasConsent(share) ? ' checked' : ''}><span>${Pay.SHARE_LABEL}</span></label>
     <details class="sharedetails"><summary>Ne gönderilir?</summary>${Pay.SHARE_DETAILS_HTML}<p class="hint">Katılımcı kodunuz: <b>${share.code}</b></p></details>
