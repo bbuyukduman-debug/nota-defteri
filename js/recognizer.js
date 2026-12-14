@@ -690,14 +690,20 @@ function promoteStemBlobs(prims) {
   }
 }
 /** İleri geri (üstünden dönülerek) çekilmiş düz tire: en uzak iki nokta arasındaki doğrudan sapma çok az. { len, ends } ya da null */
-function retracedDash(pts) {
+function retracedDash(pts, tol = 0.12) {
   if (pts.length < 4) return null;
   let a = pts[0], z = pts[0], best = 0;
   for (const p of pts) for (const q of pts) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d > best) { best = d; a = p; z = q; } }
   if (best < 0.3) return null;
   let dev = 0;
   for (const q of pts) dev = Math.max(dev, Math.abs((z.x - a.x) * (a.y - q.y) - (a.x - q.x) * (z.y - a.y)) / best);
-  return dev <= Math.max(0.12, 0.12 * best) ? { len: best, ends: [a, z] } : null;
+  return dev <= Math.max(0.12, tol * best) ? { len: best, ends: [a, z] } : null;
+}
+/** Elle titrek çekilmiş, ileri geri gidip gelen tire (yol uzunluğu boyunun ≥ 1,7 katı, sapması ≤ 0,2 boy): dolu baş
+ *  (tanıma kaydı 14.12: sapa değmeyen böyle baş ikilik sanılıyordu) */
+function shakyDash(p) {
+  const d = retracedDash(p.pts, 0.2);
+  return !!d && d.len >= 0.6 && d.len <= 1.5 && p.f.L >= 1.7 * d.len;
 }
 function promoteFor(prims, v) {
   const sx = v.box.cx;
@@ -784,7 +790,8 @@ function promoteFor(prims, v) {
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
   const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
-  b.filled = b.kind === 'dot' || ratio(b) >= fillR || scribbled(b.pts, ratio(b)) || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
+  // ileri geri çekilmiş tire doludur (tanıma kaydı 14.12: ek çizgili başta ikilik sanılıyordu)
+  b.filled = b.kind === 'dot' || ratio(b) >= fillR || scribbled(b.pts, ratio(b)) || !!retracedDash(b.pts) || shakyDash(b) || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
   b.kind = 'head'; b.promoted = true; b.promotedFor = v;
   b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + 1.2, y: cy + 0.42 }]);
 }
@@ -1659,6 +1666,12 @@ function keyAccidental(strokes, ctx) {
   if (strokes.length === 1 && !(acc && (acc.structural || acc.taught))) {
     const side = singleStrokeFlat(strokes[0]) || singleStrokeFlat(strokes[0], 0.3);
     if (side && accClasses(ctx).includes(side)) acc = { name: side, structural: true };
+  }
+  // bakiye/mücenneb bemolü, diyezler: sapı kesen çizgileri ayrı hamledir; tek hamle bunlar olamaz. Sap ucunda kıvrım
+  // bırakılmış ya da sapı sonra çekilecek halka bemoldür (tanıma kaydı 14.12: b8, b4, diyez sanılıyordu)
+  if (strokes.length === 1 && acc && !acc.structural && !acc.taught && ['b4', 'b8', 'sharp', 'd1', 'd5', 'd8'].includes(acc.name)) {
+    const side = singleStrokeFlat(strokes[0]) || singleStrokeFlat(strokes[0], 0.3);
+    acc = { name: side && accClasses(ctx).includes(side) ? side : 'flat', structural: true };
   }
   return acc || null;
 }
