@@ -1,0 +1,76 @@
+<!doctype html><html lang="tr"><head><meta charset="utf-8"><title>mock2</title>
+<link rel="stylesheet" href="../css/style.css">
+<style>
+html,body{margin:0;height:100%;overflow:hidden}
+body::before,body::after{display:none!important}
+.shell{position:fixed;inset:0;display:flex;flex-direction:column;background:radial-gradient(120% 90% at 50% 0%,var(--chrome) 0%,var(--body) 70%);color:var(--chrome-text);font-family:system-ui,Inter,sans-serif}
+.newhead h2{font-size:22px}
+.row4{flex:1;display:flex;gap:26px;padding:10px 40px 20px;min-height:0;align-items:center;justify-content:center}
+.wcard{position:relative;flex:0 0 300px;height:520px;border-radius:22px;overflow:hidden;background:var(--paper);color:var(--ink);box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 10px 26px rgba(40,30,10,.14),0 2px 6px rgba(40,30,10,.08)}
+.wcard.on{box-shadow:0 0 0 2px var(--accent),0 12px 30px rgba(40,30,10,.18),0 3px 8px rgba(40,30,10,.10)}
+.wcard .tplpaper{inset:0 0 118px 0;padding:6% 6% 0;flex-direction:column;justify-content:flex-start}
+.wcard .tplpaper svg{height:auto;width:100%;margin:0 0 14px}
+.wcard .tplinfo{padding:46px 24px 20px}
+.wcard .tplname{font-size:27px}
+.grid5{flex:1;display:grid;grid-template-columns:repeat(5,1fr);gap:22px;padding:6px 40px 0;overflow:hidden;align-content:start;-webkit-mask-image:linear-gradient(to bottom,#000 80%,transparent);mask-image:linear-gradient(to bottom,#000 80%,transparent)}
+.grid5 .wcard{flex:none;width:auto;height:340px;border-radius:18px}
+.grid5 .wcard .tplpaper{inset:0 0 96px 0}
+.grid5 .wcard .tplname{font-size:20px}
+.grid5 .wcard .tplinfo{padding:34px 18px 14px}
+.lib-tools{display:flex;align-items:center;gap:14px;padding:6px 40px 18px}
+.search{flex:0 1 460px;border:1px solid var(--chrome-line);border-radius:999px;padding:11px 20px;color:var(--chrome-muted);font-size:16px;background:color-mix(in srgb,var(--chrome) 70%,transparent)}
+.sort{display:flex;gap:6px}
+.sort span{min-height:36px;padding:0 14px;border-radius:999px;border:1px solid var(--chrome-line);color:var(--chrome-muted);font-size:14px;display:inline-flex;align-items:center}
+.sort span.on{background:var(--chrome-text);color:var(--chrome)}
+.count{margin-left:auto;color:var(--chrome-muted);font-size:14px}
+.cta{display:flex;justify-content:center;gap:14px;padding:6px 20px 8px}
+.cta .big{min-height:52px;padding:0 44px;border-radius:999px;background:var(--accent);color:var(--on-accent);font:600 18px system-ui;display:inline-flex;align-items:center;border:0}
+.cta .sec{min-height:52px;padding:0 30px;border-radius:999px;border:1px solid var(--chrome-line);color:var(--chrome-text);font:500 17px system-ui;display:inline-flex;align-items:center}
+.hline{text-align:center;color:var(--chrome-muted);font-size:13.5px;padding:2px 0 16px}
+.secttl{font:600 12px system-ui;letter-spacing:.12em;text-transform:uppercase;color:var(--accent);padding:0 40px}
+.help{flex:1;display:grid;grid-template-columns:repeat(3,1fr);gap:22px;padding:30px 40px 10px;align-content:center}
+.hcard{position:relative;height:250px;border-radius:22px;overflow:hidden;background:var(--paper);color:var(--ink);box-shadow:0 1px 0 rgba(255,255,255,.4) inset,0 10px 26px rgba(40,30,10,.14),0 2px 6px rgba(40,30,10,.08);padding:22px 26px}
+.hcard .stf{position:absolute;left:0;width:100%;top:18px;height:52px;opacity:.9}
+.hcard .tplcat{margin-top:84px}
+.hcard .tplname{font-size:26px;margin:4px 0 8px}
+.hcard p{margin:0;font:15px/1.45 system-ui;color:var(--muted)}
+.hcard.on{box-shadow:0 0 0 2px var(--accent),0 12px 30px rgba(40,30,10,.18)}
+.carousel{position:relative;flex:1;min-height:0;display:flex;align-items:stretch}
+.carousel .tplcard{position:absolute;top:18px;bottom:30px;width:min(60vw,820px);}
+.carousel .tplpaper{inset:0 0 100px 0}
+</style></head><body>
+<div id="app"></div>
+<script type="module">
+import { importMusicXML } from '../js/importxml.js';
+import { renderSheet } from '../js/render.js';
+import { migrate } from '../js/model.js';
+import { SCORE_TEMPLATES } from '../js/scoretemplates.js';
+import { templatePreview } from '../js/tplpreview.js';
+const q=new URLSearchParams(location.search), tab=q.get('tab')||'home', theme=q.get('theme')||'day';
+if(theme==='night') document.documentElement.dataset.theme='dark';
+const STEPS=['C','D','E','F','G','A','B'];
+function xml(seed){let r=seed,rnd=()=>(r=(r*1103515245+12345)&0x7fffffff)/0x7fffffff,m='';
+ for(let b=1;b<=4;b++){const pat=[[4,4,4,4],[2,4,4],[4,4,2],[8,8,4,4,4],[2,2]][Math.floor(rnd()*5)];let n='',i=Math.floor(rnd()*5);
+  for(const d of pat){i=Math.max(-2,Math.min(8,i+Math.floor(rnd()*5)-2));const o=4+Math.floor((i+14)/7)-2,s=STEPS[((i%7)+7)%7],du={2:['half',4],4:['quarter',2],8:['eighth',1]}[d];
+   n+=`<note><pitch><step>${s}</step><octave>${o}</octave></pitch><duration>${du[1]}</duration><type>${du[0]}</type></note>`}
+  m+=`<measure number="${b}">${b==1?'<attributes><divisions>2</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>':''}${n}</measure>`}
+ return `<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>M</part-name></score-part></part-list><part id="P1">${m}</part></score-partwise>`}
+function systems(seed,n){let out='';for(let k=0;k<n;k++){try{const d=importMusicXML(xml(seed+k*7),40);const doc=migrate(JSON.parse(JSON.stringify(d.doc||d)));const r=renderSheet(doc,40,{});
+ out+=`<svg class="printsvg" viewBox="0 -0.6 40 11" preserveAspectRatio="xMidYMid meet" style="color:var(--ink)">${r.staffSvgs[0]||''}${r.staffHeads[0]||''}</svg>`}catch(e){out+=e.message}}return out}
+const works=[['Uşşak Sirto','14 Ara 2026','9/8 · AEU · 64 nota',11],['Hicaz Peşrev','13 Ara 2026','4/4 · AEU · 112 nota',23],['Ninni','11 Ara 2026','3/4 · 38 nota',37],['Etüt no. 3','9 Ara 2026','4/4 · 51 nota',51],['Sabah Şarkısı','8 Ara 2026','2/4 · AEU · 40 nota',64],['Bahar Valsi','5 Ara 2026','3/4 · 72 nota',77],['Segâh Semai','3 Ara 2026','10/8 · AEU · 96 nota',88],['Koral Taslağı','1 Ara 2026','SATB · 24 nota',95],['Rast Longa','28 Kas 2026','4/4 · AEU · 18 nota',101],['Adsız','28 Kas 2026','boş',113]];
+const card=(w,on,n,cls='wcard')=>`<div class="${cls}${on?' on':''}"><div class="tplpaper">${systems(w[3],n)}</div><div class="tplinfo"><div class="tplcat">${w[1]}</div><div class="tplname">${w[0]}</div><div class="tplcount">${w[2]}</div></div></div>`;
+const tabs=['Ana Sayfa','Kütüphane','Şablonlar','Yardım'];
+const names={home:'Ana Sayfa',lib:'Kütüphane',tpl:'Şablonlar',help:'Yardım'};
+const head=`<div class="newhead"><h2>Nota Defteri</h2><div class="newcats">${tabs.map(t=>`<button class="${t===names[tab]?'on':''}">${t}</button>`).join('')}</div><span class="icobtn" style="width:44px"></span></div>`;
+let body='';
+if(tab==='home') body=`<div class="secttl" style="padding-top:18px;text-align:center">Son çalışılanlar</div><div class="row4">${works.slice(0,4).map((w,i)=>card(w,i===0,4)).join('')}</div><div class="cta"><span class="big">＋ Yeni eser</span><span class="sec">Dosyadan ekle</span></div><div class="hline">Tüm eserleriniz Kütüphane sekmesinde</div>`;
+if(tab==='lib'){const L=[...works].sort((a,b)=>a[0].localeCompare(b[0],'tr'));body=`<div class="lib-tools"><div class="search">Eser, usûl ya da bestekâr ara</div><div class="sort"><span class="on">A–Z</span><span>Son düzenlenen</span></div><span class="count">${works.length} eser</span></div><div class="grid5">${L.map(w=>card(w,false,3)).join('')}</div>`}
+if(tab==='tpl'){const names=['Birleşik Dizek','Yaylı Dörtlüsü','SATB','Klasik Orkestra','Senfoni Orkestrası'];
+ const cards=names.map((n,i)=>{const t=SCORE_TEMPLATES.find(x=>x.name===n);const p=templatePreview(t,2.2);const o=i-2;
+  return `<div class="tplcard${o===0?' on':''}" style="left:calc(50% - min(30vw,410px) + ${o*(Math.min(innerWidth*.6,820)+30)}px);transform:scale(${o===0?1:.92});opacity:${o===0?1:.55}"><div class="tplpaper">${p.svg}</div><div class="tplinfo"><div class="tplcat">${t.cat}</div><div class="tplname">${t.name}</div><div class="tplcount">${p.staves} porte</div></div></div>`}).join('');
+ body=`<div class="newcats" style="flex:none;justify-content:center;padding:6px 20px 0">${['Genel','Özel','Oda Müziği','Koral','Orkestral'].map(c=>`<button style="min-height:34px;font-size:14px" class="${c==='Koral'?'on':''}">${c}</button>`).join('')}</div><div class="carousel">${cards}</div><div class="cta"><span class="big">SATB ile başla</span></div><div class="hline">Yana kaydırarak şablonu seçin.</div>`}
+if(tab==='help'){const stf=`<svg class="stf" viewBox="0 0 300 52" preserveAspectRatio="none">${[0,1,2,3,4].map(i=>`<line x1="0" x2="300" y1="${12+i*7}" y2="${12+i*7}" stroke="currentColor" stroke-opacity=".35" stroke-width=".8"/>`).join('')}</svg>`;
+ const c=[['Başlangıç','Kısa tanıtım','Üç adımda yazmayı, düzeltmeyi ve çalmayı gösterir.'],['Yazma','Kalemle yazın','Notaları porteye yazın; tanıma anında temiz notaya çevirir.'],['Düzeltme','Silgi ve seçme','Yanlış tanınan notayı seçin, silin ya da yeniden yazın.'],['Dinleme','Koma perdeleriyle çalın','Çal düğmesi eseri AEU koma perdeleriyle de çalar.'],['Tanıma','Kendini tanıt','El yazınızı öğretin; tanıma size göre iyileşir.'],['Paylaşma','Dışa aktarma','PDF, MusicXML, MuseScore ve MIDI olarak kaydedin.']];
+ body=`<div class="help">${c.map((x,i)=>`<div class="hcard${i===0?' on':''}">${stf}<div class="tplcat">${x[0]}</div><div class="tplname">${x[1]}</div><p>${x[2]}</p></div>`).join('')}</div><div class="cta"><span class="big">Kısa tanıtımı başlat</span><span class="sec">Tüm yardım konuları</span></div><div class="hline">&nbsp;</div>`}
+document.getElementById('app').innerHTML=`<div class="shell">${head}${body}</div>`;document.body.classList.add('ready');
+</script></body></html>
