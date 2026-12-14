@@ -114,8 +114,8 @@ function satellites(strokes, boxes, addOn, gapX, gapY) {
       if (cl.includes(j) || strokes[j].staff !== strokes[i].staff || dim(boxes[j]) < 0.3) continue;
       if (gapX(b, boxes[j]) <= 1.0) nb.push(boxes[j]);
     }
-    if (!nb.some(o => o.maxY - o.minY >= 1.8 || o.maxX - o.minX >= 1.5)) continue;
-    const above = nb.every(o => o.minY > b.maxY + 0.1), below = nb.every(o => o.maxY < b.minY - 0.1);
+    if (!nb.some(o => o.maxY - o.minY >= 1.2 || o.maxX - o.minX >= 1.5)) continue;
+    const above = nb.every(o => o.minY > b.maxY + 0.45), below = nb.every(o => o.maxY < b.minY - 0.45);
     if (above || below) cl.forEach(k => { out[k] = true; });
   }
   return out;

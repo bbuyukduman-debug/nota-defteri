@@ -77,5 +77,11 @@ check('portenin epey altı boş yer', farFromInk({ x: 5, y: 7.5 }, ink), true);
   const s = [dot(-0.3, 2.45, 0), at(head(0), 15), at(stem(0), 400), dot(1.4, 2.5, 900), at(head(3), 2000), at(stem(3), 2300), dot(3.6, -0.9, 2470)];
   check('değme noktaları atılır, kasıtlı nokta kalır', skipDots(s), [0, 6]);
 }
+// kullanıcının kısa saplı notaları (kayıt 14.12 (2): sap ~1.4–1.7), başlar sapların üstünde; kısa sap da rakamı ayırır
+{
+  const h = (x, y) => line(x - 0.25, y, x + 0.25, y + 0.1), st = (x, y) => line(x, y + 0.3, x, y + 2.0);
+  const s = [at(h(0, 0), 0), at(st(0, 0), 200), at(h(2, 0), 400), at(st(2, 0), 600), at(h(4, 0), 800), at(st(4, 0), 1000), at(line(1.8, -2.6, 2.3, -1.5), 1200)];
+  check('kısa saplı notalarda rakam ayrı, başlar ayrılmaz', barGroups(s, { delay: 600 }), [[0, 1, 2, 3, 4, 5], [6]]);
+}
 console.log(`barink: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
