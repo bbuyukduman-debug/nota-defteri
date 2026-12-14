@@ -2243,9 +2243,10 @@ function ledgersOf(h, prims, used) {
   if (!above && !below) return [];
   const out = [];
   for (const p of prims) {
-    if (!LEDGER_KINDS.includes(p.kind) || p.box.w < 0.5 || p.box.w > 2.6 || p.box.h > Math.max(0.35, 0.25 * p.box.w)) continue;
+    // küçük ölçekte (uzaklaştırılmış porte) el yazısı ek çizgiler 3 aralığı aşar (kayıt 14.12 (3): 2,6–3,3)
+    if (!LEDGER_KINDS.includes(p.kind) || p.box.w < 0.5 || p.box.w > 2.7 || p.box.h > Math.max(0.35, 0.25 * p.box.w)) continue;
     if (used.has(p) && !(Math.abs(h.box.cy - p.box.cy) < 0.6)) continue; // başka iş için kullanılmış
-    if (!(p.box.minX < h.box.cx + 0.3 && p.box.maxX > h.box.cx - 0.3) || Math.abs(p.box.cx - h.box.cx) > 1.1) continue;
+    if (!(p.box.minX < h.box.cx + 0.3 && p.box.maxX > h.box.cx - 0.3) || Math.abs(p.box.cx - h.box.cx) > Math.max(1.1, 0.5 * p.box.w)) continue;
     const ok = above ? p.box.cy > h.box.minY - 0.2 && p.box.cy < 0.3 : p.box.cy < h.box.maxY + 0.2 && p.box.cy > 3.7;
     if (!ok) continue;
     out.push(p); used.add(p);
@@ -2276,8 +2277,11 @@ function headPos(h) {
   const y = n === 1 ? lineYAt(outer, h.box.cx) : outer.box.cy, hh = Math.max(0.3, h.box.h);
   const frac = above ? (y - h.box.minY) / hh : (h.box.maxY - y) / hh;
   if (n === 1) return frac < 0.7 ? onP : beyondP;
-  const gap = above ? y - h.box.maxY : h.box.minY - y;
-  return gap < 0.3 ? onP : beyondP;
+  // İki ve daha çok ek çizgide sayı perdeyi iki adaya indirir (çizgide / çizginin ötesinde); seçim başın yüksekliğinden
+  // (kayıt 14.12 (3): ikinci çizginin üstüne değerek, ortası ~-2,45'te oturtulan re, do sanılıp defalarca geri alındı;
+  // sıkışık çizgilerin üstüne ortası ~-2,1'de oturtulan baş ise do)
+  const p = posFromY(h.box.cy);
+  return above ? (p >= onP + 0.5 ? beyondP : onP) : (p <= onP - 0.5 ? beyondP : onP);
 }
 
 /** Başa değmeyen, ~1,5 aralığa kadar boşluk bırakılarak çekilmiş kendi sapı: aşağı sap başın sol ucundan, yukarı sap
