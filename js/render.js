@@ -11,6 +11,7 @@ import { chordDisplay } from './chords.js';
 import { USER_CLEFS } from './userclefs.js';
 import { COMPOSER_CLEFS } from './composerclefs.js';
 import { drawKind } from './clefdraw.js';
+import { PRINTED_CLEFS } from './printedclefs.js';
 
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
@@ -887,7 +888,7 @@ const C_CLEF_Y = { alto: 2, tenor: 1 };
 let customClefs = { ...USER_CLEFS };
 /** Anahtar çizimlerini değiştir ({ treble|bass|c|perc: { d, box } }); boş tür yerleşik çizime döner */
 export function setCustomClefs(map) { customClefs = { ...USER_CLEFS, ...(map || {}) }; }
-// eserin anahtar stili (doc.clefStyle): yok = el çizimi anahtarlar, 'printed' = basılı (yerleşik) anahtarlar,
+// eserin anahtar stili (doc.clefStyle): yok = el çizimi anahtarlar, 'printed' = basılı (Leland yazı tipi) anahtarlar,
 // besteci kimliği (COMPOSER_CLEFS) = o bestecinin el yazması sol anahtarı (öteki anahtarlar el çizimi kalır)
 export const CLEF_STYLES = [{ id: '', name: 'El çizimi (varsayılan)' }, { id: 'printed', name: 'Basılı' },
   ...COMPOSER_CLEFS.map(c => ({ id: c.id, name: c.name, work: c.work, source: c.source, license: c.license }))];
@@ -897,8 +898,8 @@ let clefStyle = '';
 export function useClefStyle(doc) { clefStyle = (doc && doc.clefStyle) || ''; }
 /** Elle çizilmiş anahtarın şekli ve dikey kayması (tenor do anahtarı alto çiziminden bir çizgi yukarı) */
 export function customClef(clef) {
-  if (clefStyle === 'printed') return null;
   const kind = drawKind(clef);
+  if (clefStyle === 'printed') { const pc = PRINTED_CLEFS[kind]; return pc ? { ...pc, dy: clef === 'tenor' ? -1 : 0 } : null; }
   const comp = kind === 'treble' && COMPOSER_BY_ID.get(clefStyle);
   if (comp) return { d: comp.d, box: comp.box, evenodd: true, dy: 0 };
   const c = customClefs[kind];

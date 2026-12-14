@@ -5,6 +5,7 @@ import { USER_CLEFS } from '../js/userclefs.js';
 import { buildPrintDoc } from '../js/print.js';
 import { newDoc } from '../js/model.js';
 import { MAX_W } from '../js/clefdraw.js';
+import { PRINTED_CLEFS } from '../js/printedclefs.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -30,6 +31,15 @@ check('fa anahtarı el çizimi kalır', sb.includes(USER_CLEFS.bass.d), true);
 const pr = full(renderSheet(doc('printed'), 300));
 check('basılı: el çizimleri yok', !pr.includes(USER_CLEFS.treble.d) && !pr.includes(USER_CLEFS.bass.d), true);
 check('basılı: yerleşik çizim', pr !== base, true);
+// basılı: bütün anahtarlar bilgisayar yazı tipiyle (Leland): sol, fa, alto/tenor (do), vurmalı
+check('basılı: dört tür', Object.keys(PRINTED_CLEFS), ['treble', 'bass', 'c', 'perc']);
+for (const k of Object.keys(PRINTED_CLEFS)) check(`basılı ${k}: alanına sığar`, PRINTED_CLEFS[k].box.maxX - PRINTED_CLEFS[k].box.minX <= MAX_W + 0.01, true);
+check('basılı: sol ve fa Leland çizimi', pr.includes(PRINTED_CLEFS.treble.d) && pr.includes(PRINTED_CLEFS.bass.d), true);
+{
+  const d = doc('printed'); d.staves = [{ clef: 'alto' }, { clef: 'tenor' }, { clef: 'perc' }];
+  const o = full(renderSheet(d, 300));
+  check('basılı: do ve vurmalı anahtarı', o.includes(PRINTED_CLEFS.c.d) && o.includes(PRINTED_CLEFS.perc.d), true);
+}
 check('bilinmeyen stil: varsayılan', full(renderSheet(doc('yok'), 300)), base);
 // baskı (PDF) belgesi stili taşır
 const pd = buildPrintDoc(doc('debussy'));
