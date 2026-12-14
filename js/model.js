@@ -72,7 +72,7 @@ export function ensureParts(d) {
 export function migrate(d) {
   // n'leme: notada tupletN yoksa üçlemedir (eski eserler değişmeden okunur)
   // yazı ({type:'text', place:'above'|'below', text, bold, italic, box}) ve çatal ({type:'hairpin', kind:'cresc'|'dim',
-  // endX}) yeni sembol türleridir; eski eserlerde yoktur, dönüştürme gerekmez
+  // endX, line?}) yeni sembol türleridir; eski eserlerde yoktur, dönüştürme gerekmez (line: true = "cresc. - - -" çizgisi)
   // artikülasyon: notada isteğe bağlı artic dizisi (ARTICS); yoksa artikülasyonsuzdur, dönüştürme gerekmez
   // glissando: notada isteğe bağlı gliss ('gliss' | 'port'), sonraki notaya kayar; yoksa yoktur
   // arpej: notada isteğe bağlı arp: true (akorun yanında dalgalı çizgi)
@@ -767,8 +767,17 @@ export function pitchesForNote(doc, noteId) {
 export { ACCS };
 
 // ---------- yazılar: nüans, tempo, ifade ----------
-export const DYNAMICS = ['ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'sf', 'sfz', 'fp'];
-const DYN_VEL = { ppp: 0.3, pp: 0.4, p: 0.52, mp: 0.66, mf: 0.8, f: 0.92, ff: 1, fff: 1.08 };
+// MuseScore 4 Dinamikler paletinin tamamı (ana palet sırası): kalıcı düzeyler, vurgulu nüanslar, yapı harfleri
+export const DYNAMICS = ['pppppp', 'ppppp', 'pppp', 'ppp', 'pp', 'p', 'mp', 'mf', 'f', 'ff', 'fff', 'ffff', 'fffff', 'ffffff',
+  'fp', 'pf', 'sf', 'sfz', 'sff', 'sffz', 'sfff', 'sfffz', 'sfp', 'sfpp', 'rfz', 'rf', 'fz', 'm', 'r', 's', 'z', 'n'];
+// kalıcı ses gücü (MuseScore hızlarına orantılı; n = niente, sese yakın sessizlik)
+const DYN_VEL = { pppppp: 0.14, ppppp: 0.19, pppp: 0.24, ppp: 0.3, pp: 0.4, p: 0.52, mp: 0.66, mf: 0.8, f: 0.92, ff: 1, fff: 1.08,
+  ffff: 1.12, fffff: 1.16, ffffff: 1.2, n: 0.06 };
+// vurgulu nüanslar: [yalnız altındaki notanın gücü, sonraki notaların gücü (null: önceki düzeye döner)] — MuseScore gibi
+const DYN_ACCENT = { fp: [0.92, 0.52], pf: [0.52, 0.92], sf: [1, null], sfz: [1, null], sff: [1.08, null], sffz: [1.08, null],
+  sfff: [1.12, null], sfffz: [1.12, null], sfp: [1, 0.66], sfpp: [1, 0.4], rfz: [1, null], rf: [1, null], fz: [1, null] };
+/** Nüansın çatal hedefi olarak gücü (vurgulularda vuruş gücü); m, r, s, z yapı harfleri çalmayı etkilemez */
+const dynLevel = l => DYN_VEL[l] != null ? DYN_VEL[l] : DYN_ACCENT[l] ? DYN_ACCENT[l][0] : null;
 export const TEMPO_WORDS = { 'ağır': 56, 'ağırca': 66, 'orta': 80, 'yürükçe': 100, 'yürük': 120, 'çok yürük': 144 };
 const lowerTr = t => t.replace(/I/g, 'ı').replace(/İ/g, 'i').toLowerCase();
 /**
@@ -807,6 +816,7 @@ export function applyExpression(doc, events) {
   const base = doc.tempo || 90;
   let tempo = base, markTempo = base, vel = 0.8, mi = 0, pizz = false;
   let vRamp = null, tRamp = null; // { k0, k1, from, to }
+  let accent = null; // vurgulu nüansın yalnız altındaki notaya verdiği güç
   const nextDyn = (from, lo, hi) => marks.find((m, i) => i >= from && m.kind === 'dyn' && m.k >= lo && m.k <= hi);
   const at = (r, k) => r.from + (r.to - r.from) * Math.max(0, Math.min(1, (k - r.k0) / Math.max(1e-6, r.k1 - r.k0)));
   for (const ev of events) {
@@ -814,7 +824,10 @@ export function applyExpression(doc, events) {
     while (mi < marks.length && marks[mi].k <= k + 0.3) {
       const m = marks[mi++];
       if (vRamp) { vel = at(vRamp, m.k); vRamp = null; }
-      if (m.kind === 'dyn') { if (DYN_VEL[m.level]) vel = DYN_VEL[m.level]; }
+      if (m.kind === 'dyn') {
+        if (DYN_VEL[m.level] != null) vel = DYN_VEL[m.level];
+        else if (DYN_ACCENT[m.level]) { const [a, after] = DYN_ACCENT[m.level]; accent = a; if (after != null) vel = after; }
+      }
       else if (m.kind === 'pizz' || m.kind === 'arco') pizz = m.kind === 'pizz';
       else if (m.kind === 'tempo') { tempo = markTempo = m.bpm; tRamp = null; }
       else if (m.kind === 'atempo') { tempo = markTempo; tRamp = null; }
@@ -822,13 +835,14 @@ export function applyExpression(doc, events) {
       else if (m.kind === 'cresc' || m.kind === 'dim') {
         const k1 = m.k2 != null ? m.k2 : (nextDyn(mi, m.k, m.k + 1e5) || { k: m.k + 20 }).k;
         const tgt = nextDyn(mi, k1 - 1.5, k1 + 4);
-        const to = tgt && DYN_VEL[tgt.level] ? DYN_VEL[tgt.level] : Math.max(0.3, Math.min(1.08, vel + (m.kind === 'cresc' ? 0.2 : -0.2)));
+        const to = tgt && dynLevel(tgt.level) != null ? dynLevel(tgt.level) : Math.max(0.3, Math.min(1.08, vel + (m.kind === 'cresc' ? 0.2 : -0.2)));
         vRamp = { k0: m.k, k1, from: vel, to };
       }
     }
     if (tRamp) { tempo = at(tRamp, k); }
     let v = vel;
     if (vRamp) { v = at(vRamp, k); if (k >= vRamp.k1) { vel = vRamp.to; vRamp = null; v = vel; } }
+    if (accent != null && ev.kind === 'note') { v = accent; accent = null; }
     ev.tempo = tempo;
     ev.vel = v;
     if (pizz) ev.pizz = true;

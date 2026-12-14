@@ -11,6 +11,9 @@ import { courtesyAccs } from './measures.js';
 import { harmonyXml } from './chords.js';
 import { getLyric, verseCount } from './lyrics.js';
 
+// MusicXML 4'ün kendi öğesi olan nüanslar; ötekiler (sff, sfff, sfffz, m, r, s, z) <other-dynamics> ile yazılır
+const XML_DYN = new Set(['p', 'pp', 'ppp', 'pppp', 'ppppp', 'pppppp', 'f', 'ff', 'fff', 'ffff', 'fffff', 'ffffff', 'mp', 'mf',
+  'sf', 'sfp', 'sfpp', 'fp', 'rf', 'rfz', 'sfz', 'sffz', 'fz', 'n', 'pf', 'sfzp']);
 const DIV = 96; // dörtlük başına bölüm (üçlemeler ve otuzikilikler tam sayı olsun)
 const TYPE = { w: 'whole', h: 'half', q: 'quarter', '8': 'eighth', '16': '16th', '32': '32nd' };
 const STEP = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
@@ -200,16 +203,21 @@ function staffMeasures(doc, events, o = {}) {
     for (const t of doc.symbols.filter(q => q.type === 'text' || q.type === 'hairpin').sort((a, b) => key(a) - key(b))) {
       const place = t.place === 'above' ? 'above' : t.type === 'hairpin' || t.place === 'below' ? 'below' : 'above';
       if (t.type === 'hairpin') {
-        const n = (wn++ % 6) + 1;
+        const n = (wn++ % 6) + 1, end = lastUpTo((t.staff || 0) * 1e6 + (t.endX != null ? t.endX : t.x + 6));
+        if (t.line) { // cresc./dim. çizgisi: MuseScore gibi sözcük + kesik çizgi
+          add(nearest(key(t)), `<direction placement="${place}"><direction-type><words font-style="italic">${t.kind === 'dim' ? 'dim.' : 'cresc.'}</words></direction-type><direction-type><dashes type="start" number="${n}"/></direction-type></direction>`);
+          add(end, `<direction placement="${place}"><direction-type><dashes type="stop" number="${n}"/></direction-type></direction>`);
+          continue;
+        }
         add(nearest(key(t)), `<direction placement="${place}"><direction-type><wedge type="${t.kind === 'dim' ? 'diminuendo' : 'crescendo'}" number="${n}"/></direction-type></direction>`);
-        add(lastUpTo((t.staff || 0) * 1e6 + (t.endX != null ? t.endX : t.x + 6)), `<direction placement="${place}"><direction-type><wedge type="stop" number="${n}"/></direction-type></direction>`);
+        add(end, `<direction placement="${place}"><direction-type><wedge type="stop" number="${n}"/></direction-type></direction>`);
         continue;
       }
       if (t.chord && harmonyXml(t.text)) { add(nearest(key(t)), harmonyXml(t.text)); continue; } // akor sembolü
       const role = textRole(t.text);
       let dt;
       if (t.reh) dt = `<rehearsal enclosure="square">${esc(t.text)}</rehearsal>`;
-      else if (role.kind === 'dyn') dt = `<dynamics><${t.text}/></dynamics>`;
+      else if (role.kind === 'dyn') dt = XML_DYN.has(t.text) ? `<dynamics><${t.text}/></dynamics>` : `<dynamics><other-dynamics>${esc(t.text)}</other-dynamics></dynamics>`;
       else {
         const m = String(t.text).match(/^\s*(?:♩|q)\s*=\s*(\d{2,3})\s*$/);
         const bold = t.bold != null ? t.bold : role.kind === 'tempo';
