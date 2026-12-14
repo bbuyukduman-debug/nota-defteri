@@ -146,7 +146,8 @@ function classifyPart(pts, strokeIndex) {
     // iki üç kez dolanılmış halka (iPad örnekleri: tur 1,3–2,3) yine boş baştır: yuvarlak (en/boy ≥ 0,55) ve ortası boş
     // (dolu başlarda ortadaki iz payı ≥ 0,2; halkada ≤ 0,05)
     const ring = f.maxDim > 0.8 && hollowRing(pts);
-    return { ...base, kind: 'head', filled: !ring && (r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r)) };
+    // ileri geri çekilmiş tire (tek çizgi boncuk) doludur (kullanıcı kaydı 13.12: ikilik sanılıyordu)
+    return { ...base, kind: 'head', filled: !ring && (r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r) || !!retracedDash(pts)) };
   }
   // ileri geri çekilmiş kısa eğik çizgi (iPad örnekleri: kapalı değil, tur < 1,45): sapa yakınsa baş olarak alınır,
   // yoksa grubun sonunda (bkz. dashHeads) dolu baş sayılır
@@ -688,6 +689,16 @@ function promoteStemBlobs(prims) {
     promoteFor(prims, v);
   }
 }
+/** İleri geri (üstünden dönülerek) çekilmiş düz tire: en uzak iki nokta arasındaki doğrudan sapma çok az. { len, ends } ya da null */
+function retracedDash(pts) {
+  if (pts.length < 4) return null;
+  let a = pts[0], z = pts[0], best = 0;
+  for (const p of pts) for (const q of pts) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d > best) { best = d; a = p; z = q; } }
+  if (best < 0.3) return null;
+  let dev = 0;
+  for (const q of pts) dev = Math.max(dev, Math.abs((z.x - a.x) * (a.y - q.y) - (a.x - q.x) * (z.y - a.y)) / best);
+  return dev <= Math.max(0.12, 0.12 * best) ? { len: best, ends: [a, z] } : null;
+}
 function promoteFor(prims, v) {
   const sx = v.box.cx;
   const ratio = p => p.f.L / (Math.PI * (p.f.w + p.f.h) / 2 || 1); // 1 ≈ tek tur, büyük = karalanmış
@@ -703,8 +714,15 @@ function promoteFor(prims, v) {
     vEnds.some(e => (Math.abs(e.x - q.box.minX) <= 0.4 || Math.abs(e.x - q.box.maxX) <= 0.4) && Math.abs(e.y - q.box.cy) <= Math.max(0.5, q.box.h / 2 + 0.3)));
   const lineHead = p => {
     // kısa dikey (≈1,2–1,7) çoğu zaman diyez/natürel sapıdır, onun çizgileri baş sayılmaz (tanıma kaydı 11.12)
-    if (!(p.f.straight > 0.85 && p.f.L > 0.9 && p.f.L <= 1.75) || p.kind === 'vline' || accSlashes || v.box.h < (beamed ? 1.3 : 1.9)) return false;
-    const a = p.pts[0], z = p.pts[p.pts.length - 1], l = a.x <= z.x ? a : z, r = a.x <= z.x ? z : a;
+    if (p.kind === 'vline' || accSlashes || v.box.h < (beamed ? 1.3 : 1.9)) return false;
+    let a = p.pts[0], z = p.pts[p.pts.length - 1];
+    if (!(p.f.straight > 0.85 && p.f.L > 0.9 && p.f.L <= 1.75)) {
+      // üstünden geri dönülerek (ileri geri) çekilmiş tire de tek çizgi baştır (kullanıcı kaydı 13.12)
+      const d = retracedDash(p.pts);
+      if (!d || d.len < 0.5 || d.len > 1.75) return false;
+      [a, z] = d.ends;
+    }
+    const l = a.x <= z.x ? a : z, r = a.x <= z.x ? z : a;
     const ang = Math.atan2(l.y - r.y, r.x - l.x) * 180 / Math.PI; // + = sağa yükselen
     return ang >= -12 && ang <= 75;
   };
@@ -723,7 +741,7 @@ function promoteFor(prims, v) {
     const bowlLike = isLoop && p.box.cx < sx && v.box.maxY > p.box.maxY - 0.2 * p.box.h;
     // koma bemolü halkası: sap halkanın dibine kadar iner (nota başında sap başın ortasına/üstüne değer)
     const reachesBottom = p.box.cx < sx && v.box.maxY > p.box.maxY - 0.2 * p.box.h;
-    if (p.kind === 'curve' && !(p.box.h <= 0.55 || ratio(p) >= 1.1 || (isLoop && !bowlLike) || (quickLoop(p) && !reachesBottom && p.strokeIndex !== v.strokeIndex))) return false;
+    if (p.kind === 'curve' && !lh && !(p.box.h <= 0.55 || ratio(p) >= 1.1 || (isLoop && !bowlLike) || (quickLoop(p) && !reachesBottom && p.strokeIndex !== v.strokeIndex))) return false;
     if (p.f.straight > 0.8 && p.box.minX < sx - 0.08 && p.box.maxX > sx + 0.08 && !(lh && endTouch(p))) return false; // sapı kesen düz çizgi
     // sapla aynı hamledeki küçük kuyruk (ölçü çizgisinin ucu) baş değil
     if (p.strokeIndex === v.strokeIndex && !(p.kind === 'restbar' || ratio(p) >= 1.3 || isLoop)) return false;
@@ -2475,11 +2493,21 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     else if (hit.length === 1 && p.box.w <= 1.6) stubs.push({ p, s: hit[0] });
   }
   // ana kiriş (sap uçlarına en yakın, en dıştaki çizgi) grubun tamamını kapsar; el yazısında kısa kalmış olabilir
-  if (full.length >= 2) {
-    const group = [...new Set(full.flatMap(b => b.hit))];
+  // Yalnız birbirine bağlı kirişler (ortak sapa değen ya da yatayda üst üste binen) aynı gruptur: yan yana ayrı ayrı
+  // çekilmiş kirişler ayrı gruplardır (kullanıcı kaydı 13.12: üç ayrı 8'lik çifti tek grupta 16'lık sanılıyordu)
+  const clusters = [];
+  for (const b of full) {
+    const linked = clusters.filter(c => c.some(o => o.hit.some(s => b.hit.includes(s)) ||
+      Math.min(o.L.r.x, b.L.r.x) - Math.max(o.L.l.x, b.L.l.x) >= 0.3));
+    const merged = [b, ...linked.flat()];
+    for (const c of linked) clusters.splice(clusters.indexOf(c), 1);
+    clusters.push(merged);
+  }
+  for (const cl of clusters) if (cl.length >= 2) {
+    const group = [...new Set(cl.flatMap(b => b.hit))];
     // en dıştaki: başlardan en uzak (yönlü uzaklık; kirişler sap uçlarının dışına çekilmiş olabilir, Apple kaydı K-BHZ3 10.12)
     const outer = b => b.hit.reduce((a, s) => a + (s.dir === 'up' ? b.L.y(s.tip.x) - s.tip.y : s.tip.y - b.L.y(s.tip.x)), 0) / b.hit.length;
-    const main = full.slice().sort((a, b) => outer(a) - outer(b))[0];
+    const main = cl.slice().sort((a, b) => outer(a) - outer(b))[0];
     const sameDir = group.every(s => s.dir === group[0].dir);
     if (sameDir) main.hit = group;
   }

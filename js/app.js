@@ -40,7 +40,7 @@ import { isChordText } from './chords.js';
 import { createPenScratch, penFor, PENS } from './penscratch.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, ornToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter, applyBeam } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -1734,16 +1734,8 @@ function applyOp(op, staff, strokes) {
       return [];
     }
     case 'beam': {
-      const syms = op.ids.map(find).filter(Boolean);
-      const same = syms.every(s => s.beam && s.beam === syms[0].beam);
-      // levels: her notaya düşen kiriş sayısı (birlikte çekilmiş ikinci kiriş, kısa kanca kiriş)
-      const lv = s => (op.levels && op.levels[s.id]) || 1;
-      const step = (d, n) => DURS[Math.min(DURS.length - 1, DURS.indexOf(d) + n)];
-      if (same) syms.forEach(s => { s.dur = step(s.dur, lv(s)); });
-      else {
-        const b = 'b' + (doc.nextId++);
-        syms.forEach(s => { s.beam = b; s.dur = step('q', lv(s)); });
-      }
+      // ayrı yazılmış notaları ve önceki kiriş gruplarını birleştirir; bkz. edit.js applyBeam
+      applyBeam(doc, op.ids, op.levels, () => 'b' + (doc.nextId++));
       return [];
     }
   }

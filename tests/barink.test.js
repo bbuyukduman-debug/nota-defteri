@@ -15,6 +15,12 @@ const down = x => line(x - 0.3, 2.6, x - 0.3, 5.8);
     at(down(0), 7000), at(down(1.6), 8000), at(line(-0.4, 5.8, 1.4, 5.9), 9000), at(down(4.5), 10500), at(down(6.1), 11500)];
   check('başlar önce, saplar sonra (uzun aralarla): kirişli çift bir grup, kirişsiz notalar ayrı', barGroups(s, { delay: 700 }), [[0, 1, 4, 5, 6], [2, 7], [3, 8]]);
 }
+// PR 36'dan: önce iki öbek baş (arası > 2,5 aralık), sonra geri dönüp ilk öbeğin sapları ve kirişi, sonra ikinci öbeğin sapları
+{
+  const s = [at(head(0), 0), at(head(1.5), 300), at(head(5.2), 600), at(head(6.7), 900),
+    at(stem(0), 1500), at(stem(1.5), 1800), at(line(0.5, -1, 2.1, -1), 2100), at(stem(5.2), 2400), at(stem(6.7), 2700)];
+  check('başlar önce, saplar sonra geri dönülerek: öbeklerine', barGroups(s, { delay: 600 }), [[0, 1, 4, 5, 6], [2, 3, 7, 8]]);
+}
 // nota nota yazım, notalar arası duraklama: ayrı gruplar
 {
   const s = [at(head(0), 0), at(stem(0), 300), at(head(3), 1500), at(stem(3), 1800)];
