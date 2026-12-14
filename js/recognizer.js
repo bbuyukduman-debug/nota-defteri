@@ -715,16 +715,16 @@ function promoteFor(prims, v) {
   const lineHead = p => {
     // kısa dikey (≈1,2–1,7) çoğu zaman diyez/natürel sapıdır, onun çizgileri baş sayılmaz (tanıma kaydı 11.12)
     if (p.kind === 'vline' || accSlashes || v.box.h < (beamed ? 1.3 : 1.9)) return false;
-    let a = p.pts[0], z = p.pts[p.pts.length - 1];
+    let a = p.pts[0], z = p.pts[p.pts.length - 1], kind = 'line';
     if (!(p.f.straight > 0.85 && p.f.L > 0.9 && p.f.L <= 1.75)) {
       // üstünden geri dönülerek (ileri geri) çekilmiş tire de tek çizgi baştır (kullanıcı kaydı 13.12)
       const d = retracedDash(p.pts);
       if (!d || d.len < 0.5 || d.len > 1.75) return false;
-      [a, z] = d.ends;
+      [a, z] = d.ends; kind = 'retraced';
     }
     const l = a.x <= z.x ? a : z, r = a.x <= z.x ? z : a;
     const ang = Math.atan2(l.y - r.y, r.x - l.x) * 180 / Math.PI; // + = sağa yükselen
-    return ang >= -12 && ang <= 75;
+    return ang >= -12 && ang <= 75 ? kind : false;
   };
   // sap çizginin ucuna yakın kesiyor (ortasından kesen çizgi arıza çizgisidir)
   const crossT = p => { const a = p.pts[0], z = p.pts[p.pts.length - 1]; return Math.abs(z.x - a.x) > 1e-6 ? (sx - a.x) / (z.x - a.x) : 0.5; };
@@ -774,7 +774,9 @@ function promoteFor(prims, v) {
     (low && b.dash && b.box.minY > v.box.maxY + 0.4 && b.box.h >= 0.3); // (yukarı saplıda ileri geri çizik baş, sap ona inmemiş)
   // tek çizgi başın ortası sapın ucundan daha uzakta kalır (sap çizginin ucundan çıkar): ortası esas alınır
   // (kısa düz çizgi baş da: sapa değmeden ~1 aralık aşağıda kalabilir, tek çizgi boncuk örnekleri 13.12)
-  const m = lineHead(b) || (b.f.straight > 0.85 && b.f.L >= 0.5 && b.kind !== 'dot') ? 0.8 : 0.3;
+  // İleri geri karalanmış tire ise karalama gibi sapın ucuna yakın okunur (tanıma kaydı 14.12: ortasından okununca
+  // bir perde pes çıkıyordu; kullanıcı başın üst ucunu perdeye koyuyor)
+  const m = (high ? lineHead(b) : lineHead(b) === 'line') || (b.f.straight > 0.85 && b.f.L >= 0.5 && b.kind !== 'dot') ? 0.8 : 0.3;
   let cy = gapHead ? b.box.cy : Math.max(v.box.minY - m, Math.min(v.box.maxY + m, b.box.cy));
   // yukarı saplı notada tek çizgi baş, ortasından ~0,2 aralık yukarıda okunur: alt ucu aralığa, üst ucu sapa uzanır
   // (tek çizgi boncuk örnekleri 13.12: ortadan okununca %58, 0,2 yukarıdan %85 doğru perde)
@@ -2221,6 +2223,15 @@ function headPos(h) {
   return gap < 0.3 ? onP : beyondP;
 }
 
+/** Başa değmeyen, ~1,5 aralığa kadar boşluk bırakılarak çekilmiş kendi sapı: aşağı sap başın sol ucundan, yukarı sap
+ *  sağ ucundan çıkar (tanıma kaydı 14.12: kirişli 16'lıkta sapı başın 1,1 altında kalan baş komşu notanın akoru sanılıyordu) */
+function gapStem(stem, head) {
+  const sx = (stem.box.minX + stem.box.maxX) / 2, hb = head.box;
+  if (stem.box.h < 1.2 || stem.box.w > 0.5) return false;
+  const down = stem.box.minY > hb.maxY && stem.box.minY - hb.maxY <= 1.5 && Math.abs(sx - hb.minX) <= 0.45;
+  const up = stem.box.maxY < hb.minY && hb.minY - stem.box.maxY <= 1.5 && Math.abs(sx - hb.maxX) <= 0.45;
+  return down || up;
+}
 function interpretWithHeads(prims, heads, strokes, ctx) {
   const pd = ctx.pd;
   const used = new Set(heads.flatMap(h => [h, ...(h.merged || [])]));
@@ -2283,7 +2294,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     for (const h of heads) {
       if (headStem.has(h) || attached.includes(h)) continue;
       // kendi sapı olan baş (kirişli komşu nota) akora katılmaz
-      if (vlines.some(o => o !== v && (stemFits(o, h) || stemFitsLoose(o, h)))) continue;
+      if (vlines.some(o => o !== v && (stemFits(o, h) || stemFitsLoose(o, h) || gapStem(o, h)))) continue;
       // kirişli dizide sapın öbür yanındaki aynı perdeden baş, akor değil sapı unutulmuş komşu notadır
       if (vlines.length >= 3 && attached.some(a => Math.abs(a.box.cy - h.box.cy) < 0.3)) continue;
       if (h.box.cy >= v.box.minY - 0.3 && h.box.cy <= v.box.maxY + 0.3 && Math.abs(h.box.cx - sx) < 1.3) attached.push(h);
