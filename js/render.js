@@ -16,8 +16,8 @@ import { PRINTED_CLEFS } from './printedclefs.js';
 const GRACE_K = 0.62;   // çarpma notası boyu
 const GRACE_STEP = 1.35; // çarpmalar arası
 
-export const SYS_H = 14.5;    // bir porte satırının yüksekliği (14.12: tiz ek çizgili notalara yer, 13 → 14.5)
-export const STAFF_TOP = 6;   // satır içinde üst çizginin konumu (14.12: 4.5 → 6, üstte üç ek çizgi rahat yazılsın)
+export const SYS_H = 16.5;    // bir porte satırının yüksekliği (14.12: tiz ek çizgili notalar ve üstlerindeki üçleme rakamına yer, 13 → 16.5)
+export const STAFF_TOP = 8;   // satır içinde üst çizginin konumu (14.12: 4.5 → 8, üç ek çizgili nota + üçleme rakamı sığsın)
 export const VERSE_GAP = 1.8; // güfte kıtaları arası dikey aralık
 const STEM_LEN = 3.5;
 const BEAM_COUNT = { '8': 1, '16': 2, '32': 3 };
