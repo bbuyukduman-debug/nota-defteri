@@ -180,6 +180,8 @@ body::before { background: var(--paper-edge, none); }
 .addrow { padding: 8px 16px 160px; text-align: left; position: sticky; left: 0; width: min(100%, 100vw); }
 .addrow button { border: 1px dashed var(--muted-line); background: transparent; color: var(--muted); border-radius: 8px; padding: 10px 18px; }
 
+#barCommit { position: fixed; right: 16px; bottom: 16px; z-index: 25; padding: 12px 20px; border-radius: 999px; border: 0; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700; box-shadow: var(--shadow); }
+#barCommit[hidden] { display: none; }
 .toast {
   position: fixed; left: 50%; top: 64px; transform: translateX(-50%) translateY(-10px);
   background: var(--chrome-text); color: var(--chrome); padding: 10px 18px; border-radius: 999px;

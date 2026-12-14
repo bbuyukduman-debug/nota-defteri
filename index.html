@@ -77,6 +77,7 @@
   <div id="scrollNav"><button id="toStart" title="Eserin başına git">⇤ Başa</button><button id="toEnd" title="Eserin sonuna git">Sona ⇥</button></div>
   <div id="portraitHint">Tek portede yazmak için tableti <b>yatay</b> çevirin. <button id="portraitOk" type="button">Tamam</button></div>
 
+  <button id="barCommit" type="button" title="Bekleyen ölçüyü tanı" hidden>✓ Tanı</button>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
   <div id="saveBanner" class="savebanner" role="alert" hidden>Bu eser cihaza kaydedilemedi! Kaybolmaması için hemen dışa aktarın. <button type="button" id="saveBannerExport">Dışa aktar (.json)</button></div>
 
@@ -266,7 +267,7 @@
         <label>Tanıma
           <select id="recMode"><option value="timed">Yazdıkça (bekleme süresi dolunca)</option><option value="bar">Ölçü bitince (boş bir yere dokununca)</option></select>
         </label>
-        <p class="hint"><b>Ölçü bitince</b>: ölçüye istediğiniz kadar yavaş, istediğiniz sırayla (önce başlar, sonra saplar) yazın; başka bir ölçüye yazmaya başlayınca ya da boş bir yere dokununca ölçünün hepsi birden tanınır. Geri al, bekleyen son çizgiyi siler.</p>
+        <p class="hint"><b>Ölçü bitince</b>: ölçüye istediğiniz kadar yavaş, istediğiniz sırayla (önce başlar, sonra saplar) yazın; başka bir ölçüye yazmaya başlayınca, boş bir yere dokununca ya da sağ alttaki <b>✓ Tanı</b> düğmesine basınca ölçünün hepsi birden tanınır. Geri al, bekleyen son çizgiyi siler.</p>
         <label>Tanıma bekleme (ms) <span id="delayVal"></span>
           <input id="delay" type="range" min="250" max="1500" step="50" value="600">
         </label>

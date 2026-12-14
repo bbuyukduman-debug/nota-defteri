@@ -202,6 +202,48 @@ export function excerptDoc(doc, ids, musicStartOf) {
   return ex;
 }
 
+/**
+ * Kiriş çizgisi(leri) notaları birleştirir. ids: kirişin kapsadığı notalar; levels: her notaya çekilen kiriş sayısı.
+ * - Kapsanan notaların hepsi zaten aynı kirişteyse çizgi ek kiriştir: notaların kiriş sayısı o kadar artar (8 → 16).
+ * - Öbür durumda bütün notalar (ve kapsanan notaların önceki kiriş gruplarının bütün üyeleri) tek kirişte birleşir.
+ *   Nota bayrağıyla ya da önceki kirişiyle zaten kısaysa süresi kısalmaz: ayrı yazılmış 16'lıklara çekilen tek çizgi
+ *   onları 8'liğe çevirmez; yanyana çiftlere çekilen kısa çizgiler önceki çifti koparmaz, grubu büyütür.
+ * Birleşmede çekilen çizgi sayısı akılda tutulur: ayrı yazılmış 16'lıklara iki kiriş ayrı ayrı çekilirse ikincisi
+ * onları 32'liğe çevirmez (ilk çizgi 16'lığı korur, ikinci çizgi çekilen kiriş sayısını 2'ye çıkarır).
+ * newBeamId(): yeni kiriş kimliği. Döndürür: değişen notalar.
+ */
+const drawnBeams = new WeakMap(); // nota → elle çekilmiş kiriş sayısı (yalnız bu oturumda; geri almada unutulur)
+const BEAM_DURS = ['w', 'h', 'q', '8', '16', '32'];
+const beamCount = d => Math.max(0, BEAM_DURS.indexOf(d) - 2);
+const durOfCount = n => BEAM_DURS[Math.min(BEAM_DURS.length - 1, 2 + n)];
+export function applyBeam(doc, ids, levels = {}, newBeamId) {
+  const byId = new Map(doc.symbols.map(s => [s.id, s]));
+  const syms = ids.map(id => byId.get(id)).filter(s => s && s.type === 'note');
+  if (!syms.length) return [];
+  const lv = s => (levels && levels[s.id]) || 1;
+  const group = b => doc.symbols.filter(x => x.type === 'note' && x.beam === b && x.staff === syms[0].staff);
+  const same = syms.every(s => s.beam && s.beam === syms[0].beam) && (syms.length > 1 || group(syms[0].beam).length > 1);
+  if (same) {
+    syms.forEach(s => {
+      const drawn = (drawnBeams.has(s) ? drawnBeams.get(s) : beamCount(s.dur)) + lv(s);
+      drawnBeams.set(s, drawn);
+      s.dur = durOfCount(Math.max(beamCount(s.dur), drawn));
+    });
+    return syms;
+  }
+  // birleşen eski gruplar (tek başına kalmış eski kiriş kimliği grup sayılmaz)
+  const olds = [...new Set(syms.map(s => s.beam).filter(Boolean))].filter(b => group(b).length > 1);
+  const members = new Set(syms);
+  for (const b of olds) group(b).forEach(x => members.add(x));
+  const b = olds[0] || newBeamId();
+  const hit = new Set(syms);
+  for (const s of members) {
+    if (hit.has(s)) { s.dur = durOfCount(Math.max(lv(s), beamCount(s.dur))); drawnBeams.set(s, lv(s)); }
+    s.beam = b;
+  }
+  return [...members];
+}
+
 /** Toplu sil (uçlarından biri silinen legato yayları da gider) */
 export function deleteSymbols(doc, ids) {
   const set = new Set(ids);
