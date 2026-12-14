@@ -41,6 +41,26 @@ check('hızlı peş peşe yakın notalar birleşir', barGroups([at(head(0), 0), 
 // başka porte ayrı grup
 check('başka porte ayrı grup', barGroups([at(head(0), 0), at(head(0.5), 100, 1)], { delay: 600 }), [[0], [1]]);
 check('boş', barGroups([], {}), []);
+// üçleme (kullanıcı 14.12): kirişin hemen üstüne, kirişten sonra beklemeden yazılan "3" notalara katılmaz, en sonda
+{
+  const three = x => line(x - 0.3, -2.6, x + 0.3, -1.5);
+  const s = [at(head(0), 0), at(stem(0), 200), at(head(1.5), 400), at(stem(1.5), 600), at(head(3), 800), at(stem(3), 1000),
+    at(line(0.5, -1, 3.6, -1), 1200), at(three(2), 1400)];
+  check('kirişli üçlemenin rakamı en sonda', barGroups(s, { delay: 600 }), [[0, 1, 2, 3, 4, 5, 6], [7]]);
+}
+{
+  // kirişsiz dörtlük üçleme: rakam ortadaki notanın üstünde, son nota yazılmadan önce yazılmış
+  const s = [at(head(0), 0), at(stem(0), 200), at(head(2.8), 1500), at(stem(2.8), 1700), at(line(3.2, -2.8, 3.6, -1.6), 2600),
+    at(head(5.6), 3800), at(stem(5.6), 4000)];
+  check('kirişsiz üçleme rakamı son notadan sonra', barGroups(s, { delay: 600 }), [[0, 1], [2, 3], [5, 6], [4]]);
+}
+{
+  // akor: üstteki baş sapla aynı yükseklikte, ayrılmaz; kirişin altındaki arıza da ayrılmaz
+  const s = [at(head(0), 0), at(line(-0.5, 1.5, 0.5, 1.6), 200), at(stem(0), 400)];
+  check('akorun başları ayrılmaz', barGroups(s, { delay: 600 }), [[0, 1, 2]]);
+  const acc = [at(head(0), 0), at(stem(0), 200), at(line(1.6, 1.6, 1.6, 3.2), 400), at(head(2.5), 600), at(stem(2.5), 800), at(line(0.5, -1, 3.1, -1), 1000)];
+  check('kirişin altındaki arıza notasıyla', barGroups(acc, { delay: 600 }), [[0, 1, 2, 3, 4, 5]]);
+}
 
 // dokunuş
 check('kısa dokunuş', isTap([{ x: 1, y: 1 }, { x: 1.05, y: 1.02 }], 120), true);

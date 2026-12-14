@@ -54,26 +54,71 @@ export function barGroups(strokes, { delay = 600 } = {}) {
   const t0 = i => strokes[i].t0 ?? 0, t1 = i => strokes[i].t1 ?? t0(i);
   const lone = i => (i === 0 || t0(i) - t1(i - 1) > delay) && (i === n - 1 || t0(i + 1) - t1(i) > delay);
   const addOn = boxes.map((b, i) => b.maxX - b.minX > WIDE && lone(i));
+  const gapX = (a, b) => Math.max(a.minX - b.maxX, b.minX - a.maxX, 0);
+  const gapY = (a, b) => Math.max(a.minY - b.maxY, b.minY - a.maxY, 0);
+  const sat = satellites(strokes, boxes, addOn, gapX, gapY);
   const parent = strokes.map((_, i) => i);
   const find = i => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   const join = (a, b) => { parent[find(a)] = find(b); };
-  const gapX = (a, b) => Math.max(a.minX - b.maxX, b.minX - a.maxX, 0);
-  const gapY = (a, b) => Math.max(a.minY - b.maxY, b.minY - a.maxY, 0);
   for (let i = 0; i < n; i++) {
     if (addOn[i]) continue;
     for (let j = i + 1; j < n; j++) {
-      if (addOn[j] || strokes[i].staff !== strokes[j].staff) continue;
+      if (addOn[j] || sat[i] !== sat[j] || strokes[i].staff !== strokes[j].staff) continue;
       const a = boxes[i], b = boxes[j];
       if ((gapX(a, b) <= NEAR_X && gapY(a, b) <= NEAR_Y) ||
         (j === i + 1 && t0(j) - t1(i) <= delay && gapX(a, b) <= GROUP_GAP)) join(i, j);
     }
   }
-  const byRoot = new Map();
-  for (let i = 0; i < n; i++) if (!addOn[i]) { const r = find(i); if (!byRoot.has(r)) byRoot.set(r, []); byRoot.get(r).push(i); }
+  const byRoot = new Map(), satRoot = new Map();
+  for (let i = 0; i < n; i++) if (!addOn[i]) {
+    const m = sat[i] ? satRoot : byRoot, r = find(i);
+    if (!m.has(r)) m.set(r, []);
+    m.get(r).push(i);
+  }
   const left = g => Math.min(...g.map(i => boxes[i].minX));
   const groups = [...byRoot.values()].sort((a, b) => left(a) - left(b));
   for (let i = 0; i < n; i++) if (addOn[i]) groups.push([i]);
+  // notaların üstünde/altında kalan küçük işaretler (n'leme rakamı, aksan, ...) notalar tanındıktan sonra
+  groups.push(...[...satRoot.values()].sort((a, b) => left(a) - left(b)));
   return groups;
+}
+
+/**
+ * Notaların üstüne ya da altına, mürekkeplerine değmeden yazılmış küçük işaretler (üçleme rakamı, aksan, ...).
+ * Şimdiki tanımada notalar tanındıktan sonra yazıldıkları için tek başlarına tanınırlar; ölçü sonunda tanımada
+ * ise notanın kirişine yakın düşüp onun grubuna katılıyor ya da son notalar tanınmadan önce sıraya giriyordu
+ * (kullanıcı 14.12: üçlemeler tanınmıyor). Bunlar notalara katılmaz, en sonda tanınır.
+ * Küçük çizgiler önce kendi aralarında (değerek) öbeklenir; öbeğin x'te 1 aralık içindeki bütün komşuları onun
+ * hep altında ya da hep üstünde kalmalı ve komşulardan en az biri sap ya da kiriş (uzun/geniş) olmalı. Böylece
+ * akordun başları (sap onlarla aynı yükseklikte) ve arızalar (başla aynı yükseklikte) ayrılmaz.
+ */
+function satellites(strokes, boxes, addOn, gapX, gapY) {
+  const n = strokes.length;
+  const dim = b => Math.max(b.maxX - b.minX, b.maxY - b.minY);
+  const small = boxes.map((b, i) => !addOn[i] && dim(b) >= 0.35 && dim(b) <= 2.0);
+  const out = new Array(n).fill(false);
+  // küçük çizgileri değenlerle öbekle ("5" gibi iki hamleli rakamlar)
+  const seen = new Array(n).fill(false);
+  for (let i = 0; i < n; i++) {
+    if (!small[i] || seen[i]) continue;
+    const cl = [i];
+    seen[i] = true;
+    for (let k = 0; k < cl.length; k++) for (let j = 0; j < n; j++) {
+      if (seen[j] || !small[j] || strokes[j].staff !== strokes[i].staff) continue;
+      if (gapX(boxes[cl[k]], boxes[j]) <= 0.3 && gapY(boxes[cl[k]], boxes[j]) <= 0.15) { seen[j] = true; cl.push(j); }
+    }
+    const b = unionBox(cl.map(k => boxes[k]));
+    if (b.maxY - b.minY < 0.35 || dim(b) > 2.0) continue;
+    const nb = [];
+    for (let j = 0; j < n; j++) {
+      if (cl.includes(j) || strokes[j].staff !== strokes[i].staff || dim(boxes[j]) < 0.3) continue;
+      if (gapX(b, boxes[j]) <= 1.0) nb.push(boxes[j]);
+    }
+    if (!nb.some(o => o.maxY - o.minY >= 1.8 || o.maxX - o.minX >= 1.5)) continue;
+    const above = nb.every(o => o.minY > b.maxY + 0.1), below = nb.every(o => o.maxY < b.minY - 0.1);
+    if (above || below) cl.forEach(k => { out[k] = true; });
+  }
+  return out;
 }
 
 /**
