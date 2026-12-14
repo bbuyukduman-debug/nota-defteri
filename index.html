@@ -376,11 +376,12 @@
 
   <dialog id="newDlg" class="fullpage newdlg" aria-label="Yeni eser">
     <div class="newpage">
-      <header class="newhead">
-        <h2>Yeni eser</h2>
-        <nav id="newCats" class="newcats" aria-label="Şablon türleri"></nav>
+      <header class="newhead homehead">
+        <span class="homelogo logo" role="img" aria-label="Nota Defteri"><img class="l-day" src="icons/nota-defteri-isaret-gunduz.png" alt="" height="58"><img class="l-night" style="display:none" src="icons/nota-defteri-isaret-gece.png" alt="" height="58"></span>
+        <nav class="hometabs" aria-label="Bölümler"></nav>
         <button type="button" id="newClose" class="icobtn" data-icon="close" title="Kapat" aria-label="Kapat"></button>
       </header>
+      <nav id="newCats" class="newcats newsubcats" aria-label="Şablon türleri"></nav>
       <div class="newstage">
         <div id="newTrack" class="newtrack" role="listbox" aria-label="Şablonlar"></div>
         <button type="button" id="newPrev" class="newarrow prev" data-icon="chevron" title="Önceki şablon" aria-label="Önceki şablon"></button>
@@ -495,19 +496,45 @@
     </div>
   </dialog>
 
-  <dialog id="library" class="fullpage">
+  <dialog id="library" class="fullpage newdlg homedlg">
     <form method="dialog" class="libpage" tabindex="-1" autofocus>
-      <header class="libhead">
-        <span class="libbrand"><i data-icon="defter"></i><h2>Defter</h2></span>
-        <label class="libsearch"><i data-icon="search"></i><input id="libSearch" type="search" placeholder="Eser, usûl ya da bestekâr ara" autocomplete="off" lang="tr"></label>
+      <header class="newhead homehead">
+        <span class="homelogo logo" role="img" aria-label="Nota Defteri"><img class="l-day" src="icons/nota-defteri-isaret-gunduz.png" alt="" height="58"><img class="l-night" style="display:none" src="icons/nota-defteri-isaret-gece.png" alt="" height="58"></span>
+        <nav class="hometabs" aria-label="Bölümler"></nav>
         <button value="close" id="libClose" class="icobtn" data-icon="close" title="Kapat" aria-label="Kapat"></button>
       </header>
+      <div id="libTools" class="libtools">
+        <label class="libsearch"><i data-icon="search"></i><input id="libSearch" type="search" placeholder="Eser, usûl ya da bestekâr ara" autocomplete="off" lang="tr"></label>
+        <div class="libsort" role="group" aria-label="Sıralama"><button type="button" data-sort="az" class="on">A–Z</button><button type="button" data-sort="date">Son düzenlenen</button></div>
+        <span id="libCount" class="libcount"></span>
+      </div>
       <div class="libscroll">
         <div id="libList" class="liblist">
         </div>
         <p class="hint libhint">Eserler bu cihazda saklanır; internet gerekmez. Yedek için ⋮ Menü → Yedekle (.json). "Dosyadan ekle" ile .json yedekleri, MuseScore (.mscz, .mscx) ve MusicXML (.musicxml, .mxl) dosyaları eklenir. PDF düğmesi eserin A4 PDF dosyasını İndirilenler klasörüne kaydeder.</p>
       </div>
+      <footer id="homeCta" class="homecta">
+        <button type="button" id="homeNew" class="newgo">＋ Yeni eser</button>
+        <button type="button" id="homeImport" class="homesec">Dosyadan ekle</button>
+      </footer>
     </form>
+  </dialog>
+
+  <dialog id="homeHelp" class="fullpage newdlg homedlg" aria-label="Yardım">
+    <div class="libpage">
+      <header class="newhead homehead">
+        <span class="homelogo logo" role="img" aria-label="Nota Defteri"><img class="l-day" src="icons/nota-defteri-isaret-gunduz.png" alt="" height="58"><img class="l-night" style="display:none" src="icons/nota-defteri-isaret-gece.png" alt="" height="58"></span>
+        <nav class="hometabs" aria-label="Bölümler"></nav>
+        <button type="button" id="helpClose" class="icobtn" data-icon="close" title="Kapat" aria-label="Kapat"></button>
+      </header>
+      <div class="libscroll">
+        <div id="helpCards" class="helpcards"></div>
+      </div>
+      <footer class="homecta">
+        <button type="button" id="helpIntro" class="newgo">Kısa tanıtımı başlat</button>
+        <button type="button" id="helpAll" class="homesec">Tüm yardım konuları</button>
+      </footer>
+    </div>
   </dialog>
 
   <div id="print" class="print"></div>
@@ -528,7 +555,7 @@
       <h2>Nasıl yazılır?</h2>
       <ul>
         <li><b>Kısa tanıtım:</b> üç adımda yazmayı, düzeltmeyi ve çalmayı gösterir, sonunda "Kendini tanıt"ı önerir. Yeniden görmek için ⋮ Menü → Yardım ve tanıma → Kısa tanıtım.</li>
-        <li><b>Defter:</b> sol üstteki defter simgesi bütün eserleri kartlar hâlinde açar; en son düzenlenen öndedir, açık olan turuncu çerçevelidir. Karta dokununca eser açılır; kartın altındaki simgeler: adlandır, kopyasını oluştur, PDF, sil. Üstteki arama eser adında, usûlde, bestekârda ve güftekârda arar (Türkçe harfsiz de yazılabilir: "cagatay"). Birden çok eser varsa uygulama Defter'le açılır; istemezseniz ⋮ Menü → Görünüm → "Açılışta Defter'i göster".</li>
+        <li><b>Açılış ekranı:</b> sol üstteki defter simgesi açılış ekranını açar; üstte Ana Sayfa, Kütüphane, Şablonlar ve Yardım sekmeleri vardır. <i>Ana Sayfa</i> en son düzenlenen dört eseri nota kâğıdı kartlarında gösterir (açık olan turuncu çerçeveli); <i>Kütüphane</i> bütün eserleri alfabetik (ya da son düzenlenene göre) dizer ve eser adında, usûlde, bestekârda ve güftekârda arar (Türkçe harfsiz de yazılabilir: "cagatay"); <i>Şablonlar</i> Yeni eser ekranıdır; <i>Yardım</i> konu kartlarını açar. Karta dokununca eser açılır; kartın üstündeki simgeler: adlandır, kopyasını oluştur, PDF, sil. Birden çok eser varsa uygulama Ana Sayfa ile açılır; istemezseniz ⋮ Menü → Görünüm → "Açılışta Defter'i göster".</li>
         <li><b>Üst çubuk:</b> solda Defter ve eser adı (altında usûl ve yazım sistemi; dokununca künye açılır), ortada araçlar: Kalem, Silgi, Seç, Söz, Çarpma — seçili olan adıyla görünür. Sağda geri al, yinele, ekran kilidi, Çal ve ⋮ Menü. Öğret, gece/gündüz ve tam ekran ⋮ Menü'nün en üstündedir; menü bölümlere ayrılmıştır (Bu eser, Defter, Görünüm, Yazma, Yardım ve tanıma).</li>
         <li><b>Nota başı:</b> boş halka = birlik/ikilik, içi karalanmış halka = dörtlük. Perde, başın porte üzerindeki yerinden okunur.</li>
         <li><b>Sap:</b> başın sağından yukarı ya da solundan aşağı düz çizgi. Baş ile sap tek hamlede de olur. Önce başları yazıp sapları sonra tek tek çizebilirsiniz: sapı çizilmemiş baş kaldıkça tanıma biraz daha bekler.</li>

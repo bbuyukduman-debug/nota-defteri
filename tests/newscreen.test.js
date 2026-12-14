@@ -1,6 +1,8 @@
 // Yeni eser ekranı: her şablonun kart önizlemesi gerçek dizgiyle çizilir (porteler, anahtarlar, parti adları).
 import { SCORE_TEMPLATES } from '../js/scoretemplates.js';
-import { templatePreview, templateMeta } from '../js/tplpreview.js';
+import { templatePreview, templateMeta, workPreview } from '../js/tplpreview.js';
+import { importMusicXML } from '../js/importxml.js';
+import { newDoc } from '../js/model.js';
 import { NEW_ITEMS } from '../js/newscreen.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -28,6 +30,18 @@ check('senfoni orkestrası: kesilerek sığar', templatePreview(SCORE_TEMPLATES.
 check('meta: yaylı dörtlüsü', templateMeta(SCORE_TEMPLATES.find(t => t.name === 'Yaylı Dörtlüsü')), { count: '4 parti · 4 porte', list: 'Keman I · Keman II · Viyola · Viyolonsel' });
 check('meta: birleşik dizek', templateMeta(SCORE_TEMPLATES.find(t => t.name === 'Birleşik Dizek')).count, '2 porte');
 check('meta: fa anahtarı', templateMeta(SCORE_TEMPLATES.find(t => t.name === 'Fa Anahtarı')), { count: 'Tek porte', list: 'Fa anahtarlı boş porte' });
+
+// Açılış ekranı kartı: eserin ilk sistemleri baskı dizgisiyle; boş eserde sistem yok (tek satıra düşülür)
+{
+  const bars = Array.from({ length: 12 }, (_, i) => `<measure number="${i + 1}">${i ? '' : '<attributes><divisions>1</divisions><key><fifths>0</fifths></key><time><beats>4</beats><beat-type>4</beat-type></time><clef><sign>G</sign><line>2</line></clef></attributes>'}` + ['C', 'D', 'E', 'F'].map(s => `<note><pitch><step>${s}</step><octave>4</octave></pitch><duration>1</duration><type>quarter</type></note>`).join('') + '</measure>').join('');
+  const xml = `<?xml version="1.0"?><score-partwise><part-list><score-part id="P1"><part-name>M</part-name></score-part></part-list><part id="P1">${bars}</part></score-partwise>`;
+  const d = importMusicXML(xml, 900).doc;
+  const p = workPreview(d, 3, 64);
+  check('eser önizlemesi: en çok istenen sistem', p.systems >= 2 && p.systems <= 3, true);
+  check('eser önizlemesi: notalar çizilir', count(p.svg, /class="staffline"/g) >= p.systems * 5 && /viewBox="[-\d. ]+"/.test(p.svg), true);
+  check('eser önizlemesi: tek sistem sınırı', workPreview(d, 1, 64).systems, 1);
+  check('eser önizlemesi: boş eser', workPreview(newDoc('scroll')).systems, 0);
+}
 
 console.log(`\nYeni eser ekranı: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);
