@@ -1,4 +1,4 @@
-﻿// Çevrimdışı önbellek: uygulama bir kez açıldıktan sonra internetsiz çalışır.
+// Çevrimdışı önbellek: uygulama bir kez açıldıktan sonra internetsiz çalışır.
 const VERSION = 'nd-v166';
 const FILES = [
   './', './index.html', './manifest.webmanifest', './css/style.css',
