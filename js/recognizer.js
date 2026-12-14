@@ -2566,7 +2566,10 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     if (used.has(p) || !['curve', 'diag', 'short', 'hline', 'vline', 'restbar'].includes(p.kind) || p.f.maxDim > 4.2) continue;
     if (p.kind === 'vline' && p.box.h > 2.6) continue;
     // sap ucundaki küçük kuyruk (sapla aynı hamle) bayrak değil; ayrı hamledeki kısa bayrak sayılır
-    if (p.f.maxDim < (stems.some(t => t.prim.strokeIndex === p.strokeIndex) ? 0.8 : 0.4)) continue;
+    // sapın tepesinden sağa aşağı kıvrılan kısa bayrak (uzun ve iki yöne açılan) kuyruk değildir (Kendini tanıt T-U4F285
+    // 14.12, yakın zum: 0,65 genişliğinde tek hamle bayrak dörtlük sanılıyordu)
+    const tailFlag = p.fromStemEnd && p.f.L >= 0.8 && p.box.w >= 0.45 && p.box.h >= 0.35;
+    if (p.f.maxDim < (stems.some(t => t.prim.strokeIndex === p.strokeIndex) && !tailFlag ? 0.8 : 0.4)) continue;
     const s = stems.find(s => {
       // sapın üstünden geri gelen kalem (sap iki kez çizilmiş) bayrak değil
       if (p.box.maxX < s.sx + 0.35 && p.box.minX > s.sx - 0.45 && p.box.h > 2 * p.box.w) return false;
@@ -2602,7 +2605,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   }
 
   // noktalar
-  const dots = new Map();
+  const dots = new Map(), dotSeen = new Map(); // grup → sayılmış noktaların kutuları
   for (const p of prims) {
     if (used.has(p) || p.kind !== 'dot') continue;
     // sapla aynı hamledeki uç kuyruğu (kalem kalkarken) uzatma noktası değildir; nokta ayrı hamlede yazılır
@@ -2611,7 +2614,14 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     // (sapa göre yerleştirilmiş başın kutusu varsayımsaldır: mürekkebin kendi kutusuna bakılır)
     if (heads.some(h => { const b = h.promoted && h.pts ? bbox(h.pts) : h.box; return p.box.cx > b.minX - 0.1 && p.box.cx < b.maxX + 0.1 && p.box.cy > b.minY - 0.1 && p.box.cy < b.maxY + 0.1; })) { used.add(p); continue; }
     const g = groups.find(g => g.heads.some(h => p.box.cx - h.box.maxX > -0.1 && p.box.cx - h.box.maxX < 2.0 && Math.abs(p.box.cy - h.box.cy) < 1.0));
-    if (g) { dots.set(g, Math.min(2, (dots.get(g) || 0) + 1)); used.add(p); }
+    if (!g) continue;
+    used.add(p);
+    // aynı noktanın üst üste iki hamlesi (kalem kopması ya da üzerinden geçme) tek noktadır; çift nokta yan yanadır
+    // (Kendini tanıt T-U4F285 14.12: noktalı sekizlik çift noktalı sanıldı)
+    const seen = dotSeen.get(g) || [];
+    if (seen.some(b => Math.hypot(b.cx - p.box.cx, b.cy - p.box.cy) < 0.3)) continue;
+    seen.push(p.box); dotSeen.set(g, seen);
+    dots.set(g, Math.min(2, (dots.get(g) || 0) + 1));
   }
 
   // arızalar: baştan solda kalan, tamamı kullanılmamış çizgiler
@@ -2769,6 +2779,22 @@ function stemsOntoStemless(prims, notes) {
   }
   const lines = parts.filter(p => !stems.includes(p));
   const levels = {};
+  // tek sap + bayrak(lar) (+ uzatma noktası): önce başı, sonra sapı bayrağıyla yazan (Kendini tanıt T-U4F285 14.12:
+  // noktalı sekizliğin sonradan çekilen bayraklı sapı dörtlük sus sanılıyordu)
+  if (stems.length === 1 && lines.length && lines.length <= 3) {
+    const [v] = stems, u = used.get(v);
+    const flag = p => ['curve', 'diag', 'hline', 'short'].includes(p.kind) && p.box.cx > u.tip.x &&
+      ((p.fromStemEnd && p.strokeIndex === v.strokeIndex) || boxDist(p.box, u.tip) < 0.9) &&
+      (u.dir === 'up' ? p.box.minY < u.tip.y + 1.5 : p.box.maxY > u.tip.y - 1.5);
+    if (lines.every(flag)) {
+      const n = Math.min(3, new Set(lines.map(p => p.strokeIndex === v.strokeIndex ? -1 : p.strokeIndex)).size);
+      const h = u.n.heads[0], hx = h.x + HEAD_RX;
+      const dots = prims.filter(p => p.kind === 'dot' && p.box.maxDim <= 0.45 && p.box.cx - hx > -0.1 && p.box.cx - hx < 2.0 && Math.abs(p.box.cy - h.y) < 1.0);
+      const changes = { hasStem: true, dur: ['8', '16', '32'][n - 1] };
+      if (dots.length) changes.dots = 1;
+      return { ops: [{ op: 'modify', id: u.n.id, changes }], label: 'Bayraklı sap eklendi' };
+    }
+  }
   if (lines.length) {
     if (stems.length < 2 || lines.length > 3) return null;
     const tips = [...used.values()];
@@ -2809,7 +2835,11 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
 
   // tek dikey çizgi: mevcut sapsız notaya sap
   const nonDot = prims.filter(p => p.kind !== 'dot');
-  if (nonDot.length === 1 && nonDot[0].kind === 'vline' && prims.length === 1) {
+  // sapın ucundaki kalem kalkış/iniş beneği sapın parçasıdır (Kendini tanıt T-U4F285 14.12: birlik notaya sonradan
+  // çekilen sap, ucundaki benek yüzünden eklenmiyor, ikilik nota birlik kalıyordu)
+  const tipDot = d => nonDot.length === 1 && d.box.maxDim < 0.2 && Math.abs(d.box.cx - nonDot[0].box.cx) < 0.4 &&
+    (Math.abs(d.box.cy - nonDot[0].box.maxY) < 0.4 || Math.abs(d.box.cy - nonDot[0].box.minY) < 0.4);
+  if (nonDot.length === 1 && nonDot[0].kind === 'vline' && prims.every(p => p === nonDot[0] || (p.kind === 'dot' && tipDot(p)))) {
     const v = nonDot[0];
     for (const n of notes) {
       if (n.hasStem) continue;
