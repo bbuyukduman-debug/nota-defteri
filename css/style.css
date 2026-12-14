@@ -246,6 +246,11 @@ dialog::backdrop { background: rgba(20,16,10,.42); }
 .menu .buttons button { height: 42px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--line); background: transparent; color: inherit; }
 .menu .buttons button.primary { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .menu .hint { margin: 0; font-size: 13px; opacity: .75; }
+.menu label.check.share { align-items: flex-start; padding: 10px 12px; border: 1px solid var(--line); border-radius: 8px; line-height: 1.35; }
+.menu label.check.share input { width: 20px; height: 20px; accent-color: var(--accent); flex: none; margin: 0; }
+.menu details.sharedetails { font-size: 13px; line-height: 1.4; }
+.menu details.sharedetails summary { cursor: pointer; opacity: .8; }
+.menu details.sharedetails p { margin: 6px 0; }
 .help ul { margin: 0; padding-left: 20px; display: flex; flex-direction: column; gap: 6px; font-size: 15px; line-height: 1.4; }
 #teachPreview { width: 100%; height: 140px; background: var(--paper); border-radius: 8px; color: var(--ink); }
 #teachButtons button { flex: 1 1 140px; }

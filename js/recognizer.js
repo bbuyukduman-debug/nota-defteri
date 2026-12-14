@@ -690,14 +690,20 @@ function promoteStemBlobs(prims) {
   }
 }
 /** İleri geri (üstünden dönülerek) çekilmiş düz tire: en uzak iki nokta arasındaki doğrudan sapma çok az. { len, ends } ya da null */
-function retracedDash(pts) {
+function retracedDash(pts, tol = 0.12) {
   if (pts.length < 4) return null;
   let a = pts[0], z = pts[0], best = 0;
   for (const p of pts) for (const q of pts) { const d = Math.hypot(p.x - q.x, p.y - q.y); if (d > best) { best = d; a = p; z = q; } }
   if (best < 0.3) return null;
   let dev = 0;
   for (const q of pts) dev = Math.max(dev, Math.abs((z.x - a.x) * (a.y - q.y) - (a.x - q.x) * (z.y - a.y)) / best);
-  return dev <= Math.max(0.12, 0.12 * best) ? { len: best, ends: [a, z] } : null;
+  return dev <= Math.max(0.12, tol * best) ? { len: best, ends: [a, z] } : null;
+}
+/** Elle titrek çekilmiş, ileri geri gidip gelen tire (yol uzunluğu boyunun ≥ 1,7 katı, sapması ≤ 0,2 boy): dolu baş
+ *  (tanıma kaydı 14.12: sapa değmeyen böyle baş ikilik sanılıyordu) */
+function shakyDash(p) {
+  const d = retracedDash(p.pts, 0.2);
+  return !!d && d.len >= 0.6 && d.len <= 1.5 && p.f.L >= 1.7 * d.len;
 }
 function promoteFor(prims, v) {
   const sx = v.box.cx;
@@ -715,16 +721,16 @@ function promoteFor(prims, v) {
   const lineHead = p => {
     // kısa dikey (≈1,2–1,7) çoğu zaman diyez/natürel sapıdır, onun çizgileri baş sayılmaz (tanıma kaydı 11.12)
     if (p.kind === 'vline' || accSlashes || v.box.h < (beamed ? 1.3 : 1.9)) return false;
-    let a = p.pts[0], z = p.pts[p.pts.length - 1];
+    let a = p.pts[0], z = p.pts[p.pts.length - 1], kind = 'line';
     if (!(p.f.straight > 0.85 && p.f.L > 0.9 && p.f.L <= 1.75)) {
       // üstünden geri dönülerek (ileri geri) çekilmiş tire de tek çizgi baştır (kullanıcı kaydı 13.12)
       const d = retracedDash(p.pts);
       if (!d || d.len < 0.5 || d.len > 1.75) return false;
-      [a, z] = d.ends;
+      [a, z] = d.ends; kind = 'retraced';
     }
     const l = a.x <= z.x ? a : z, r = a.x <= z.x ? z : a;
     const ang = Math.atan2(l.y - r.y, r.x - l.x) * 180 / Math.PI; // + = sağa yükselen
-    return ang >= -12 && ang <= 75;
+    return ang >= -12 && ang <= 75 ? kind : false;
   };
   // sap çizginin ucuna yakın kesiyor (ortasından kesen çizgi arıza çizgisidir)
   const crossT = p => { const a = p.pts[0], z = p.pts[p.pts.length - 1]; return Math.abs(z.x - a.x) > 1e-6 ? (sx - a.x) / (z.x - a.x) : 0.5; };
@@ -774,7 +780,9 @@ function promoteFor(prims, v) {
     (low && b.dash && b.box.minY > v.box.maxY + 0.4 && b.box.h >= 0.3); // (yukarı saplıda ileri geri çizik baş, sap ona inmemiş)
   // tek çizgi başın ortası sapın ucundan daha uzakta kalır (sap çizginin ucundan çıkar): ortası esas alınır
   // (kısa düz çizgi baş da: sapa değmeden ~1 aralık aşağıda kalabilir, tek çizgi boncuk örnekleri 13.12)
-  const m = lineHead(b) || (b.f.straight > 0.85 && b.f.L >= 0.5 && b.kind !== 'dot') ? 0.8 : 0.3;
+  // İleri geri karalanmış tire ise karalama gibi sapın ucuna yakın okunur (tanıma kaydı 14.12: ortasından okununca
+  // bir perde pes çıkıyordu; kullanıcı başın üst ucunu perdeye koyuyor)
+  const m = (high ? lineHead(b) : lineHead(b) === 'line') || (b.f.straight > 0.85 && b.f.L >= 0.5 && b.kind !== 'dot') ? 0.8 : 0.3;
   let cy = gapHead ? b.box.cy : Math.max(v.box.minY - m, Math.min(v.box.maxY + m, b.box.cy));
   // yukarı saplı notada tek çizgi baş, ortasından ~0,2 aralık yukarıda okunur: alt ucu aralığa, üst ucu sapa uzanır
   // (tek çizgi boncuk örnekleri 13.12: ortadan okununca %58, 0,2 yukarıdan %85 doğru perde)
@@ -782,7 +790,8 @@ function promoteFor(prims, v) {
   const minX = low ? sx - 1.15 : sx - 0.05;
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
   const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
-  b.filled = b.kind === 'dot' || ratio(b) >= fillR || scribbled(b.pts, ratio(b)) || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
+  // ileri geri çekilmiş tire doludur (tanıma kaydı 14.12: ek çizgili başta ikilik sanılıyordu)
+  b.filled = b.kind === 'dot' || ratio(b) >= fillR || scribbled(b.pts, ratio(b)) || !!retracedDash(b.pts) || shakyDash(b) || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
   b.kind = 'head'; b.promoted = true; b.promotedFor = v;
   b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + 1.2, y: cy + 0.42 }]);
 }
@@ -1658,6 +1667,12 @@ function keyAccidental(strokes, ctx) {
     const side = singleStrokeFlat(strokes[0]) || singleStrokeFlat(strokes[0], 0.3);
     if (side && accClasses(ctx).includes(side)) acc = { name: side, structural: true };
   }
+  // bakiye/mücenneb bemolü, diyezler: sapı kesen çizgileri ayrı hamledir; tek hamle bunlar olamaz. Sap ucunda kıvrım
+  // bırakılmış ya da sapı sonra çekilecek halka bemoldür (tanıma kaydı 14.12: b8, b4, diyez sanılıyordu)
+  if (strokes.length === 1 && acc && !acc.structural && !acc.taught && ['b4', 'b8', 'sharp', 'd1', 'd5', 'd8'].includes(acc.name)) {
+    const side = singleStrokeFlat(strokes[0]) || singleStrokeFlat(strokes[0], 0.3);
+    acc = { name: side && accClasses(ctx).includes(side) ? side : 'flat', structural: true };
+  }
   return acc || null;
 }
 
@@ -2221,6 +2236,15 @@ function headPos(h) {
   return gap < 0.3 ? onP : beyondP;
 }
 
+/** Başa değmeyen, ~1,5 aralığa kadar boşluk bırakılarak çekilmiş kendi sapı: aşağı sap başın sol ucundan, yukarı sap
+ *  sağ ucundan çıkar (tanıma kaydı 14.12: kirişli 16'lıkta sapı başın 1,1 altında kalan baş komşu notanın akoru sanılıyordu) */
+function gapStem(stem, head) {
+  const sx = (stem.box.minX + stem.box.maxX) / 2, hb = head.box;
+  if (stem.box.h < 1.2 || stem.box.w > 0.5) return false;
+  const down = stem.box.minY > hb.maxY && stem.box.minY - hb.maxY <= 1.5 && Math.abs(sx - hb.minX) <= 0.45;
+  const up = stem.box.maxY < hb.minY && hb.minY - stem.box.maxY <= 1.5 && Math.abs(sx - hb.maxX) <= 0.45;
+  return down || up;
+}
 function interpretWithHeads(prims, heads, strokes, ctx) {
   const pd = ctx.pd;
   const used = new Set(heads.flatMap(h => [h, ...(h.merged || [])]));
@@ -2283,7 +2307,7 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     for (const h of heads) {
       if (headStem.has(h) || attached.includes(h)) continue;
       // kendi sapı olan baş (kirişli komşu nota) akora katılmaz
-      if (vlines.some(o => o !== v && (stemFits(o, h) || stemFitsLoose(o, h)))) continue;
+      if (vlines.some(o => o !== v && (stemFits(o, h) || stemFitsLoose(o, h) || gapStem(o, h)))) continue;
       // kirişli dizide sapın öbür yanındaki aynı perdeden baş, akor değil sapı unutulmuş komşu notadır
       if (vlines.length >= 3 && attached.some(a => Math.abs(a.box.cy - h.box.cy) < 0.3)) continue;
       if (h.box.cy >= v.box.minY - 0.3 && h.box.cy <= v.box.maxY + 0.3 && Math.abs(h.box.cx - sx) < 1.3) attached.push(h);
@@ -2682,28 +2706,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     return cand ? { ops: [{ op: 'addGrace', id: cand.id, graces }], label: 'Çarpma' }
       : { ops: [{ op: 'pendingGrace', x: Math.min(...xs), xEnd: lastX, graces }], label: 'Çarpma — sağına asıl notayı yazın' };
   }
-  // çarpma: küçük notayı sağındaki (aynı gruptaki ya da mevcut) asıl notaya bağla
+  // Kalemle çarpma yalnız Çarpma düğmesi açıkken yazılır (kullanıcı kararı 14.12): küçük ya da kısa saplı yazılmış nota
+  // normal yazımda çarpma sayılmaz (kısa saplı ilk nota çarpma sanılıyordu). Bu yüzden boy karşılaştırması yapılmaz.
   const ops = [];
-  // sağdan sola: asıl nota önce belirlenir; küçük yazan kişinin asıl notası da "küçük" sayılabilir, bu yüzden
-  // ölçü sabit boy değil, sağdaki notaya göre belirgin küçüklüktür (ardışık çift çarpma da sağdaki asıl notaya bağlanır)
-  const smallerThan = (n, cand) => {
-    const candStem = cand._sl || (cand.tip && cand.heads && cand.heads.length ? Math.abs(cand.tip.y - cand.heads[0].y) : 0);
-    const smallerStem = candStem > 0 && n._sl <= 0.75 * candStem;
-    const smallerHead = cand._hs > 0 && n._hs <= 0.75 * cand._hs;
-    return smallerStem || smallerHead || !(candStem > 0 || cand._hs > 0);
-  };
-  for (const n of notes.filter(n => n._small).sort((a, b) => b.x - a.x)) {
-    const cand = [...notes.filter(m => m !== n && !m._grace), ...(ctx.notes || [])]
-      .filter(m => m.x > n.x + 0.3 && m.x - n.x < 3.8).sort((a, b) => a.x - b.x)
-      .find(m => smallerThan(n, m));
-    if (!cand) continue;
-    // çarpma, yanındaki notadan belirgin küçük yazılır (kısa sap ya da küçük baş); benzer boydaki küçük el yazısı nota değil
-    const gr = n.heads.map(h => ({ p: h.p, acc: h.acc || null }));
-    if (cand.type === 'note') cand.graces = (cand.graces || []).concat(gr); // aynı grupta yeni nota
-    else ops.push({ op: 'addGrace', id: cand.id, graces: gr });
-    n._grace = true;
-  }
-  for (let i = notes.length - 1; i >= 0; i--) if (notes[i]._grace) notes.splice(i, 1);
   notes.forEach(n => { delete n._small; delete n._sl; delete n._hs; });
 
   // akor: mevcut bir notanın hizasına (üstüne/altına) sonradan yazılan baş o notaya eklenir

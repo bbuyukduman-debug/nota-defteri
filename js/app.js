@@ -30,6 +30,7 @@ import { kunyeOf, hasKunye, setKunye, kunyeHtml, kunyeMatches, END_FIELDS, endOf
 import { INTRO_STEPS, INTRO_KEY } from './intro.js';
 import { openCollect, RHYTHM_CLASSES, rhythmRefSvg, rhythmMatches } from './collect.js';
 import * as Veri from './veritoplama.js';
+import * as Pay from './paylasim.js';
 import { fillIcons, setButton } from './icons.js';
 import { checkMeasures, describeMeasure, courtesyAccs, autoBarlines } from './measures.js';
 import { respaceRow, rowSignature, respaceSystem } from './spacing.js';
@@ -3837,7 +3838,7 @@ function openIntro(first = false) {
     on('introBack', () => { i--; draw(); });
     on('introSkip', () => { done(); d.close(); if (last) $('help').showModal(); });
     on('introWrite', () => { done(); d.close(); });
-    on('introCalib', () => { done(); d.close(); startCalib(); });
+    on('introCalib', () => { done(); d.close(); openCalibIntro(false); }); // paylaşma izni kutusu orada
   };
   draw();
   d.onclose = done;
@@ -3853,19 +3854,25 @@ function openCalibIntro(first = false) {
   const prof = store.get('nd.profile', null);
   const profTxt = prof ? `<p class="hint">Son ayar: ${new Date(prof.date).toLocaleDateString('tr-TR')} · ${calibTemplatesCount()} kişisel şablon` +
     `${prof.fill ? ` · dolu baş ≥ ${prof.fill} tur` : ''}${prof.stemMin ? ` · sap ≥ ${prof.stemMin}` : ''}${prof.dotMax ? ` · nokta ≤ ${prof.dotMax}` : ''} · bekleme ${prof.delay} ms</p>` : '';
+  const share = Pay.shareState(store.get, store.set);
   d.innerHTML = `<form method="dialog" class="menu">
-    <h2>Uygulamayı yazınıza alıştıralım</h2>
+    <h2>${first ? 'Hoş geldiniz! Önce uygulamayı yazınıza alıştıralım' : 'Uygulamayı yazınıza alıştıralım'}</h2>
     <p>Örnek bir notanın işaretlerini (nota süreleri, kirişli gruplar, suslar, dokuz AEU arızası, ölçü rakamları, ölçü çizgileri)
     portede <b>tek tek</b>, her zamanki gibi yazacaksınız. Uygulama yazınızı ölçüp tanımayı size göre ayarlar ve
-    yanlış tanıdığı yazımlarınızı öğrenir. Yaklaşık <b>8–10 dakika</b> sürer; her şey bu cihazda kalır.</p>
+    yanlış tanıdığı yazımlarınızı öğrenir. Yaklaşık <b>8–10 dakika</b> sürer; ayarlar bu cihazda kalır.</p>
     ${profTxt}
+    <label class="check share"><input type="checkbox" id="calibShare"${Pay.hasConsent(share) ? ' checked' : ''}><span>${Pay.SHARE_LABEL}</span></label>
+    <details class="sharedetails"><summary>Ne gönderilir?</summary>${Pay.SHARE_DETAILS_HTML}<p class="hint">Katılımcı kodunuz: <b>${share.code}</b></p></details>
     <div class="buttons">
       ${prof ? '<button type="button" id="calibReset" class="danger">Ayarlarımı sıfırla</button>' : ''}
       ${first ? '<button type="button" id="calibNever">Bir daha sorma</button>' : ''}
       <button value="cancel">${first ? 'Şimdi değil' : 'Kapat'}</button>
       <button type="button" id="calibStart" class="primary">Başla</button>
     </div></form>`;
-  d.querySelector('#calibStart').onclick = () => { store.set('nd.calibAsked', true); d.close(); startCalib(); };
+  const shareBox = d.querySelector('#calibShare');
+  // izin yalnız kutuya dokunulunca değişir (varsayılan kapalı); geri almak da buradan
+  shareBox.onchange = () => { Pay.setConsent(store.get, store.set, shareBox.checked); if (shareBox.checked) flushShare(); };
+  d.querySelector('#calibStart').onclick = () => { store.set('nd.calibAsked', true); afterCalibIntro = null; d.close(); startCalib(); };
   const never = d.querySelector('#calibNever'); if (never) never.onclick = () => { store.set('nd.calibAsked', true); d.close(); };
   const reset = d.querySelector('#calibReset'); if (reset) reset.onclick = async () => {
     if (!(await ask({ title: 'Kişisel ayarlar sıfırlansın mı?', text: 'Kişisel ayarlar ve "Kendini tanıt" ile öğrenilen şablonlar silinecek.', ok: 'Sıfırla', danger: true }))) return;
@@ -3874,13 +3881,19 @@ function openCalibIntro(first = false) {
     settings.delay = 600; saveSettings();
     d.close(); toast('Kişisel ayarlar sıfırlandı');
   };
-  d.addEventListener('close', () => { if (first) store.set('nd.calibAsked', true); }, { once: true });
+  // ilk açılışta "Şimdi değil" denirse kısa tanıtım gösterilir
+  afterCalibIntro = first ? () => { if (!store.get(INTRO_KEY, false)) setTimeout(() => openIntro(false), 200); } : null;
+  d.addEventListener('close', () => {
+    if (first) store.set('nd.calibAsked', true);
+    const f = afterCalibIntro; afterCalibIntro = null; if (f) f();
+  }, { once: true });
   d.showModal();
 }
+let afterCalibIntro = null;
 function startCalib() {
   if (rhythm) stopRhythm();
   finalizeGroup(); saveNow();
-  calib = { stash: { doc, undo: undoStack, redo: redoStack }, idx: 0, strokes: [], erases: 0, undos: 0, results: [], firstOk: {}, wrong: [], learned: [] };
+  calib = { stash: { doc, undo: undoStack, redo: redoStack }, idx: 0, strokes: [], erases: 0, undos: 0, results: [], firstOk: {}, wrong: [], learned: [], samples: [] };
   const sys = doc.system;
   doc = newDoc(); doc.system = sys; undoStack = []; redoStack = []; pendingAcc = []; pendingGrace = [];
   let bar = byId('rhythmBar');
@@ -3936,8 +3949,10 @@ function calibAttempt(final) {
   }
   // örnek (geliştirici ölçümü için; Yazı toplama'dan dışa aktarılır)
   const all = store.get('nd.samples', []);
-  all.push({ kind: 'calib', label: item.id, strokes: calib.strokes, ok, final, got: describeResult(syms), zoom: settings.zoom, delay: settings.delay, system: doc.system, t: Date.now() });
+  const smp = { kind: 'calib', label: item.id, strokes: calib.strokes, ok, final, got: describeResult(syms), zoom: settings.zoom, delay: settings.delay, system: doc.system, t: Date.now() };
+  all.push(smp);
   store.set('nd.samples', all);
+  calib.samples.push(smp);
   if (final) calib.results.push({ item, strokes: calib.strokes, ok });
   return ok;
 }
@@ -3957,6 +3972,7 @@ function calibNext() {
 function stopCalib(withToast) {
   if (!calib) return;
   finalizeGroup();
+  if (withToast) shareCalib(calib, null, false); // yarıda bırakılsa da o ana kadarki örnekler (izin varsa)
   doc = calib.stash.doc; undoStack = calib.stash.undo; redoStack = calib.stash.redo; pendingAcc = [];
   calib = null;
   document.body.classList.remove('rhythm');
@@ -3970,6 +3986,7 @@ function finishCalib() {
   const prof = computeProfile(c.results, settings.delay);
   store.set('nd.profile', prof); setProfile(prof);
   settings.delay = prof.delay; saveSettings();
+  const shared = shareCalib(c, prof, true);
   stopCalib(false);
   const firstOk = Object.values(c.firstOk).filter(Boolean).length, total = CALIB_ITEMS.length;
   const lines = [];
@@ -3990,9 +4007,29 @@ function finishCalib() {
     <p><b>Size göre ayarlananlar</b></p><ul>${lines.map(l => `<li>${l}</li>`).join('')}</ul>
     ${learned.length ? `<p><b>Öğrenilen yazımlarınız:</b> ${learned.map(lname).join(', ')}</p>` : ''}
     <p class="hint">Ayarlar bu cihazda saklanır; ⋮ Menü → Kendini tanıt ile yeniden yapabilir ya da sıfırlayabilirsiniz.</p>
+    ${shared ? `<p class="hint">Örnekleriniz geliştiriciye anonim olarak gönderiliyor (kod ${shared}); internet yoksa bağlanınca gider. Teşekkürler!</p>` : ''}
     <div class="buttons"><button value="close" class="primary">Tamam</button></div></form>`;
   d.showModal();
 }
+// izin varsa bu turun örneklerini kuyruğa koy ve göndermeyi dene; dönüş: katılımcı kodu ya da null
+function shareCalib(c, prof, complete) {
+  const st = store.get(Pay.SHARE_KEY, null);
+  if (!Pay.hasConsent(st) || !c || !c.samples.length) return null;
+  const payload = Pay.buildCalibPayload({ samples: c.samples, firstOk: c.firstOk, total: CALIB_ITEMS.length, learned: c.learned, profile: prof, complete }, {
+    code: st.code, ua: navigator.userAgent, screen: { w: screen.width, h: screen.height, dpr: window.devicePixelRatio || 1 }, version: appVersion,
+  });
+  Pay.enqueue(store.get, store.set, payload);
+  flushShare();
+  return st.code;
+}
+let shareBusy = false;
+async function flushShare() {
+  if (shareBusy || !Pay.SHARE_URL || (typeof navigator !== 'undefined' && navigator.onLine === false)) return;
+  shareBusy = true;
+  try { await Pay.flushQueue(store.get, store.set, (u, o) => fetch(u, o)); } finally { shareBusy = false; }
+}
+window.addEventListener('online', () => flushShare());
+setTimeout(flushShare, 5000);
 $('calibBtn').onclick = () => { $('menu').close(); openCalibIntro(false); };
 
 // ---------- yazım kütüphanesi: eserlerdeki her yazım biçimi, gerçek portede, birçok kez ----------
@@ -4691,7 +4728,11 @@ updateUndoButtons();
 normalizeLayout();
 render();
 if (VERI_LINK) setTimeout(openVeri, 300);
-else if (!store.get('nd.seenHelp', false) && !store.get(INTRO_KEY, false)) { store.set('nd.seenHelp', true); setTimeout(() => openIntro(true), 400); }
+// ilk açılış: doğrudan "Kendini tanıt" (paylaşma izniyle); "Şimdi değil" denirse kısa tanıtım
+else if (!store.get('nd.seenHelp', false) && !store.get(INTRO_KEY, false)) {
+  store.set('nd.seenHelp', true);
+  setTimeout(() => { if (store.get('nd.calibAsked', false) || store.get('nd.profile', null)) openIntro(true); else openCalibIntro(true); }, 400);
+}
 // açılış ekranı: birden çok eser varsa Defter (en son düzenlenen önde, tek dokunuşla devam)
 else if (settings.startLibrary !== false && library.length > 1) openLibrary();
 
