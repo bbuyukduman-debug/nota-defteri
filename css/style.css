@@ -783,3 +783,68 @@ dialog.ipickdlg { background: var(--body); color: var(--chrome-text); }
 .pensound .penrow { display: flex; align-items: center; gap: 10px; margin: 6px 0 0 28px; }
 .pensound .penrow input[type=range] { flex: 1; min-width: 100px; }
 .pensound .penrow input:disabled { opacity: .45; }
+
+/* açılış ekranı: Ana Sayfa / Kütüphane / Şablonlar / Yardım (Yeni eser ekranıyla aynı dil) */
+dialog.homedlg { background: radial-gradient(120% 90% at 50% 0%, var(--chrome) 0%, var(--body) 70%); color: var(--chrome-text); }
+dialog.homedlg[open] { animation: newin .22s ease-out; }
+.homehead { gap: 18px; }
+.homelogo { flex: none; display: flex; align-items: center; }
+.homelogo img { width: auto; }
+.hometabs { flex: 1; display: flex; justify-content: center; gap: 6px; overflow-x: auto; scrollbar-width: none; }
+.hometabs::-webkit-scrollbar { display: none; }
+.hometabs button { flex: none; min-height: 44px; padding: 0 20px; border-radius: 999px; border: 1px solid var(--chrome-line); background: transparent; color: var(--chrome-muted); font: 500 16px system-ui, sans-serif; transition: background .2s, color .2s, border-color .2s; }
+.hometabs button.on { background: var(--chrome-text); color: var(--chrome); border-color: var(--chrome-text); }
+.homehead .icobtn { width: 44px; height: 44px; border: 0; border-radius: 999px; background: transparent; color: var(--chrome-text); display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.homehead .icobtn:hover { background: var(--hover); }
+.newsubcats { flex: none; display: flex; justify-content: center; gap: 6px; overflow-x: auto; scrollbar-width: none; padding: 2px 20px 0; }
+.newsubcats::-webkit-scrollbar { display: none; }
+.newsubcats button { min-height: 36px; font-size: 14px; }
+.libtools { display: flex; align-items: center; gap: 14px; padding: 6px 28px 6px; max-width: 1320px; width: 100%; box-sizing: border-box; margin: 0 auto; }
+.libtools[hidden], .homecta[hidden] { display: none; }
+.libtools .libsearch { flex: 0 1 460px; margin: 0; }
+.libsort { display: flex; gap: 6px; }
+.libsort button { min-height: 36px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--chrome-line); background: transparent; color: var(--chrome-muted); font: 14px system-ui, sans-serif; }
+.libsort button.on { background: var(--chrome-text); color: var(--chrome); border-color: var(--chrome-text); }
+.libcount { margin-left: auto; color: var(--chrome-muted); font-size: 14px; }
+.libscroll { padding: 14px 28px calc(20px + env(safe-area-inset-bottom)); }
+.liblist.homerow { display: grid; grid-template-columns: repeat(4, minmax(0, 300px)); justify-content: center; gap: 26px; max-width: none; align-items: start; padding-top: 4px; }
+.liblist.libgrid { grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 22px; max-width: 1320px; }
+/* eser kartı: nota kâğıdı gibi, Yeni eser kartlarının görünümünde */
+.wcard.libcard { --d: 0; position: relative; display: block; overflow: hidden; border: 0; border-radius: 22px; background: var(--paper); color: var(--ink); aspect-ratio: 300 / 430; box-shadow: 0 1px 0 rgba(255,255,255,.4) inset, 0 10px 26px rgba(40,30,10,.14), 0 2px 6px rgba(40,30,10,.08); }
+.libgrid .wcard.libcard { border-radius: 18px; }
+.wcard.libcard.current { box-shadow: 0 0 0 2px var(--accent), 0 12px 30px rgba(40,30,10,.18), 0 3px 8px rgba(40,30,10,.10); }
+.wcard .libopen { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.wcard .tplpaper { position: absolute; inset: 0 0 96px 0; padding: 5% 6% 0; display: flex; justify-content: center; overflow: hidden; -webkit-mask-image: linear-gradient(to bottom, #000 78%, transparent); mask-image: linear-gradient(to bottom, #000 78%, transparent); }
+.wcard .tplpaper svg { width: 100%; height: auto; max-height: 100%; color: var(--ink); overflow: visible; }
+.wcard .tplpaper .libpreview { height: auto; border: 0; background: transparent; }
+.wcard .tplinfo { padding: 40px 20px 14px; }
+.wcard .tplname { font-size: clamp(19px, 2.2vw, 27px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wcard .tplcount, .wcard .libsub { font: 500 13px system-ui, sans-serif; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wcard .libsub:empty { display: none; }
+.wcard .libbtns { position: absolute; right: 6px; bottom: 6px; padding: 0; opacity: 0; transition: opacity .2s; }
+.wcard:hover .libbtns, .wcard:focus-within .libbtns, .wcard.current .libbtns { opacity: 1; }
+@media (hover: none) { .wcard .libbtns { opacity: 1; } .wcard .tplinfo { padding-bottom: 44px; } }
+.wcard .libbadge { top: 12px; right: 12px; }
+.homecta { display: flex; justify-content: center; gap: 14px; padding: 8px 20px calc(16px + env(safe-area-inset-bottom)); }
+.homesec { min-height: 52px; padding: 0 30px; border-radius: 999px; border: 1px solid var(--chrome-line); background: transparent; color: var(--chrome-text); font: 500 17px system-ui, sans-serif; }
+.helpcards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 22px; max-width: 1200px; margin: 0 auto; padding-top: 18px; }
+.hcard { position: relative; text-align: left; display: flex; flex-direction: column; gap: 4px; min-height: 230px; padding: 92px 26px 22px; border: 0; border-radius: 22px; overflow: hidden; background: var(--paper); color: var(--ink); cursor: pointer; font: inherit; box-shadow: 0 1px 0 rgba(255,255,255,.4) inset, 0 10px 26px rgba(40,30,10,.14), 0 2px 6px rgba(40,30,10,.08); }
+.hcard:hover, .hcard:focus-visible { box-shadow: 0 0 0 2px var(--accent), 0 12px 30px rgba(40,30,10,.18); outline: none; }
+.hcard .hstaff { position: absolute; left: 0; top: 22px; width: 100%; height: 52px; }
+.hcard .hstaff line { stroke: var(--staff); stroke-opacity: .55; stroke-width: .8; }
+.hcard .hdesc { font: 15px/1.45 system-ui, sans-serif; color: var(--muted); }
+@media (max-width: 1000px) { .liblist.homerow { grid-template-columns: repeat(2, minmax(0, 300px)); } .helpcards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (max-width: 640px) { .homelogo img { height: 44px; } .hometabs button { padding: 0 12px; font-size: 14px; } .helpcards { grid-template-columns: 1fr; } .liblist.libgrid { grid-template-columns: 1fr 1fr; gap: 12px; } .libtools { flex-wrap: wrap; padding: 6px 14px; } .libscroll { padding: 12px 14px; } }
+@media (prefers-reduced-motion: reduce) { dialog.homedlg[open] { animation: none; } }
+#library[data-tab="home"] .libscroll { display: flex; flex-direction: column; }
+#library[data-tab="home"] .libhint { display: none; }
+#library[data-tab="home"] .liblist { margin: auto 0; padding-bottom: 3vh; }
+.libtools { max-width: 1376px; }
+.homelogo img { height: 72px; }
+.wcard .libbtns { top: 8px; bottom: auto; right: 8px; padding: 2px 4px; border-radius: 999px; background: color-mix(in srgb, var(--paper) 88%, transparent); box-shadow: 0 1px 4px rgba(40,30,10,.15); }
+.wcard .libbtns button { width: 34px; height: 34px; color: var(--muted); }
+.wcard .libbadge { right: auto; left: 12px; top: 12px; }
+.wcard.current .libbtns, .wcard .libbtns { opacity: 0; }
+.wcard:hover .libbtns, .wcard:focus-within .libbtns { opacity: 1; }
+@media (hover: none) { .wcard .libbtns, .wcard.current .libbtns { opacity: 1; } .wcard .tplinfo { padding-bottom: 14px; } }
+@media (max-width: 640px) { .homelogo img { height: 52px; } }
