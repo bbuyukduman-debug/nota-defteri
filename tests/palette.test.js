@@ -28,7 +28,7 @@ let r = applyMark(d, find('dyn', i => i.text === 'mf'), { staff: 0, x: 13.5 }, n
 check('nüans → alt yazı', d.symbols.at(-1), { id: 's10', type: 'text', staff: 0, x: 14, text: 'mf', place: 'below' });
 check('sonuç', r, { ok: true, id: 's10' });
 d = mk();
-applyMark(d, find('dyn', i => i.hair === 'dim'), { staff: 0, x: 10.2 }, nid(d));
+applyMark(d, find('dyn', i => i.hair === 'dim' && !i.line), { staff: 0, x: 10.2 }, nid(d));
 check('çatal', d.symbols.at(-1), { id: 's10', type: 'hairpin', staff: 0, x: 10, endX: 16, kind: 'dim', place: 'below' });
 d = mk();
 applyMark(d, find('tempo', i => i.text === '♩ = 88'), { staff: 0, x: 10 }, nid(d));

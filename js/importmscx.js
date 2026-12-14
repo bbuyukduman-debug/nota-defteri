@@ -55,10 +55,13 @@ function msDirection(el, firstTempo) {
     const hp = kid(el, 'HairPin');
     const n = 1;
     if (hp && kid(el, 'next')) {
-      const st = txt(hp, 'subtype') || '0';
-      return dirXml(txt(hp, 'placement') || 'below', `<wedge type="${st === '1' || st === '3' ? 'diminuendo' : 'crescendo'}" number="${n}"/>`);
+      const st = txt(hp, 'subtype') || '0', dim = st === '1' || st === '3';
+      // 2 / 3: cresc. / dim. çizgisi (sözcük + kesik çizgi)
+      if (st === '2' || st === '3') return `<direction placement="${txt(hp, 'placement') || 'below'}"><direction-type><words>${dim ? 'dim.' : 'cresc.'}</words></direction-type><direction-type><dashes type="start" number="${n}"/></direction-type></direction>`;
+      return dirXml(txt(hp, 'placement') || 'below', `<wedge type="${dim ? 'diminuendo' : 'crescendo'}" number="${n}"/>`);
     }
-    if (kid(el, 'prev')) return dirXml('below', `<wedge type="stop" number="${n}"/>`);
+    // bitiş öğesi türünü taşımaz: hem çatalı hem çizgiyi kapatır (hangisi açıksa)
+    if (kid(el, 'prev')) return dirXml('below', `<wedge type="stop" number="${n}"/>`) + dirXml('below', `<dashes type="stop" number="${n}"/>`);
   }
   return '';
 }

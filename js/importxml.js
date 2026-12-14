@@ -58,6 +58,7 @@ function harmonyText(el) {
   return chordTextFrom(h);
 }
 
+const lowerWord = t => t.toLowerCase().replace(/[.\s]+$/, '');
 function directionItems(el, atStart) {
   const out = [];
   const place = el.attrs.placement === 'below' ? 'below' : el.attrs.placement === 'above' ? 'above' : null;
@@ -86,6 +87,15 @@ function directionItems(el, atStart) {
     }
     const pd = kid(dt, 'pedal');
     if (pd) out.push({ pedal: pd.attrs.type });
+    const ds = kid(dt, 'dashes');
+    if (ds) { // cresc./dim. çizgisi: sözcük + kesik çizgi (MuseScore böyle yazar); bitişi çatal bitişi gibi
+      const ty = ds.attrs.type, w = words.length ? lowerWord(words[words.length - 1]) : '';
+      if (ty === 'stop') out.push({ wedge: 'stop', n: 'd' + (ds.attrs.number || '1'), place: place || 'below' });
+      else if (ty === 'start' && /^(cresc|crescendo|dim|decresc|diminuendo|decrescendo)$/.test(w)) {
+        words.pop();
+        out.push({ wedge: /^cresc/.test(w) ? 'cresc' : 'dim', line: true, n: 'd' + (ds.attrs.number || '1'), place: place || 'below' });
+      }
+    }
     const wg = kid(dt, 'wedge');
     if (wg) {
       const ty = wg.attrs.type;
@@ -427,7 +437,7 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
     const flushDirs = x => {
       for (const d of pendingDirs) {
         if (d.wedge === 'stop') { const h = wedgeOpen[d.n]; if (h) { h.endX = h.staff === line ? Math.max(h.x + 1, x) : h.x + 6; delete wedgeOpen[d.n]; } continue; }
-        if (d.wedge) { wedgeOpen[d.n] = place({ id: nid(), type: 'hairpin', staff: line, x, endX: x + 6, kind: d.wedge, place: d.place }); continue; }
+        if (d.wedge) { wedgeOpen[d.n] = place({ id: nid(), type: 'hairpin', staff: line, x, endX: x + 6, kind: d.wedge, place: d.place, ...(d.line ? { line: true } : {}) }); continue; }
         // 8va ve pedal bitişi son notanın ardından gelir: bitiş, sonraki notanın biraz solu
         const close = o => { if (o) o.endX = o.staff === line ? Math.max(o.x + 1, x - 1) : o.x + 6; };
         if (d.oct === 'stop') { close(octOpen[d.n]); delete octOpen[d.n]; continue; }

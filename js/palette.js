@@ -1,7 +1,7 @@
 // İşaret paleti: nüans, artikülasyon, tempo ve bölüm işaretleri dokunarak ya da sürüklenerek porteye konur.
 // Notalar, suslar ve arızalar kalemle yazılır; palet yalnızca işaretler içindir. Belge biçimi değişmez:
 // paletten konanlar mevcut 'text', 'hairpin' sembolleri ve notanın artic dizisidir.
-import { toggleArtic } from './model.js';
+import { toggleArtic, DYNAMICS } from './model.js';
 import { measureIndexAt, measureBounds } from './edit.js';
 import { ORN_AUX } from './accidentals.js';
 
@@ -11,7 +11,10 @@ const T = (text, place, extra = {}) => ({ kind: 'text', text, place, label: text
 
 export const PALETTE_TABS = [
   { id: 'dyn', label: 'Nüans', items: [
-    ...['pp', 'p', 'mp', 'mf', 'f', 'ff'].map(v => T(v, 'below', { dyn: true })),
+    // MuseScore Dinamikler paletinin tamamı: nüanslar, sonra cresc./dim. çizgileri ve çatallar
+    ...DYNAMICS.map(v => T(v, 'below', { dyn: true })),
+    { kind: 'hairpin', hair: 'cresc', line: true, place: 'below', label: 'cresc. - - -' },
+    { kind: 'hairpin', hair: 'dim', line: true, place: 'below', label: 'dim. - - -' },
     { kind: 'hairpin', hair: 'cresc', place: 'below', label: '< çatal' },
     { kind: 'hairpin', hair: 'dim', place: 'below', label: 'çatal >' },
     T('cresc.', 'below'), T('dim.', 'below'), T('espressivo', 'below'),
@@ -121,7 +124,8 @@ export function applyMark(doc, item, at, newId) {
     return { ok: true, id: s.id };
   }
   if (item.kind === 'hairpin') {
-    const s = { id: newId(), type: 'hairpin', staff: at.staff, x, endX: x + 6, kind: item.hair, place: item.place };
+    const s = { id: newId(), type: 'hairpin', staff: at.staff, x, endX: x + (item.line ? 8 : 6), kind: item.hair, place: item.place };
+    if (item.line) s.line = true;
     doc.symbols.push(s);
     return { ok: true, id: s.id };
   }

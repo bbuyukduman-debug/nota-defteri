@@ -1250,7 +1250,11 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         body += `<text class="${L.cls}" x="${f(tx)}" y="${f(geo.y)}"${L.anchor === 'middle' ? ' text-anchor="middle"' : ''}>${esc(L.shown != null ? L.shown : s.text)}</text>`;
       } else if (geo.type === 'hairpin') {
         const { x1, x2, y } = geo, o = 0.55;
-        body += s.kind === 'dim'
+        if (s.line) { // cresc. / dim. çizgisi: italik sözcük, ardından kesik çizgi
+          const word = s.kind === 'dim' ? 'dim.' : 'cresc.', tw = word.length * 0.57 + 0.4;
+          body += `<text class="stext i" x="${f(x1)}" y="${f(y + 0.45)}">${word}</text>` +
+            (x2 > x1 + tw + 0.3 ? `<line x1="${f(x1 + tw)}" y1="${f(y + 0.1)}" x2="${f(x2)}" y2="${f(y + 0.1)}" stroke="currentColor" stroke-width="0.1" stroke-dasharray="0.45 0.45"/>` : '');
+        } else body += s.kind === 'dim'
           ? `<path d="M${f(x1)} ${f(y - o)} L${f(x2)} ${f(y)} L${f(x1)} ${f(y + o)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`
           : `<path d="M${f(x2)} ${f(y - o)} L${f(x1)} ${f(y)} L${f(x2)} ${f(y + o)}" stroke="currentColor" stroke-width="0.1" fill="none"/>`;
         // seçiliyken iki uçta tutamaç (uçtan sürükleyince uzar/kısalır)
