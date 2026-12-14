@@ -2,7 +2,7 @@
 // ayraçlar, gruplu ölçü çizgileri, Do anahtarları; tek partili eserler değişmez.
 import { newDoc, keysigAt } from '../js/model.js';
 import { addPart, setHidden } from '../js/parts.js';
-import { renderSheet, zonesFor, layoutStaff, joinedStaves, SYS_H } from '../js/render.js';
+import { renderSheet, zonesFor, layoutStaff, joinedStaves, SYS_H, STAFF_TOP } from '../js/render.js';
 import { USER_CLEFS } from '../js/userclefs.js';
 
 let pass = 0, fail = 0;
@@ -93,11 +93,11 @@ function score() {
   check('gizli portenin çizimi boş', [r.staffSvgs[0], r.staffHeads[0]], ['', '']);
   check('geometrisi yine hesaplanır', !!r.layouts[0], true);
   const oy = k => (r.staffSvgs[k].match(/translate\(0 ([\d.]+)\)/) || [])[1];
-  check('viyola en üst satırda, piyano altında', [oy(1), oy(2), oy(3)], ['4.5', String(SYS_H + 4.5), String(2 * SYS_H + 4.5)]);
+  check('viyola en üst satırda, piyano altında', [oy(1), oy(2), oy(3)], [String(STAFF_TOP), String(SYS_H + STAFF_TOP), String(2 * SYS_H + STAFF_TOP)]);
   check('ölçü çizgileri görünen en üst portede de', r.staffSvgs[1].includes('data-id="bar1"'), true);
   check('ölçü numarası görünen en üst portede', r.staffSvgs[1].includes('class="mno"'), true);
   check('viyola ile piyano arasından ölçü çizgisi geçmez (grup yalnız viyola)', joinedStaves(d).slice(1), [false, true, false]);
-  check('başlangıç çizgisi görünen portelerde', /<line x1="0.5" y1="4.5" x2="0.5" y2="34.5"/.test(r.heads), true);
+  check('başlangıç çizgisi görünen portelerde', r.heads.includes(`<line x1="0.5" y1="${STAFF_TOP}" x2="0.5" y2="${2 * SYS_H + STAFF_TOP + 4}"`), true);
 }
 
 console.log(`\nçok partili çizim: ${pass} geçti, ${fail} kaldı`);
