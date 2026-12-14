@@ -422,6 +422,50 @@ function slantedBars(strokes) {
 }
 
 export function recognizeGroup(strokes, ctx) {
+  const r = recognizeGroupCore(strokes, ctx);
+  return accThenNote(strokes, ctx, r) || r;
+}
+
+/**
+ * Arızayı yazıp tanınmasını beklemeden hemen notayı yazan: arıza ile nota aynı gruba düşer ve arıza notanın
+ * parçası sanılır (dörtlük, sus, iki nota...). Grup yazılış sırasıyla ikiye bölünüp denenir: önce yazılan çizgiler
+ * tek başına arıza (notayı bekleyen), sonrakiler sağında nota veriyorsa arıza o notaya yazılır
+ * (Kendini tanıt T-U4F285 14.12: hızlı yazılan bakiye/büyük mücenneb bemolü ve natürel kayboluyordu).
+ */
+function accThenNote(strokes, ctx, whole) {
+  const n = strokes.length;
+  if (n < 2 || n > 14) return null;
+  // bütün grup zaten arızalı nota ya da (notası olan grupta) arıza verdiyse dokunma; yalnız arıza verdiyse
+  // notası arızanın içinde kaybolmuş olabilir: denenir
+  const onlyAcc = whole.ops.length === 1 && whole.ops[0].op === 'pendingAcc';
+  if (!onlyAcc && whole.ops.some(o => ['pendingAcc', 'setAcc', 'keysig', 'upgradeAcc', 'erase'].includes(o.op) ||
+    (o.op === 'addNotes' && o.notes.some(nt => nt.heads.some(h => h.acc))))) return null;
+  const gbox = bbox(strokes.flat());
+  if (ctx.zones && gbox.cx < ctx.zones.musicStart) return null;
+  let best = null;
+  for (let k = 1; k <= Math.min(6, n - 1); k++) {
+    const pre = strokes.slice(0, k), post = strokes.slice(k);
+    const pb = bbox(pre.flat()), qb = bbox(post.flat());
+    // arıza notanın solundadır
+    if (pb.cx > qb.minX + 0.3 || pb.maxX > qb.maxX) continue;
+    // bütün grup arıza diyorsa nota arızanın sağında, ondan ayrı olmalı (natürelin bir parçası birlik nota sanılmasın)
+    if (onlyAcc && qb.minX < pb.maxX - 0.1) continue;
+    const ra = recognizeGroupCore(pre, ctx);
+    if (ra.ops.length !== 1 || ra.ops[0].op !== 'pendingAcc') continue;
+    const rn = recognizeGroupCore(post, ctx);
+    const add = rn.ops.find(o => o.op === 'addNotes');
+    if (!add || rn.ops.some(o => o.op === 'pendingAcc' || o.op === 'erase')) continue;
+    const a = ra.ops[0], pending = [{ x: a.x, y: a.y, acc: a.acc, ink: inkOf(pre) }];
+    const notes = add.notes.map(nt => ({ ...nt, heads: nt.heads.map(h => ({ ...h })) }));
+    applyPending(notes, pending);
+    if (pending.length) continue; // arıza hiçbir başa yazılamadı
+    // en çok çizgiyi arızaya veren bölme (arızanın bütün çizgileri)
+    best = { ops: rn.ops.map(o => o === add ? { ...add, notes, beams: (add.beams || []).map(g => g.map(x => notes[add.notes.indexOf(x)])) } : o), label: `${rn.label} (${ra.label.replace(/ \(.*\)$/, '')})` };
+  }
+  return best;
+}
+
+function recognizeGroupCore(strokes, ctx) {
   const pd = ctx.pd;
   const all = strokes.flat();
   if (all.length === 0) return { ops: [], label: '' };

@@ -21,5 +21,11 @@ assert.strictEqual(run(ink.profileA, a98), '9/8');
 assert.strictEqual(run(ink.profileB, bh), '1/2');
 // iki hamlede yazılmış tek nokta çift nokta değildir
 assert.strictEqual(run(ink.profileB, b8d), '1/8.');
+// arıza tanınmasını beklemeden hemen yazılan nota (arıza ile nota tek grupta; yazım kütüphanesi 13.12): arıza notaya yazılır
 setProfile(null);
+const accOf = s => replay(s, pd, true).filter(x => x.type === 'note').map(x => DN[x.dur] + ' ' + x.heads.map(h => h.acc).join('/')).join(' ');
+const [hFlat, hB8, hB8h] = ink.hizli;
+assert.strictEqual(accOf(hFlat), '1/4 flat');
+assert.strictEqual(accOf(hB8), '1/4 b8');
+assert.strictEqual(accOf(hB8h), '1/2 b8');
 console.log('tanit1214 testleri geçti');
