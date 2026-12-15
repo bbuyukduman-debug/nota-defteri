@@ -125,7 +125,9 @@ const f = n => Math.round(n * 1000) / 1000;
 const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 
 // ---------- geometri ----------
-function stemDirFor(ps) {
+function stemDirFor(ps, twoLine = false) {
+  // usûl portesi (iki çizgi): üst çizgi (düm) sapı yukarı, alt çizgi (tek, te, ke) sapı aşağı
+  if (twoLine) return Math.max(...ps) + Math.min(...ps) >= 8 ? 'up' : 'down';
   const max = Math.max(...ps), min = Math.min(...ps);
   return (max - 4) > (4 - min) ? 'down' : (max - 4) === (4 - min) ? (max >= 4 ? 'down' : 'up') : 'up';
 }
@@ -163,8 +165,8 @@ export function dropRedundantStems(doc) {
     if (vd.has(n.id)) auto = vd.get(n.id);
     else if (grp && grp.length >= 2) {
       const ps = grp.flatMap(g => g.heads.map(h => h.p));
-      auto = (Math.max(...ps) - 4) > (4 - Math.min(...ps)) ? 'down' : 'up';
-    } else auto = stemDirFor(n.heads.map(h => h.p));
+      auto = (doc.staves[n.staff] || {}).lines === 2 ? stemDirFor(ps, true) : (Math.max(...ps) - 4) > (4 - Math.min(...ps)) ? 'down' : 'up';
+    } else auto = stemDirFor(n.heads.map(h => h.p), (doc.staves[n.staff] || {}).lines === 2);
     if (n.stem === auto) delete n.stem;
   }
   return doc;
@@ -189,7 +191,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
   for (const n0 of notes) {
     const n = xoff.has(n0.id) ? { ...n0, x: n0.x + xoff.get(n0.id) } : n0;
     const ps = n.heads.map(h => h.p);
-    const dir = n.stem === 'up' || n.stem === 'down' ? n.stem : vdir.get(n.id) || stemDirFor(ps); // elle çevrilmişse o yön
+    const dir = n.stem === 'up' || n.stem === 'down' ? n.stem : vdir.get(n.id) || stemDirFor(ps, (doc.staves[staffIndex] || {}).lines === 2); // elle çevrilmişse o yön
     const sorted = n.heads.slice().sort((a, b) => a.p - b.p);
     // ikili aralıktaki başları sapın öbür yanına kaydır
     const heads = [];
