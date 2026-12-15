@@ -15,7 +15,7 @@ for (const aspect of [0.6, 1.4, 2.4]) {
     try { p = templatePreview(t, aspect); } catch (e) { check(`${t.name} (${aspect}): çizilir`, e.message, true); continue; }
     check(`${t.name} (${aspect}): en az bir sistem`, p.systems >= 1, true);
     // ilk sistemde her porte beş çizgi
-    check(`${t.name} (${aspect}): porte çizgileri`, count(p.svg, /class="staffline"/g) >= t.staves.length * 5, true);
+    check(`${t.name} (${aspect}): porte çizgileri`, count(p.svg, /class="staffline"/g) >= t.staves.reduce((a, s) => a + (s.lines || 5), 0), true);
     // çok partilide parti adları (ilk sistemde tam adla)
     const named = t.parts.filter(q => q.name);
     if (named.length) check(`${t.name} (${aspect}): parti adları`, named.every(q => p.svg.includes(`>${q.name.replace(/&/g, '&amp;')}<`)), true);

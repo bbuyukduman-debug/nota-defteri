@@ -44,6 +44,9 @@ for (const [cat, names] of LIST) for (const name of names) {
   out.push({ cat, name, parts, staves: doc.staves, groups: doc.groups, keysigs });
   if (warnings.length) console.log(name + ': ' + warnings.join(' '));
 }
+// elle eklenen şablonlar (MuseScore dosyasından gelmez)
+// usûl yazımı: vurmalı anahtarı, iki çizgili porte; düm üst çizgide (sap yukarı), tek/te/ke alt çizgide (sap aşağı)
+out.push({ cat: 'Türk Müziği', name: 'Usûl Yazımı', parts: [{ id: 'p1', instr: 'usul', name: '', abbr: '' }], staves: [{ clef: 'perc', part: 'p1', lines: 2 }], groups: [], keysigs: [] });
 
 const body = out.map(t => '  ' + JSON.stringify(t)).join(',\n');
 writeFileSync(new URL('../js/scoretemplates.js', import.meta.url), `// Yeni eser → Şablondan: hazır partisyon kadroları (kullanıcının MuseScore şablonlarından).

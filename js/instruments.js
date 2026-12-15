@@ -96,6 +96,8 @@ export const INSTRUMENTS = [
   { id: 'men', family: 'voice', name: 'Erkek', abbr: 'E.', clefs: ['bass'], program: 52, range: R(40, 69) },
   { id: 'kazoo', family: 'voice', name: 'Kazoo', abbr: 'Kz.', clefs: ['treble'], program: 65, range: R(55, 84) },
   // Türk mûsikîsi çalgıları: ahenk göçürmesi yapılmaz, yazıldığı gibi çalınır
+  // usûl yazımı: iki çizgili porte; üst çizgi düm (alçak, sap yukarı), alt çizgi tek/te/ke (tiz, sap aşağı). high = üst çizginin tuşu
+  { id: 'usul', family: 'turkish', name: 'Usûl (düm-tek)', abbr: 'Usûl', clefs: ['perc'], lines: 2, unpitched: true, drum: 50, high: 41 },
   { id: 'ney', family: 'turkish', name: 'Ney', abbr: 'Ney', clefs: ['treble'], program: 73, range: R(59, 91) },
   { id: 'kemence', family: 'turkish', name: 'Kemençe', abbr: 'Kmç.', clefs: ['treble'], program: 110, range: R(59, 88) },
   { id: 'tanbur', family: 'turkish', name: 'Tanbur', abbr: 'Tnb.', clefs: ['treble'], program: 105, range: R(43, 81) },
