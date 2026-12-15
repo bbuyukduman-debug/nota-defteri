@@ -1,13 +1,13 @@
 // Yeni eser → Şablondan: katalog tutarlılığı ve şablondan açılan eserin yapısı.
 import { SCORE_TEMPLATES, TEMPLATE_CATS, applyTemplate } from '../js/scoretemplates.js';
 import { newDoc, migrate, isMultiDoc, isHeaderKeysig } from '../js/model.js';
-import { INSTRUMENTS } from '../js/instruments.js';
-import { renderSheet } from '../js/render.js';
+import { INSTRUMENTS, drumKey } from '../js/instruments.js';
+import { renderSheet, layoutStaff } from '../js/render.js';
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
 
-check('14 şablon', SCORE_TEMPLATES.length, 14);
-check('kategoriler', TEMPLATE_CATS, ['Genel', 'Oda Müziği', 'Koral', 'Orkestral']);
+check('15 şablon', SCORE_TEMPLATES.length, 15);
+check('kategoriler', TEMPLATE_CATS, ['Genel', 'Oda Müziği', 'Koral', 'Orkestral', 'Türk Müziği']);
 const ids = new Set(INSTRUMENTS.map(i => i.id).concat('melodi'));
 for (const t of SCORE_TEMPLATES) {
   const pids = t.parts.map(p => p.id);
@@ -40,6 +40,21 @@ const kapali = SCORE_TEMPLATES.find(t => t.name === 'SATB Kapalı Partisyon');
 check('kapalı partisyon: iki parti, porte başına iki ses', kapali.parts.map(p => [p.instr, p.name, p.abbr]), [['women', 'Soprano, Alto', 'S. A.'], ['men', 'Tenor, Bas', 'T. B.']]);
 check('kapalı partisyon: sol ve fa anahtarı', kapali.staves.map(s => s.clef), ['treble', 'bass']);
 check('kapalı partisyon SATB ile SATB+Piyano arasında', SCORE_TEMPLATES.filter(t => t.cat === 'Koral').map(t => t.name), ['SATB', 'SATB Kapalı Partisyon', 'SATB+Piyano']);
+
+// Usûl yazımı: vurmalı anahtarı, iki çizgi; üst çizgi (düm) sapı yukarı, alt çizgi (tek) sapı aşağı
+{
+  const t = SCORE_TEMPLATES.find(q => q.name === 'Usûl Yazımı');
+  check('usûl şablonu: perc anahtarı, 2 çizgi', [t.staves.length, t.staves[0].clef, t.staves[0].lines], [1, 'perc', 2]);
+  const d = applyTemplate(newDoc('scroll'), t);
+  const mk = (id, p, x) => ({ id, type: 'note', staff: 0, x, dur: 'q', heads: [{ p, d: 38 - p }] });
+  d.symbols.push(mk('a', 2, 6), mk('b', 6, 8));
+  const svg = renderSheet(d, 60).svg;
+  const g = layoutStaff(d, 0).geoms;
+  check('usûl: sap yönleri (üst yukarı, alt aşağı)', [g.get('a').dir, g.get('b').dir], ['up', 'down']);
+  check('usûl: iki porte çizgisi', (svg.match(/class="staffline"/g) || []).length, 2);
+  check('usûl: düm yüksek tuş değil, tek farklı ses', drumKey('usul', 36) !== drumKey('usul', 32), true);
+  check('usûl: üst çizgi düm (alçak tom)', drumKey('usul', 36) < drumKey('usul', 32), true);
+}
 
 console.log(`${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

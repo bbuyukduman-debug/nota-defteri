@@ -62,7 +62,7 @@ export function templateMeta(t) {
   const np = t.parts.length, ns = t.staves.length;
   const count = np > 1 ? `${np} parti · ${ns} porte` : ns > 1 ? `${ns} porte` : 'Tek porte';
   const names = t.parts.map(p => p.name).filter(Boolean);
-  const list = names.length ? names.join(' · ') : t.staves[0].clef === 'bass' ? 'Fa anahtarlı boş porte' : 'Sol anahtarlı boş porte: melodi, şarkı, saz eseri';
+  const list = names.length ? names.join(' · ') : t.staves[0].clef === 'perc' ? 'Vurmalı anahtarlı, iki çizgili boş porte: düm üst çizgiye, tek/te/ke alt çizgiye' : t.staves[0].clef === 'bass' ? 'Fa anahtarlı boş porte' : 'Sol anahtarlı boş porte: melodi, şarkı, saz eseri';
   return { count, list };
 }
 
