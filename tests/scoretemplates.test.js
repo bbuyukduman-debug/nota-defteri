@@ -47,7 +47,7 @@ check('kapalı partisyon SATB ile SATB+Piyano arasında', SCORE_TEMPLATES.filter
   check('usûl şablonu: perc anahtarı, 2 çizgi', [t.staves.length, t.staves[0].clef, t.staves[0].lines], [1, 'perc', 2]);
   const d = applyTemplate(newDoc('scroll'), t);
   const mk = (id, p, x) => ({ id, type: 'note', staff: 0, x, dur: 'q', heads: [{ p, d: 38 - p }] });
-  d.symbols.push(mk('a', 2, 6), mk('b', 6, 8));
+  d.symbols.push(mk('a', 6, 6), mk('b', 2, 8));
   const svg = renderSheet(d, 60).svg;
   const g = layoutStaff(d, 0).geoms;
   check('usûl: sap yönleri (üst yukarı, alt aşağı)', [g.get('a').dir, g.get('b').dir], ['up', 'down']);
