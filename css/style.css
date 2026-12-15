@@ -79,8 +79,9 @@ button { font: inherit; cursor: pointer; }
 .toolbar [data-icon] { display: inline-flex; }
 .tb-left { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 8px; }
 .tb-right { flex: 1 1 0; display: flex; align-items: center; justify-content: flex-end; gap: 2px; }
-.tb-icon { width: 42px; height: 42px; border-radius: var(--radius); display: inline-flex; align-items: center; justify-content: center; flex: none; }
-.tb-icon:hover, .tb-tools button:hover { background: var(--hover); }
+.tb-icon { width: 42px; height: 42px; border-radius: var(--radius); display: inline-flex; align-items: center; justify-content: center; flex: none; transition: transform .1s ease, background .15s; }
+.tb-icon:hover { background: var(--hover); transform: scale(0.97); }
+.tb-icon:active { transform: scale(0.94); }
 .tb-icon:disabled { opacity: .35; background: transparent; }
 #libBtn { border: 1px solid var(--chrome-line); background: var(--chrome-3); }
 #lockBtn.on { color: var(--accent); background: var(--hover); }
@@ -161,8 +162,31 @@ body::before { background: var(--paper-edge, none); }
 :is(#svg, #msvg, #hsvg, .printsvg) .lyricline { stroke: currentColor; stroke-width: 0.09; }
 :is(#svg, #msvg, #hsvg, .printsvg) .navtext { font-family: Georgia, "Times New Roman", serif; font-style: italic; font-weight: 700; font-size: 1.35px; fill: currentColor; }
 :is(#svg, #msvg, #hsvg, .printsvg) .timesig { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 2.6px; fill: currentColor; }
-:is(#svg, #msvg, #hsvg, .printsvg) .sym.selected, :is(#svg, #msvg, #hsvg, .printsvg) .clef.selected { color: var(--select); }
+:is(#svg, #msvg, #hsvg, .printsvg) .sym.selected, :is(#svg, #msvg, #hsvg, .printsvg) .clef.selected { color: var(--select); transition: color .2s; }
+
+/* Çalan nota vurgusu (Cline değişikliği yanlışlıkla silmişti) */
 :is(#svg, #msvg, #hsvg, .printsvg) .sym.playing { color: var(--play); }
+
+/* Seçili eleman için hafif arka plan vurgusu */
+:is(#svg, #msvg, #hsvg, .printsvg) .sym.selected, :is(#svg, #msvg, #hsvg, .printsvg) .clef.selected { 
+  filter: drop-shadow(0 0 2px var(--select)); 
+}
+
+/* Loading skeleton states */
+.loading .staffline { stroke-width: 0.03; stroke-opacity: .3; }
+.loading .inkline { stroke-opacity: .2; }
+.loading .headbg { fill: var(--paper) !important; mix-blend-mode: normal; }
+
+/* Skeleton spinner için temel */
+.skeleton { 
+  background: linear-gradient(90deg, var(--chrome-3) 25%, var(--chrome-2) 50%, var(--chrome-3) 75%);
+  background-size: 200% 100%; 
+  animation: shimmer 1.5s infinite; 
+}
+@keyframes shimmer { 
+  0% { background-position: 200% 0; } 
+  100% { background-position: -200% 0; } 
+}
 :is(#svg, #msvg, #hsvg) .mcheck { pointer-events: none; }
 :is(#svg, #msvg, #hsvg) .mguide { pointer-events: none; fill: none; stroke: var(--select); stroke-width: 0.08; stroke-dasharray: 0.35 0.3; opacity: .45; }
 .printsvg .mguide { display: none; }
@@ -180,8 +204,12 @@ body::before { background: var(--paper-edge, none); }
 .addrow { padding: 8px 16px 160px; text-align: left; position: sticky; left: 0; width: min(100%, 100vw); }
 .addrow button { border: 1px dashed var(--muted-line); background: transparent; color: var(--muted); border-radius: 8px; padding: 10px 18px; }
 
-#barCommit { position: fixed; right: 16px; bottom: 16px; z-index: 25; padding: 12px 20px; border-radius: 999px; border: 0; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700; box-shadow: var(--shadow); }
+#barCommit { position: fixed; right: 16px; bottom: 16px; z-index: 25; padding: 12px 20px; border-radius: 999px; border: 0; background: var(--accent); color: var(--on-accent); font-size: 17px; font-weight: 700; box-shadow: var(--shadow); transition: transform .1s ease; }
 #barCommit[hidden] { display: none; }
+#barCommit:active { transform: scale(0.97); }
+
+/* Skeleton loading state for commit button */
+#barCommit.loading { pointer-events: none; opacity: .8; }
 .toast {
   position: fixed; left: 50%; top: 64px; transform: translateX(-50%) translateY(-10px);
   background: var(--chrome-text); color: var(--chrome); padding: 10px 18px; border-radius: 999px;
@@ -217,7 +245,10 @@ body::before { background: var(--paper-edge, none); }
 .editor button {
   min-width: 46px; height: 42px; border-radius: var(--radius); border: 1px solid var(--chrome-line);
   background: transparent; color: inherit; font-size: 16px; padding: 0 10px;
+  transition: transform .1s ease;
 }
+.editor button:hover { transform: scale(0.98); }
+.editor button:active { transform: scale(0.95); }
 .editor button.on { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 .editor button.danger, .menu button.danger { color: var(--bad); }
 .editor .info { text-align: center; font-size: 13px; opacity: .7; }
@@ -233,7 +264,14 @@ dialog::backdrop { background: rgba(20,16,10,.42); }
    kalmasın: temanın renklerini alsın. :where sıfır özgüllükte; kendi stili olan düğmeler bunu ezer. */
 :where(dialog) :where(button) { background: var(--chrome-2); color: inherit; border: 1px solid var(--line); border-radius: 8px; }
 :where(dialog) :where(button:hover) { background: var(--chrome-3); }
-:where(dialog) :where(button.on, button[aria-pressed="true"]) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
+:where(dialog) :where(button.on, button[aria-pressed="true"]) { background: var(--accent); color: var(--on-accent); border-color: var(--accent); transition: background .2s, color .2s; }
+
+/* Dialog show/hide animasyonu */
+dialog[open] { animation: dialogIn .2s ease forwards; }
+dialog:not([open]) { animation: dialogOut .2s ease forwards; }
+
+@keyframes dialogIn { from { opacity: 0; transform: scale(0.96); } to { opacity: 1; transform: scale(1); } }
+@keyframes dialogOut { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(0.96); } }
 :where(dialog) :where(input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]), textarea) { background: var(--chrome-3); color: inherit; border: 1px solid var(--line); border-radius: 6px; }
 .menu { padding: 20px; display: flex; flex-direction: column; gap: 14px; }
 .menu h2 { margin: 0; font-size: 20px; }
