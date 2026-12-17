@@ -153,7 +153,11 @@ export function relabelRehearsals(doc) {
 
 /** Notanın süslemesini koyar (null: kaldırır). Yardımcı ses arızaları yeni süslemede yeri olanlarla kalır. */
 function setOrn(n, orn) {
-  if (!orn) { delete n.orn; delete n.ornAcc; return; }
+  if (!orn) {
+    delete n.orn; delete n.ornAcc;
+    if (n.markOff) { delete n.markOff.orn; if (!Object.keys(n.markOff).length) delete n.markOff; }
+    return;
+  }
   n.orn = orn;
   if (n.ornAcc) {
     const oa = {};

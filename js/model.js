@@ -117,6 +117,7 @@ export function toggleArtic(n, kind, on) {
   if (on) cur.add(kind); else cur.delete(kind);
   const arr = ARTICS.filter(k => cur.has(k));
   if (arr.length) n.artic = arr; else delete n.artic;
+  if (n.markOff) { for (const k of Object.keys(n.markOff)) if (k !== 'orn' && !arr.includes(k)) delete n.markOff[k]; if (!Object.keys(n.markOff).length) delete n.markOff; }
   return n;
 }
 

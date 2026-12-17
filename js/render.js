@@ -355,8 +355,8 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       let minY = g.top - 0.5, maxY = g.bot + 0.5;
       if (s.orn) {
         minY = Math.min(minY, ornTop(g) - 0.65);
-        const w = ORN_W[s.orn] || 1.6, y = ornY(g);
-        g.ornBox = { minX: s.x - w / 2, maxX: s.x + w / 2, minY: y - ornH(s)[0], maxY: y + ornH(s)[1] + 0.05 };
+        const w = ORN_W[s.orn] || 1.6, y = ornY(g), ox = s.x + markOff(s, 'orn')[0];
+        g.ornBox = { minX: ox - w / 2, maxX: ox + w / 2, minY: y - ornH(s)[0], maxY: y + ornH(s)[1] + 0.05 };
         g.ornAccPos = ornAccPos(g);
       }
       if (s.arp && g.heads.length > 1) { // arpej: akorun (ve arızalarının) solunda dalgalı dikey çizgi
@@ -364,7 +364,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
         g.arp = { x: ax, y1: g.top - 0.4, y2: g.bot + 0.4 };
         minX = ax - 0.4;
       }
-      for (const m of articMarks(g)) { minY = Math.min(minY, m.y1); maxY = Math.max(maxY, m.y2); if (m.kind === 'fermata') { minX = Math.min(minX, s.x - 1.1); maxX = Math.max(maxX, s.x + 1.1); } }
+      for (const m of articMarks(g)) { minY = Math.min(minY, m.y1); maxY = Math.max(maxY, m.y2); if (m.kind === 'fermata' || m.dx) { minX = Math.min(minX, m.x - 1.1); maxX = Math.max(maxX, m.x + 1.1); } }
       // arıza glifleri baştan yukarı taşar (bemol ailesi ~1,9 aralık, diğerleri ~1,4)
       for (const a of g.accPos || []) {
         const flatFam = ['flat', 'b1', 'b4', 'b8'].includes(a.acc);
@@ -548,6 +548,8 @@ function placeTexts(syms, geoms, tuplets) {
     }
   }
   function setGeom(it, box, base) {
+    const dy = it.s.dy || 0; // Seç modunda elle yukarı/aşağı taşınmışsa kendiliğinden yerinden o kadar kayar
+    if (dy) { box = { ...box, minY: box.minY + dy, maxY: box.maxY + dy }; base += dy; }
     if (it.hair) geoms.set(it.s.id, { type: it.s.type, sym: it.s, x1: it.x1, x2: it.x2, y: (box.minY + box.maxY) / 2, box });
     else geoms.set(it.s.id, { type: 'text', sym: it.s, look: it.L, y: base - (it.below ? 0.15 * it.L.fs : 0.12), box });
   }
@@ -562,7 +564,9 @@ function placeTexts(syms, geoms, tuplets) {
 const ORN_H = { trill: [1.53, 0], mordent: [0.99, 0], mordentLower: [1.26, 0.31], turn: [0.93, 0] };
 const ornH = s => ORN_H[s.orn] || [1, 0];
 /** Süsleme işaretinin taban çizgisi (portenin ve notanın üstünde) */
-function ornY(g) {
+function ornY(g) { return ornYAuto(g) + markOff(g.sym, 'orn')[1]; }
+/** Elle kaydırılmamış yeri: öteki işaretler (fermata, yay) buna göre dizilir, taşınan süsleme onları itmez */
+function ornYAuto(g) {
   let top = g.hasStem && g.dir === 'up' ? g.tip : g.top;
   for (const m of articNear(g)) if (m.above) top = Math.min(top, m.y1 - 0.2);
   // alt komşunun arızası işaretle nota arasına girer: işaret o kadar yukarı çıkar
@@ -573,7 +577,7 @@ function ornY(g) {
  *  Döner: [{ slot, acc, x (glifin sol kenarı), y (perde çizgisi) }] */
 export function ornAccPos(g) {
   const s = g.sym, a = ornAccs(s), base = ornY(g), out = [];
-  const at = (slot, y) => out.push({ slot, acc: a[slot], x: s.x - ORN_ACC_K * ACCS[a[slot]].w / 2, y });
+  const at = (slot, y) => out.push({ slot, acc: a[slot], x: s.x + markOff(s, 'orn')[0] - ORN_ACC_K * ACCS[a[slot]].w / 2, y });
   const [hu, hd] = ornH(s);
   if (a.up) at('up', base - hu - 0.18 - ORN_ACC_K * accExtent(a.up).below);
   if (a.down) at('down', base + hd + 0.2 + ORN_ACC_K * accExtent(a.down).above);
@@ -582,7 +586,7 @@ export function ornAccPos(g) {
 /** Süslemenin (üst arızası dahil) en üst noktası */
 function ornTop(g) {
   const up = ornAccs(g.sym).up;
-  return ornY(g) - ornH(g.sym)[0] - (up ? 0.18 + ORN_ACC_K * (accExtent(up).above + accExtent(up).below) : 0);
+  return ornYAuto(g) - ornH(g.sym)[0] - (up ? 0.18 + ORN_ACC_K * (accExtent(up).above + accExtent(up).below) : 0);
 }
 
 /**
@@ -590,7 +594,18 @@ function ornTop(g) {
  * fermata her zaman üstte. Baştan dışa sıra: tenuto, staccato, aksan, fermata. Porte içine düşen nokta ve
  * çizgi aralığa oturur; aksan portenin dışına çıkar. Döner: [{ kind, x, y, above, y1, y2 }] (y1..y2 dikey kapsam)
  */
+/** Elle taşınmış işaretin kayması [dx, dy] (porte aralığı): n.markOff[artikülasyon | 'orn'] */
+export const markOff = (s, k) => (s.markOff && s.markOff[k]) || [0, 0];
+
 export function articMarks(g) {
+  const out = articMarksAuto(g), mo = g.sym.markOff;
+  if (mo) for (const m of out) {
+    const o = mo[m.kind];
+    if (o) { m.x += o[0]; m.y += o[1]; m.y1 += o[1]; m.y2 += o[1]; m.dx = o[0]; }
+  }
+  return out;
+}
+function articMarksAuto(g) {
   const s = g.sym, list = s.artic || [];
   if (!list.length) return [];
   const out = articNear(g);
@@ -1201,7 +1216,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         // süsleme işareti: notanın (sap yukarıysa sap ucunun) üstünde
         if (s.orn && ORN_GLYPHS[s.orn]) {
           const w = ORN_W[s.orn];
-          body += `<path transform="translate(${f(s.x - w / 2)} ${f(ornY(geo))}) scale(0.004 -0.004)" d="${ORN_GLYPHS[s.orn]}" fill="currentColor"/>`;
+          body += `<path transform="translate(${f(s.x + markOff(s, 'orn')[0] - w / 2)} ${f(ornY(geo))}) scale(0.004 -0.004)" d="${ORN_GLYPHS[s.orn]}" fill="currentColor"/>`;
           for (const a of ornAccPos(geo)) body += `<g transform="translate(${f(a.x)} ${f(a.y)}) scale(${ORN_ACC_K})">${glyphSvg(a.acc, 0, 0)}</g>`;
         }
         for (const m of articMarks(geo)) body += articSvg(m);
