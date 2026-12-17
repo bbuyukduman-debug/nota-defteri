@@ -2,9 +2,10 @@
 // önceki tanımaların (geri alınanlar çıkarılarak) el yazısı geometrisindeki notalarıyla bağlam kurularak tanınır.
 // Kullanım: node tools/reclog-replay.mjs tanima-kaydi-*.json [--since=<ms>] [--diff] [--only=i,j,...]
 //   --tpl=<yazim-kutuphanesi-*.json>: kişisel şablonlar
+//   --profile=<kendini-tanit-*.json>: kişisel ayar (sap/dolu baş eşikleri)
 //   --diff: yalnız kayıttakinden farklı sonuçları yazar
 import fs from 'node:fs';
-import { recognizeGroup, createPDollar, applyPending } from '../js/recognizer.js';
+import { recognizeGroup, createPDollar, applyPending, setProfile } from '../js/recognizer.js';
 
 const file = process.argv[2];
 const arg = k => (process.argv.find(a => a.startsWith(`--${k}=`)) || '').slice(k.length + 3);
@@ -15,6 +16,9 @@ const only = arg('only') ? new Set(arg('only').split(',').map(Number)) : null;
 const DIFF = process.argv.includes('--diff');
 // --tpl=<yazim-kutuphanesi-*.json>: o dosyadaki kişisel şablonlarla (uygulamadaki gibi; kayıtta yalnız sayıları var)
 const tplFile = arg('tpl');
+// --profile=<dosya>: kişisel ayar (Kendini tanıt / yazım kütüphanesi dosyasındaki profile; uygulamadaki gibi sap/dolu baş eşikleri)
+const profFile = arg('profile');
+if (profFile) setProfile(JSON.parse(fs.readFileSync(profFile, 'utf8')).profile || null);
 const pd = createPDollar(tplFile ? JSON.parse(fs.readFileSync(tplFile, 'utf8')).templates || [] : []);
 const DUR = ['q', '8', '16', '32'];
 const opStr = o => o.op + (o.acc ? ':' + o.acc : '') + (o.notes ? ':' + o.notes.map(n => n.dur + n.heads.map(h => h.p + (h.acc || '')).join('+')).join(' ') : '') + (o.symbol ? ':' + o.symbol.type : '');
@@ -69,7 +73,7 @@ export function replayLog(log, { since = 0, onRec } = {}) {
     for (const o of r.ops) {
       if (o.op === 'pendingAcc') pending.push({ x: o.x, y: o.y, acc: o.acc });
     }
-    if (onRec) onRec(i, e, r);
+    if (onRec) onRec(i, e, r, ctx, strokes);
     n++;
     // bağlam için kayıttaki sonuç: yeni notalar mürekkep x'lerinden (aynı sayıdaysa), yoksa yeni tanımadan
     const newNotes = (e.targets || []).filter(t => !t.was && t.now && t.now.type === 'note');

@@ -685,6 +685,12 @@ function shiftRow(doc, staff, x, d) {
   }
 }
 
+/** Yazılmakta olan ölçüye yer aç: verilen satırlarda x'ten (dahil) sonraki her şeyi d kadar sağa kaydır
+ *  (StaffPad'deki gibi; tanımadan sonra satır yeniden dizilince fazla yer kendiliğinden kapanır) */
+export function widenAt(doc, staves, x, d) {
+  for (const si of staves) shiftRow(doc, si, x, d);
+}
+
 /** Ölçü çizgisinin ardından ilk notaya kadar gelen anahtar / donanım değişiklikleri */
 export function changesAfter(doc, bar) {
   const row = doc.symbols.filter(s => s.staff === bar.staff && s.x > bar.x && !NO_TIME.has(s.type)).sort((a, b) => a.x - b.x);
