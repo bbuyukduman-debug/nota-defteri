@@ -18,14 +18,21 @@ const want = {
   496: '89 168 167 86',
   549: '89 88 89',
   568: '88 87 86', // fa-mi-re: ortadaki tire baş sapın tepesinin üstünde, sapın x'inden geçiyor (sapı kesen çizgi sanılıyordu)
+  // ikinci tur
+  337: '164 163', // çok sıkışık 16'lık çifti (saplar 0,6, kirişler 0,75 aralık): "32'lik sus" çıkıyordu
+  404: 'q10 q10', // iki tiz la: ikinci sapın dibindeki kıvrım arıza sanılıyordu
+  512: '87 89 87', // mi-sol-mi: ortadaki notanın yalnız sapı var (baş sap ucunda varsayılır)
+  534: '87 89 87', // kirişin ucunu uzatan kısa çizgi son notanın başı sanılıyordu
 };
 for (const prof of [null, { fill: 1.05, stemMin: 1.57, dotMax: 0.61 }]) {
   setProfile(prof);
   for (const [k, w] of Object.entries(want)) {
-    // üçleme rakamı aynı grupta: arızası bu testin konusu değil
-    const got = k === '374' ? str(k).replace(/b\d$/, '') : str(k);
-    assert.strictEqual(got, w, `${k}${prof ? ' (kişisel ayar)' : ''}: ${str(k)}`);
+    assert.strictEqual(str(k), w, `${k}${prof ? ' (kişisel ayar)' : ''}: ${str(k)}`);
   }
+  // üçlemenin "3"ü notalarla aynı grupta: arıza değil, üç notaya üçleme
+  const r = recognizeGroup(ink[374].map(s => s.map(([x, y]) => ({ x, y }))), base);
+  const add = r.ops.find(o => o.op === 'addNotes');
+  assert.ok(add.tuplet && add.tuplet.n === 3 && add.tuplet.notes.length === 3, `374 üçleme${prof ? ' (kişisel ayar)' : ''}: ${JSON.stringify(add.tuplet)}`);
 }
 setProfile(null);
 console.log('kayit1218 testleri geçti');

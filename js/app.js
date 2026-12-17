@@ -1735,6 +1735,10 @@ function applyOp(op, staff, strokes) {
         const ids = grp.map(n => created[op.notes.indexOf(n)]).filter(Boolean);
         if (ids.length >= 2) { const b = 'b' + (doc.nextId++); ids.forEach(n => { n.beam = b; }); }
       }
+      if (op.tuplet) {
+        const ids = op.tuplet.notes.map(n => created[op.notes.indexOf(n)]).filter(Boolean);
+        if (ids.length >= 2) { const t = 't' + (doc.nextId++); ids.forEach(n => { n.tuplet = t; if (op.tuplet.n !== 3) n.tupletN = op.tuplet.n; }); }
+      }
       doc.symbols.push(...created);
       return created.map(n => n.id);
     }
