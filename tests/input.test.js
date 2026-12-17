@@ -7,6 +7,7 @@ const ev = (o) => ({ type: 'pointerdown', pointerType: 'pen', button: 0, buttons
 
 check('normal kalem yazar', penButtonErase(ev({})), false);
 check('yan tuş (buttons 2) siler', penButtonErase(ev({ buttons: 3 })), true);
+check('yan tuş (buttons 4) siler', penButtonErase(ev({ buttons: 5 })), true);
 check('yan tuş (button 2) siler', penButtonErase(ev({ button: 2, buttons: 2 })), true);
 check('silgi ucu (buttons 32) siler', penButtonErase(ev({ buttons: 32 })), true);
 check('silgi ucu (button 5) siler', penButtonErase(ev({ button: 5 })), true);
