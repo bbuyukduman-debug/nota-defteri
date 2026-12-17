@@ -17,6 +17,7 @@ const want = {
   464: '89 88 87', // sol-fa-mi (saplar eğik kirişe varmamış)
   496: '89 168 167 86',
   549: '89 88 89',
+  568: '88 87 86', // fa-mi-re: ortadaki tire baş sapın tepesinin üstünde, sapın x'inden geçiyor (sapı kesen çizgi sanılıyordu)
 };
 for (const prof of [null, { fill: 1.05, stemMin: 1.57, dotMax: 0.61 }]) {
   setProfile(prof);

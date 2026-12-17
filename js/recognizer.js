@@ -818,7 +818,9 @@ function promoteFor(prims, v) {
     // koma bemolü halkası: sap halkanın dibine kadar iner (nota başında sap başın ortasına/üstüne değer)
     const reachesBottom = p.box.cx < sx && v.box.maxY > p.box.maxY - 0.2 * p.box.h;
     if (p.kind === 'curve' && !lh && !(p.box.h <= 0.55 || ratio(p) >= 1.1 || (isLoop && !bowlLike) || (quickLoop(p) && !reachesBottom && p.strokeIndex !== v.strokeIndex))) return false;
-    if (p.f.straight > 0.8 && p.box.minX < sx - 0.08 && p.box.maxX > sx + 0.08 && !(lh && endTouch(p))) return false; // sapı kesen düz çizgi
+    // sapı kesen düz çizgi (sapın tepesinin üstünde/dibinin altında kalan tire sapı kesmez: tanıma kaydı 18.12)
+    if (p.f.straight > 0.8 && p.box.minX < sx - 0.08 && p.box.maxX > sx + 0.08 && !(lh && endTouch(p)) &&
+      !(lh && (p.box.maxY <= v.box.minY + 0.15 || p.box.minY >= v.box.maxY - 0.15))) return false;
     // sapla aynı hamledeki küçük kuyruk (ölçü çizgisinin ucu) baş değil
     if (p.strokeIndex === v.strokeIndex && !(p.kind === 'restbar' || ratio(p) >= 1.3 || isLoop)) return false;
     return true;
