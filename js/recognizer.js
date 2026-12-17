@@ -720,7 +720,17 @@ function markFlatBowls(prims, aeu) {
 function promoteStemBlobs(prims) {
   // kısa saplı el yazısı da olur (≈ 1,5 aralık). Her sap ayrı ele alınır (kirişli notalar).
   const stemMin = (PROFILE && PROFILE.stemMin) || 1.4;
-  const stems = prims.filter(p => (p.kind === 'vline' && p.box.h >= stemMin || (p.kind === 'short' && p.box.h >= 1.0 && p.box.h > 2 * p.box.w) ||
+  // kirişe inen sap: kirişli grupta saplar tek notadakinden kısa yazılır (son notanın sapı ≈ 1 aralık); kişisel
+  // "sap en az" eşiği (Kendini tanıt'ta uzun saplı tek notalardan ölçülür, ör. 1,57) onları reddediyordu
+  // (tanıma kaydı 17.12: dörtlü 16'lık grubu "32'lik sus", "3 nota", "tek 16'lık" çıkıyordu)
+  const beams = prims.filter(b => ['hline', 'diag', 'curve', 'restbar'].includes(b.kind) && b.box.w >= 1.5 && b.box.h < 0.5 * b.box.w);
+  // iki dikeyin uçlarını birleştiren düz çizgi (sıkışık yazılmış iki sekizliğin kısa kirişi)
+  const joins = prims.filter(b => ['hline', 'diag'].includes(b.kind) && b.box.w >= 0.8 && b.box.h < 0.5 * b.box.w);
+  const touches = (b, p) => b !== p && p.box.cx >= b.box.minX - 0.3 && p.box.cx <= b.box.maxX + 0.3 &&
+    (Math.abs(p.box.maxY - b.box.cy) < 0.45 || Math.abs(p.box.minY - b.box.cy) < 0.45);
+  const onBeam = p => beams.some(b => touches(b, p));
+  const minFor = p => beams.length && onBeam(p) ? Math.min(stemMin, 0.85) : stemMin;
+  const stems = prims.filter(p => (p.kind === 'vline' && p.box.h >= minFor(p) || (p.kind === 'short' && p.box.h >= Math.min(1.0, minFor(p)) && p.box.h > 2 * p.box.w) ||
     (p.kind === 'curve' && p.box.h >= Math.max(1.4, stemMin) && p.box.w <= 0.45 && p.box.w <= 0.28 * p.box.h)) && !p.stem);
   if (stems.length > 12) return; // (sekiz 32'lik gibi gruplar)
   for (const v of stems) {
@@ -729,7 +739,10 @@ function promoteStemBlobs(prims) {
     // yakında ikinci uzun dikey: diyez/natürel ya da çift ölçü çizgisi
     // (sık kirişli gruplarda — ör. 32'likler — saplar 1 aralıktan yakın olabilir)
     const near = stems.length >= 3 ? 0.6 : 1.1;
-    if (prims.some(q => q !== v && q.kind === 'vline' && q.box.h >= 0.6 * v.box.h && Math.abs(q.box.cx - v.box.cx) < near)) continue;
+    // ama uçları aynı kısa kirişe değen iki sap arızanın değil iki notanındır (tanıma kaydı 17.12: sıkışık iki 8'lik "16'lık sus" çıkıyordu)
+    if (prims.some(q => q !== v && q.kind === 'vline' && q.box.h >= 0.6 * v.box.h && Math.abs(q.box.cx - v.box.cx) < near &&
+      !joins.some(b => touches(b, v) && touches(b, q) && Math.abs(Math.abs(q.box.maxY - b.box.cy) - Math.abs(v.box.maxY - b.box.cy)) < 0.45 &&
+        Math.abs(q.box.minY - v.box.minY) > 0.4))) continue;
     promoteFor(prims, v);
   }
 }
@@ -760,8 +773,15 @@ function promoteFor(prims, v) {
   // çoğu sağa yükselen "/" ~50°, bir kısmı yataya yakın). Sağa inen "\" çizgi sayılmaz: düz çekilmiş bayrak öyledir.
   // sapın bir ucuna uzun yatık kiriş değiyor: kirişli grupta tiz notanın sapı kısa kalabilir
   const vEnds = [v.pts.reduce((m, k) => (k.y < m.y ? k : m)), v.pts.reduce((m, k) => (k.y > m.y ? k : m))];
-  const beamed = prims.some(q => q !== v && q.f.straight > 0.85 && q.box.w >= 1.5 && q.box.h < 0.6 * q.box.w &&
-    vEnds.some(e => (Math.abs(e.x - q.box.minX) <= 0.4 || Math.abs(e.x - q.box.maxX) <= 0.4) && Math.abs(e.y - q.box.cy) <= Math.max(0.5, q.box.h / 2 + 0.3)));
+  const atBeam = (q, e) => Math.abs(e.y - q.box.cy) <= Math.max(0.5, q.box.h / 2 + 0.3);
+  // ortadaki sap da: kiriş çizgisinin içinde kalan ucu kirişe değen, aynı kirişe değen başka dikeyler de olan sap
+  // (tanıma kaydı 17.12: dört 16'lıkta ikinci notanın tire başı, sap 1,4 aralık kaldığı için baş sayılmıyordu)
+  const vertTouch = (q, w) => w !== v && (w.kind === 'vline' || w.kind === 'short') && w.box.h >= 0.8 && w.box.cx >= q.box.minX - 0.6 && w.box.cx <= q.box.maxX + 0.6 &&
+    (atBeam(q, { y: w.box.minY }) || atBeam(q, { y: w.box.maxY }));
+  // yakın yazılmış iki sekizliğin kirişi kısadır (≈1 aralık): öbür ucuna da bir dikey değiyorsa yine kiriştir
+  const beamed = prims.some(q => q !== v && q.f.straight > 0.85 && q.box.w >= 0.8 && q.box.h < 0.6 * q.box.w &&
+    vEnds.some(e => atBeam(q, e) && (q.box.w >= 1.5 && (Math.abs(e.x - q.box.minX) <= 0.4 || Math.abs(e.x - q.box.maxX) <= 0.4) ||
+      (e.x > q.box.minX - 0.4 && e.x < q.box.maxX + 0.4 && prims.filter(w => vertTouch(q, w)).length >= (q.box.w >= 1.5 ? 2 : 1)))));
   const lineHead = p => {
     // kısa dikey (≈1,2–1,7) çoğu zaman diyez/natürel sapıdır, onun çizgileri baş sayılmaz (tanıma kaydı 11.12)
     if (p.kind === 'vline' || accSlashes || v.box.h < (beamed ? 1.3 : 1.9)) return false;
@@ -779,9 +799,12 @@ function promoteFor(prims, v) {
   // sap çizginin ucuna yakın kesiyor (ortasından kesen çizgi arıza çizgisidir)
   const crossT = p => { const a = p.pts[0], z = p.pts[p.pts.length - 1]; return Math.abs(z.x - a.x) > 1e-6 ? (sx - a.x) / (z.x - a.x) : 0.5; };
   const endTouch = p => { const t = crossT(p); return t <= 0.3 || t >= 0.7; };
+  const lineAt = (q, x) => { const a = q.pts[0], z = q.pts[q.pts.length - 1]; return Math.abs(z.x - a.x) > 1e-6 ? a.y + (z.y - a.y) * (x - a.x) / (z.x - a.x) : q.box.cy; };
   // sapı ortasından kesen başka bir düz çizgi varsa çizgiler arızanındır (koma diyezi, küçük mücenneb diyezi)
   const accSlashes = !beamed && prims.some(q => q !== v && q.f.straight > 0.85 && q.f.L >= 0.5 && q.f.L <= 2.2 && q.box.h < 1.4 &&
-    q.box.minX < sx - 0.08 && q.box.maxX > sx + 0.08 && q.box.minY > v.box.minY - 0.3 && q.box.maxY < v.box.maxY + 0.3 && crossT(q) > 0.25 && crossT(q) < 0.75);
+    q.box.minX < sx - 0.08 && q.box.maxX > sx + 0.08 && q.box.minY > v.box.minY - 0.3 && q.box.maxY < v.box.maxY + 0.3 && crossT(q) > 0.25 && crossT(q) < 0.75 &&
+    // sapın ucundan geçen uzun çizgi kiriştir (sağdaki sap kirişe tam varmamış olabilir; tanıma kaydı 17.12)
+    !(q.box.w >= 1.5 && vEnds.some(e => Math.abs(e.y - lineAt(q, sx)) <= 0.3)));
   const blob = p => {
     if (p === v || p.bowl || p.kind === 'accpart' || !['restbar', 'dot', 'curve', 'short', 'diag', 'hline'].includes(p.kind)) return false;
     const isLoop = loop(p), lh = lineHead(p);
@@ -1208,6 +1231,9 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
     n = recognizeDigitParts(digitStrokes, ctx);
     if (!(n >= 1 && n <= 9)) return null;
   }
+  // ölçünün ortasında, üç notanın üstüne yazılmış "2"ye benzeyen "3" üçlemedir: 1./2. son ölçü başında olur
+  // (tanıma kaydı 17.12: üçleme rakamı "2. son" sanılmıştı)
+  if (above && n === 2 && tripletDigit(digitStrokes, ctx)) n = 3;
   if (n >= 3) {
     // n'leme: rakamın altındaki/üstündeki ardışık n nota (rakam grubun ortasında)
     const notes = (ctx.notes || []).slice().sort((a, b) => a.x - b.x);
@@ -1232,6 +1258,16 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
     if (v) return { ops: [{ op: 'modify', id: v.id, changes: { endX: bb.maxX } }], label: `${v.n}. son` };
   }
   return null;
+}
+
+/** "2" okunan rakam aslında üçleme "3"ü mü: şablona uzaklığı "2"ninkine yakın, altında en az üç nota var, ölçü başında değil */
+function tripletDigit(digitStrokes, ctx) {
+  const db = bbox(digitStrokes.flat());
+  const under = (ctx.notes || []).filter(nt => Math.abs(nt.x - db.cx) < 3.0);
+  if (under.length < 3) return false;
+  if ((ctx.bars || []).some(b => b <= db.minX + 0.5 && db.minX - b < 2.5)) return false;
+  const res = ctx.pd && ctx.pd.recognize(digitStrokes, ['n2', 'n3']);
+  return !!res && res.perClass && res.perClass.n3 <= 1.15 * res.perClass.n2;
 }
 
 // ---------- n'leme rakamı (baş tarafı) ----------
@@ -2552,6 +2588,13 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       const nr = side(last, 1), nl = side(first, -1);
       if (nr && L.r.x - last.tip.x >= 0.45 * (nr.tip.x - last.tip.x) && inBeamZone(nr, L.r.y, 2.2)) hit.push(nr);
       if (nl && first.tip.x - L.l.x >= 0.45 * (first.tip.x - nl.tip.x) && inBeamZone(nl, L.l.y, 2.2)) hit.push(nl);
+      // çizginin tam altından/üstünden geçtiği sap: kısa saplı alçak notada ikinci kiriş başa çok yakın düşer
+      // (başın ucundan 0,25 içeride kalma şartı yerine başa değmemesi yeter; tanıma kaydı 17.12: son 16'lık 8'lik çıkıyordu)
+      for (const s of stems) {
+        if (hit.includes(s) || s.dir !== hit[0].dir || s.tip.x < L.l.x - 0.1 || s.tip.x > L.r.x + 0.1) continue;
+        const y = L.y(s.tip.x), ht = Math.min(...s.heads.map(h => h.box.minY)), hb = Math.max(...s.heads.map(h => h.box.maxY));
+        if (s.dir === 'up' ? y > s.tip.y - 0.8 && y < ht - 0.05 : y < s.tip.y + 0.8 && y > hb + 0.05 && y > s.tip.y - 2.6) hit.push(s);
+      }
     }
     if (hit.length >= 1) {
       for (const s of stems) {
