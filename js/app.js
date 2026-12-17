@@ -1298,7 +1298,7 @@ svg.addEventListener('pointermove', e => {
   // kalem ekrana yaklaşınca (havada) da bildirilir: avuç koruması kalem değmeden başlasın
   if (e.pointerType === 'pen') {
     if (penBlocksTouch(e, IOS)) penSeenAt = Date.now();
-    if (e.buttons & 34) { if (!penBarrelAt || Date.now() - penBarrelAt > 2000) logInput(e, 'yan tuş'); penBarrelAt = Date.now(); }
+    if (e.buttons & 62) { if (!penBarrelAt || Date.now() - penBarrelAt > 2000) logInput(e, 'yan tuş'); penBarrelAt = Date.now(); }
   }
   if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
     const t = touches.get(e.pointerId);

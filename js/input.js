@@ -10,10 +10,11 @@ export const BARREL_HOVER_MS = 400;
  */
 export function penButtonErase(e, barrelAt = 0, now = Date.now()) {
   if (e.pointerType === 'pen') {
-    if ((e.buttons & 32) || (e.buttons & 2) || e.button === 5 || e.button === 2) return true;
+    // yan tuş bazı tabletlerde 2 yerine 4 (orta) ya da 8/16 olarak da bildirilir: birincil dışındaki her tuş
+    if ((e.buttons & 62) || e.button === 5 || e.button === 2 || e.button === 1 || e.button === 3 || e.button === 4) return true;
     if (e.type === 'pointerdown' && now - barrelAt < BARREL_HOVER_MS) return true;
   }
-  if (e.pointerType === 'mouse' && (e.button === 2 || (e.buttons & 2))) return true;
+  if (e.pointerType === 'mouse' && (e.button === 2 || e.button === 1 || (e.buttons & 6))) return true;
   return false;
 }
 
