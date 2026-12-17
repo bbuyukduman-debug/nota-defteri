@@ -176,6 +176,8 @@ function staffMeasures(doc, events, o = {}) {
     if (m) m.navStart.push(`<direction placement="above"><direction-type><${n.kind === 'segno' ? 'segno' : 'coda'}/></direction-type></direction>`);
   }
 
+  // Seç modunda elle yukarı/aşağı taşınmış yazı/çatal: ilk <direction-type> öğesine relative-y (onda biri aralık, yukarı +)
+  const lift = (t, xml) => (t.dy ? xml.replace(/<direction-type><([\w-]+)/, (m, tag) => `${m} relative-y="${Math.round(-t.dy * 10)}"`) : xml);
   // yazılar ve çatallar: en yakın nota/sus olayının önüne <direction> (çatal sonu: bittiği yerdeki olayın önüne)
   const dirsBefore = new Map(), dirsAfter = new Map();
   {
@@ -192,12 +194,12 @@ function staffMeasures(doc, events, o = {}) {
       const a = firstFrom(key(t)), b = lastUpTo((t.staff || 0) * 1e6 + spanEnd(t));
       if (!a || !b || key(b.syms[0]) < key(a.syms[0])) continue;
       if (t.type === 'pedal') {
-        add(a, '<direction placement="below"><direction-type><pedal type="start" line="yes" sign="yes"/></direction-type></direction>');
+        add(a, lift(t, '<direction placement="below"><direction-type><pedal type="start" line="yes" sign="yes"/></direction-type></direction>'));
         addAfter(b, '<direction placement="below"><direction-type><pedal type="stop" line="yes" sign="no"/></direction-type></direction>');
         continue;
       }
       const n = (on++ % 6) + 1, sh = t.shift || 1, size = Math.abs(sh) === 2 ? 15 : 8;
-      add(a, `<direction placement="${sh > 0 ? 'above' : 'below'}"><direction-type><octave-shift type="${sh > 0 ? 'down' : 'up'}" size="${size}" number="${n}"/></direction-type></direction>`);
+      add(a, lift(t, `<direction placement="${sh > 0 ? 'above' : 'below'}"><direction-type><octave-shift type="${sh > 0 ? 'down' : 'up'}" size="${size}" number="${n}"/></direction-type></direction>`));
       addAfter(b, `<direction><direction-type><octave-shift type="stop" size="${size}" number="${n}"/></direction-type></direction>`);
     }
     for (const t of doc.symbols.filter(q => q.type === 'text' || q.type === 'hairpin').sort((a, b) => key(a) - key(b))) {
@@ -205,11 +207,11 @@ function staffMeasures(doc, events, o = {}) {
       if (t.type === 'hairpin') {
         const n = (wn++ % 6) + 1, end = lastUpTo((t.staff || 0) * 1e6 + (t.endX != null ? t.endX : t.x + 6));
         if (t.line) { // cresc./dim. çizgisi: MuseScore gibi sözcük + kesik çizgi
-          add(nearest(key(t)), `<direction placement="${place}"><direction-type><words font-style="italic">${t.kind === 'dim' ? 'dim.' : 'cresc.'}</words></direction-type><direction-type><dashes type="start" number="${n}"/></direction-type></direction>`);
+          add(nearest(key(t)), lift(t, `<direction placement="${place}"><direction-type><words font-style="italic">${t.kind === 'dim' ? 'dim.' : 'cresc.'}</words></direction-type><direction-type><dashes type="start" number="${n}"/></direction-type></direction>`));
           add(end, `<direction placement="${place}"><direction-type><dashes type="stop" number="${n}"/></direction-type></direction>`);
           continue;
         }
-        add(nearest(key(t)), `<direction placement="${place}"><direction-type><wedge type="${t.kind === 'dim' ? 'diminuendo' : 'crescendo'}" number="${n}"/></direction-type></direction>`);
+        add(nearest(key(t)), lift(t, `<direction placement="${place}"><direction-type><wedge type="${t.kind === 'dim' ? 'diminuendo' : 'crescendo'}" number="${n}"/></direction-type></direction>`));
         add(end, `<direction placement="${place}"><direction-type><wedge type="stop" number="${n}"/></direction-type></direction>`);
         continue;
       }
@@ -225,7 +227,7 @@ function staffMeasures(doc, events, o = {}) {
           : `<words${bold ? ' font-weight="bold"' : ''}${t.italic ? ' font-style="italic"' : ''}${t.box ? ' enclosure="rectangle"' : ''}>${esc(t.text)}</words>`;
       }
       const snd = role.kind === 'tempo' ? `<sound tempo="${role.bpm}"/>` : role.kind === 'pizz' ? '<sound pizzicato="yes"/>' : role.kind === 'arco' ? '<sound pizzicato="no"/>' : '';
-      add(nearest(key(t)), `<direction placement="${place}"><direction-type>${dt}</direction-type>${snd}</direction>`);
+      add(nearest(key(t)), lift(t, `<direction placement="${place}"><direction-type>${dt}</direction-type>${snd}</direction>`));
     }
   }
 
@@ -378,18 +380,20 @@ function staffMeasures(doc, events, o = {}) {
           if (glissStop.get(first.id)) nota += glissEl(glissStop.get(first.id), 'stop');
           if (first.gliss) nota += glissEl(first.gliss, 'start');
           if (tupletPos.get(first.id)) nota += `<tuplet type="${tupletPos.get(first.id)}" bracket="${first.beam ? 'no' : 'yes'}"/>`;
-          const trem = tremOf(first);
-          const tremEl = trem ? `<tremolo type="single">${trem}</tremolo>` : '';
+          // Seç modunda elle kaydırılmış işaret: relative-x/relative-y (onda biri aralık, yukarı +)
+          const mo = k => { const o = first.markOff && first.markOff[k]; return o ? ` relative-x="${Math.round(o[0] * 10)}" relative-y="${Math.round(-o[1] * 10)}"` : ''; };
+          const trem = tremOf(first), tk = (first.artic || []).find(a => /^trem\d$/.test(a));
+          const tremEl = trem ? `<tremolo type="single"${tk ? mo(tk) : ''}>${trem}</tremolo>` : '';
           if (first.orn && ORN_XML[first.orn]) {
             const oa = ornAccs(first);
-            nota += `<ornaments>${ORN_XML[first.orn]}${oa.up ? accidentalMarkXml(oa.up, 'above', system) : ''}${oa.down ? accidentalMarkXml(oa.down, 'below', system) : ''}${tremEl}</ornaments>`;
+            nota += `<ornaments>${ORN_XML[first.orn].replace('/>', mo('orn') + '/>')}${oa.up ? accidentalMarkXml(oa.up, 'above', system) : ''}${oa.down ? accidentalMarkXml(oa.down, 'below', system) : ''}${tremEl}</ornaments>`;
           } else if (tremEl) nota += `<ornaments>${tremEl}</ornaments>`;
           const art = (first.artic || []).filter(a => ['staccato', 'tenuto', 'accent'].includes(a));
           if ((first.artic || []).includes('breath')) art.push('breath-mark');
-          if (art.length) nota += `<articulations>${art.map(a => `<${a}/>`).join('')}</articulations>`;
+          if (art.length) nota += `<articulations>${art.map(a => `<${a}${mo(a === 'breath-mark' ? 'breath' : a)}/>`).join('')}</articulations>`;
           const bow = (first.artic || []).filter(a => a === 'downbow' || a === 'upbow');
-          if (bow.length) nota += `<technical>${bow.map(a => (a === 'downbow' ? '<down-bow/>' : '<up-bow/>')).join('')}</technical>`;
-          if ((first.artic || []).includes('fermata')) nota += '<fermata type="upright"/>';
+          if (bow.length) nota += `<technical>${bow.map(a => `<${a === 'downbow' ? 'down-bow' : 'up-bow'}${mo(a)}/>`).join('')}</technical>`;
+          if ((first.artic || []).includes('fermata')) nota += `<fermata type="upright"${mo('fermata')}/>`;
         }
         if (first.arp && ev.pitches.length > 1) nota += '<arpeggiate/>'; // akorun her sesinde
         const notations = nota ? `<notations>${nota}</notations>` : '';

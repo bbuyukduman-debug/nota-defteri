@@ -104,7 +104,15 @@ function directionItems(el, atStart) {
   }
   if (metro && !(atStart && !words.length)) words.push(`♩ = ${metro}`);
   if (words.length) out.push({ text: words.join(' '), place: place || 'above', ...wAttrs });
+  // Nota Defteri'nde elle yukarı/aşağı taşınmış işaret: ilk direction-type öğesinde relative-y (onda biri aralık, yukarı +)
+  const d0 = kids(el, 'direction-type')[0], ry = d0 && d0.children[0] && parseFloat(d0.children[0].attrs['relative-y']);
+  if (ry) for (const o of out) if (o.wedge !== 'stop' && o.oct !== 'stop' && o.pedal !== 'stop') o.dy = Math.round(-ry) / 10;
   return out;
+}
+/** Notaya bağlı işaretin relative-x/relative-y kayması → [dx, dy] (porte aralığı) ya da null */
+function relOff(m) {
+  const rx = parseFloat(m.attrs['relative-x']) || 0, ry = parseFloat(m.attrs['relative-y']) || 0;
+  return rx || ry ? [Math.round(rx) / 10, Math.round(-ry) / 10] : null;
 }
 
 // ---------- MXL (sıkıştırılmış MusicXML = zip) ----------
@@ -437,14 +445,15 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
     const flushDirs = x => {
       for (const d of pendingDirs) {
         if (d.wedge === 'stop') { const h = wedgeOpen[d.n]; if (h) { h.endX = h.staff === line ? Math.max(h.x + 1, x) : h.x + 6; delete wedgeOpen[d.n]; } continue; }
-        if (d.wedge) { wedgeOpen[d.n] = place({ id: nid(), type: 'hairpin', staff: line, x, endX: x + 6, kind: d.wedge, place: d.place, ...(d.line ? { line: true } : {}) }); continue; }
+        const dyOf = d.dy ? { dy: d.dy } : {};
+        if (d.wedge) { wedgeOpen[d.n] = place({ id: nid(), type: 'hairpin', staff: line, x, endX: x + 6, kind: d.wedge, place: d.place, ...(d.line ? { line: true } : {}), ...dyOf }); continue; }
         // 8va ve pedal bitişi son notanın ardından gelir: bitiş, sonraki notanın biraz solu
         const close = o => { if (o) o.endX = o.staff === line ? Math.max(o.x + 1, x - 1) : o.x + 6; };
         if (d.oct === 'stop') { close(octOpen[d.n]); delete octOpen[d.n]; continue; }
-        if (d.oct) { octOpen[d.n] = place({ id: nid(), type: 'ottava', staff: line, x, endX: x + 6, shift: d.oct }); continue; }
+        if (d.oct) { octOpen[d.n] = place({ id: nid(), type: 'ottava', staff: line, x, endX: x + 6, shift: d.oct, ...dyOf }); continue; }
         if (d.pedal) {
           if (d.pedal === 'stop' || d.pedal === 'change') { close(pedalOpen); pedalOpen = null; }
-          if (d.pedal === 'start' || d.pedal === 'change') pedalOpen = place({ id: nid(), type: 'pedal', staff: line, x, endX: x + 6 });
+          if (d.pedal === 'start' || d.pedal === 'change') pedalOpen = place({ id: nid(), type: 'pedal', staff: line, x, endX: x + 6, ...dyOf });
           continue;
         }
         place({ id: nid(), type: 'text', staff: line, x, ...d });
@@ -563,6 +572,14 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
           const trm = orn && kids(orn, 'tremolo').find(t => !t.attrs.type || t.attrs.type === 'single');
           if (trm) got.add('trem' + Math.max(1, Math.min(3, parseInt(trm.text, 10) || 3)));
           if (got.size) sym.artic = ARTICS.filter(k => got.has(k));
+          // elle kaydırılmış işaretler (Nota Defteri'nin yazdığı relative-x/y)
+          const offs = {}, setOff = (k, m) => { const o = m && relOff(m); if (o && got.has(k)) offs[k] = o; };
+          if (art) for (const a of art.children) { const k = (ARTIC_XML[a.name] || [])[0]; if (k) setOff(k, a); }
+          setOff('fermata', kid(nota, 'fermata'));
+          if (tech) { setOff('downbow', kid(tech, 'down-bow')); setOff('upbow', kid(tech, 'up-bow')); }
+          if (trm) setOff('trem' + Math.max(1, Math.min(3, parseInt(trm.text, 10) || 3)), trm);
+          if (sym.orn && orn) { const om = orn.children.find(c => ORN[c.name]); const o = om && relOff(om); if (o) offs.orn = o; }
+          if (Object.keys(offs).length) sym.markOff = offs;
           for (const t of kids(nota, 'tuplet')) if (t.attrs.type === 'start') { tupletId = 't' + id++; tupletCount = 0; }
         }
         // kiriş
