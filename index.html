@@ -79,7 +79,7 @@
 
   <button id="barCommit" type="button" title="Bekleyen ölçüyü tanı" hidden>✓ Tanı</button>
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
-  <div id="saveBanner" class="savebanner" role="alert" hidden>Bu eser cihaza kaydedilemedi! Kaybolmaması için hemen dışa aktarın. <button type="button" id="saveBannerExport">Dışa aktar (.json)</button></div>
+  <div id="saveBanner" class="savebanner" role="alert" hidden>Bu eser cihaza kaydedilemedi! Kaybolmaması için hemen dışa aktarın. <button type="button" id="saveBannerExport">Proje olarak kaydet</button></div>
 
   <!-- Metin: notaların altında açılan söz alanı (S Pen ile doğrudan el yazısı) -->
   <div id="lyricBar" class="lyricbar" hidden>
@@ -214,7 +214,7 @@
           <button type="button" id="layoutBtn"><i data-icon="layout"></i><span>Sayfa düzeni<small>satır ve sayfa sonları, nota boyutu</small></span></button>
           <button type="button" id="pdfDoc"><i data-icon="pdf"></i><span>PDF indir<small>A4, İndirilenler klasörüne</small></span></button>
           <button type="button" id="printDoc"><i data-icon="print"></i><span>Yazdır<small>yazıcıya ya da PDF olarak</small></span></button>
-          <button type="button" id="saveDoc"><i data-icon="import"></i><span>Yedekle (.json)<small>bu eserin dosyası</small></span></button>
+          <button type="button" id="saveDoc"><i data-icon="import"></i><span>Proje olarak kaydet<small>.notadefteri — tüm eser, sonra açılabilir</small></span></button>
           <button type="button" id="exportXml"><i data-icon="file"></i><span>MusicXML<small>MuseScore ve başka programlar için</small></span></button>
           <button type="button" id="exportMidi"><i data-icon="play"></i><span>MIDI<small>çalındığı gibi, koma perdeleriyle</small></span></button>
           <button type="button" id="respaceBtn"><i data-icon="wand"></i><span>Aralıkları düzelt<small>bütün eser</small></span></button>
@@ -226,7 +226,7 @@
         <h3>Defter</h3>
         <div class="mlist">
           <button type="button" id="newDoc"><i data-icon="plus"></i><span>Yeni eser</span></button>
-          <button type="button" id="openDoc"><i data-icon="export"></i><span>Dosyadan ekle<small>.json, MusicXML, MuseScore</small></span></button>
+          <button type="button" id="openDoc"><i data-icon="export"></i><span>Proje aç / dosyadan ekle<small>.notadefteri, MusicXML, MuseScore</small></span></button>
         </div>
       </section>
 
@@ -304,7 +304,7 @@
           <button type="button" id="exportLog"><i data-icon="export"></i><span>Tanıma kaydı (.json)</span></button>
         </div>
       </details>
-      <input type="file" id="fileInput" accept=".json,.musicxml,.xml,.mxl,.mscz,.mscx,application/json,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
+      <input type="file" id="fileInput" accept=".notadefteri,.json,.musicxml,.xml,.mxl,.mscz,.mscx,application/json,application/vnd.recordare.musicxml+xml,application/vnd.recordare.musicxml" hidden>
     </form>
   </dialog>
 
@@ -511,7 +511,7 @@
       <div class="libscroll">
         <div id="libList" class="liblist">
         </div>
-        <p class="hint libhint">Eserler bu cihazda saklanır; internet gerekmez. Yedek için ⋮ Menü → Yedekle (.json). "Dosyadan ekle" ile .json yedekleri, MuseScore (.mscz, .mscx) ve MusicXML (.musicxml, .mxl) dosyaları eklenir. PDF düğmesi eserin A4 PDF dosyasını İndirilenler klasörüne kaydeder.</p>
+        <p class="hint libhint">Eserler bu cihazda saklanır; internet gerekmez. Eseri saklamak için ⋮ Menü → Proje olarak kaydet (.notadefteri). "Dosyadan ekle" ile .notadefteri projeleri (eski .json yedekler de), MuseScore (.mscz, .mscx) ve MusicXML (.musicxml, .mxl) dosyaları eklenir. PDF düğmesi eserin A4 PDF dosyasını İndirilenler klasörüne kaydeder.</p>
       </div>
       <footer id="homeCta" class="homecta">
         <button type="button" id="homeNew" class="newgo">＋ Yeni eser</button>
@@ -607,7 +607,7 @@
         <li><b>Söz:</b> Araç çubuğunda <i>Söz</i>'e basın ve yöntemi seçin. <i>Kalemle</i>: sözün başlayacağı notaya dokunun, açılan alana satırın sözünü yazın (Samsung tablette S Pen ile doğrudan; Ayarlar → Gelişmiş özellikler → S Pen → <i>S Pen ile metne dönüştürme</i>). İlk hece dokunduğunuz notaya gelir; sonra sıradaki hecenin başladığı notaya dokunun — aradaki notalar önceki heceyi uzatır (melisma), araya sus girerse uzatma biter. Sözün kesildiği saz bölümü için <i>Saz (ara)</i>'ya basıp sazın başladığı notaya dokunun: oraya <b>SAZ</b> yazılır ve sonraki heceye dokunduğunuz notaya kadar uzatma çizgisiyle (SAZ ____) sürer. <i>↶ Geri</i> son yerleştirmeyi geri alır. <i>Klavyeyle</i>: notaya dokunun, altındaki kutuya heceyi yazın; boşluk sonraki notaya geçer (boş bırakılan nota sözsüz kalır), tire (-) heceyi bir sonraki notaya uzatır. Kutunun yanındaki <i>Saz</i> düğmesi notanın altına <b>SAZ</b> yazar ve sonraki notaya geçer; saz bölümü boyunca art arda basıldıkça SAZ yazısı uzatma çizgisiyle (SAZ ____) sürer, ilk heceyi yazınca çizgi biter. Kutu boşken geri silme tuşu son hamleyi geri alır (önceki notaya döner, hecesi düzeltilebilir). Enter bitirir. Söz düğmesine yeniden basınca kapanır.</li>
         <li><b>1./2. son:</b> ölçünün üstüne "1" ya da "2" yazın; istenirse üstüne parantez çizgisi çekin. Çizgi çekilmezse son, ölçü çizgisine kadar sürer.</li>
         <li><b>Kaydırma:</b> iki parmakla. Etkin kalem (S Pen vb.) algılanınca tek parmak da kaydırır ve avuç içi yok sayılır.</li>
-        <li><b>Kayıt:</b> eserler, geri alma geçmişi ve tanıma kaydı her değişiklikte cihazın kalıcı deposuna (IndexedDB) kendiliğinden kaydedilir; uygulama arka plana alınırken bekleyen kayıt hemen yazılır. Depo cihazın diskinden pay aldığı için yüzlerce el yazılı esere yer vardır; tarayıcıdan verinin yer darlığında silinmemesi de istenir. Bir kayıt yazılamazsa ekranın üstünde kırmızı bir uyarı çıkar ve kapanmaz: hemen <b>Dışa aktar (.json)</b>'a basın (ya da ⋮ Menü → Yedekle). Sonraki kayıt başarılı olunca uyarı kalkar. Önemli eserlerin ara ara ⋮ Menü → Yedekle (.json) ile yedeğini almak yine de iyidir.</li>
+        <li><b>Kayıt:</b> eserler, geri alma geçmişi ve tanıma kaydı her değişiklikte cihazın kalıcı deposuna (IndexedDB) kendiliğinden kaydedilir; uygulama arka plana alınırken bekleyen kayıt hemen yazılır. Depo cihazın diskinden pay aldığı için yüzlerce el yazılı esere yer vardır; tarayıcıdan verinin yer darlığında silinmemesi de istenir. Bir kayıt yazılamazsa ekranın üstünde kırmızı bir uyarı çıkar ve kapanmaz: hemen <b>Proje olarak kaydet</b>'e basın (ya da ⋮ Menü → Proje olarak kaydet). Sonraki kayıt başarılı olunca uyarı kalkar. Önemli eserlerin ara ara ⋮ Menü → Proje olarak kaydet ile proje dosyasını almak yine de iyidir.</li>
         <li><b>Yazım kütüphanesi:</b> ⋮ Menü → Araştırma araçları → Yazım kütüphanesi. Eserlerinizde geçen her yazım biçimini (kirişli gruplar, tek notalar, suslar, arızalar, donanımlar, ölçüler, çizgiler) portede birçok kez yazarsınız. Arıza, sus, rakam ve donanım yazımlarınız kişisel şablon olarak hemen kullanılır; örnekleri Dışa aktar ile geliştiriciye verebilirsiniz.</li>
         <li><b>Veri toplama (katılımcı oturumu):</b> ⋮ Menü → Araştırma araçları → Veri toplama. Uygulamanın başkalarının el yazısını da tanıyabilmesi için gönüllü katılımcılardan, izinleriyle, yaklaşık 40 dakikalık tek bir oturumda örnek toplanır: onay ve dört kısa soru, porte boyutu, 64 kısa örnek (yanlış tanınsa bile düzeltmeden "Sonraki"), en sonda 16 ölçülük örnek bir notanın kopyası. Ad sorulmaz, katılımcıya bir kod verilir. Oturum boyunca kişisel şablonlar kapalıdır, hiçbir şey öğrenilmez; bitince ya da "Ara ver"de her şey eskisi gibi olur. Kayıt sonunda tek dosya olarak gönderilir, sonra tabletten silinebilir.</li>
         <li><b>Kendini tanıt:</b> ⋮ Menü → Kendini tanıt. Örnek işaretleri portede tek tek yazarsınız; uygulama yazınızı ölçüp tanımayı size göre ayarlar, yanlış tanıdığı yazımlarınızı öğrenir. Ayarlar bu cihazda kalır, oradan sıfırlanabilir. İlk açılışta kendiliğinden önerilir. Oradaki kutuyu işaretlerseniz yazdığınız örnekler (yalnız kalem çizgileri, cihaz türü ve rastgele bir kod; kişisel bilgi yok) tanımayı geliştirmek için geliştiriciye anonim olarak gönderilir; işaretlemezseniz hiçbir şey gönderilmez.</li>

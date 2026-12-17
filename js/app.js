@@ -4580,7 +4580,7 @@ $('collectBtn').onclick = () => {
     isPen: () => { penSeenAt = Date.now(); if (!penDevice) { penDevice = true; store.set('nd.penDevice', true); } },
   });
 };
-$('saveDoc').onclick = () => download(safeName() + '.json', JSON.stringify(doc, null, 1), 'application/json');
+$('saveDoc').onclick = () => download(safeName() + '.notadefteri', JSON.stringify(doc, null, 1), 'application/octet-stream');
 $('saveBannerExport').onclick = () => $('saveDoc').onclick();
 $('exportXml').onclick = () => download(safeName() + '.musicxml', toMusicXML(doc), 'application/vnd.recordare.musicxml+xml');
 $('exportMidi').onclick = () => {
