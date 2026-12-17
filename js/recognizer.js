@@ -773,14 +773,17 @@ function promoteFor(prims, v) {
   // çoğu sağa yükselen "/" ~50°, bir kısmı yataya yakın). Sağa inen "\" çizgi sayılmaz: düz çekilmiş bayrak öyledir.
   // sapın bir ucuna uzun yatık kiriş değiyor: kirişli grupta tiz notanın sapı kısa kalabilir
   const vEnds = [v.pts.reduce((m, k) => (k.y < m.y ? k : m)), v.pts.reduce((m, k) => (k.y > m.y ? k : m))];
-  const atBeam = (q, e) => Math.abs(e.y - q.box.cy) <= Math.max(0.5, q.box.h / 2 + 0.3);
+  // eğik kirişte sapın hizasındaki çizgi yüksekliği esas alınır (tanıma kaydı 18.12: eğik kirişe inen orta sap)
+  const beamY = (q, x) => { const a = q.pts[0], z = q.pts[q.pts.length - 1]; return q.f.straight > 0.85 && Math.abs(z.x - a.x) > 0.3 ? a.y + (z.y - a.y) * (Math.max(Math.min(x, Math.max(a.x, z.x)), Math.min(a.x, z.x)) - a.x) / (z.x - a.x) : q.box.cy; };
+  // uzun kirişe varmadan biten sap (≈0,7 aralık kısa; tanıma kaydı 18.12) de kirişe değer sayılır: kiriş çizgisinin hizası bilindiğinde
+  const atBeam = (q, e) => Math.abs(e.y - (e.x != null ? beamY(q, e.x) : q.box.cy)) <= (e.x != null ? (q.box.w >= 1.5 ? 0.75 : 0.6) : Math.max(0.5, q.box.h / 2 + 0.3));
   // ortadaki sap da: kiriş çizgisinin içinde kalan ucu kirişe değen, aynı kirişe değen başka dikeyler de olan sap
   // (tanıma kaydı 17.12: dört 16'lıkta ikinci notanın tire başı, sap 1,4 aralık kaldığı için baş sayılmıyordu)
   const vertTouch = (q, w) => w !== v && (w.kind === 'vline' || w.kind === 'short') && w.box.h >= 0.8 && w.box.cx >= q.box.minX - 0.6 && w.box.cx <= q.box.maxX + 0.6 &&
-    (atBeam(q, { y: w.box.minY }) || atBeam(q, { y: w.box.maxY }));
+    (atBeam(q, { x: w.box.cx, y: w.box.minY }) || atBeam(q, { x: w.box.cx, y: w.box.maxY }));
   // yakın yazılmış iki sekizliğin kirişi kısadır (≈1 aralık): öbür ucuna da bir dikey değiyorsa yine kiriştir
   const beamed = prims.some(q => q !== v && q.f.straight > 0.85 && q.box.w >= 0.8 && q.box.h < 0.6 * q.box.w &&
-    vEnds.some(e => atBeam(q, e) && (q.box.w >= 1.5 && (Math.abs(e.x - q.box.minX) <= 0.4 || Math.abs(e.x - q.box.maxX) <= 0.4) ||
+    vEnds.some(e => atBeam(q, { x: e.x, y: e.y }) && (q.box.w >= 1.5 && (Math.abs(e.x - q.box.minX) <= 0.6 || Math.abs(e.x - q.box.maxX) <= 0.6) ||
       (e.x > q.box.minX - 0.4 && e.x < q.box.maxX + 0.4 && prims.filter(w => vertTouch(q, w)).length >= (q.box.w >= 1.5 ? 2 : 1)))));
   const lineHead = p => {
     // kısa dikey (≈1,2–1,7) çoğu zaman diyez/natürel sapıdır, onun çizgileri baş sayılmaz (tanıma kaydı 11.12)
@@ -838,7 +841,8 @@ function promoteFor(prims, v) {
   const vTop = v.pts.reduce((m, q) => (q.y < m.y ? q : m)), sxTop = v.box.w > 0.3 ? Math.max(sx, vTop.x) : sx;
   // (küçük yazılmış başla tam boy sapın tepesi arasında ~0,5 aralık boşluk kalabilir)
   // birden çok aday varsa en iri leke (başın üstüne kalem değdirme noktası değil)
-  const high = !low && prims.filter(p => highBlob(p) && (Math.abs(p.box.cy - v.box.minY) <= 0.7 || (v.box.h >= 2.2 && p.box.maxY > v.box.minY - 0.6 && p.box.maxY < v.box.minY + 0.3)) &&
+  // kirişli kısa sapta da tire başın alt ucu sapın tepesinden ~0,5 aralık yukarıda kalabilir (tanıma kaydı 18.12: üçlemenin ortası arıza sanılıyordu)
+  const high = !low && prims.filter(p => highBlob(p) && (Math.abs(p.box.cy - v.box.minY) <= 0.7 || ((v.box.h >= 2.2 || (beamed && lineHead(p))) && p.box.maxY > v.box.minY - 0.6 && p.box.maxY < v.box.minY + 0.3)) &&
     p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sxTop + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + (lineHead(p) ? 1.3 : 0.9))
     .sort((a, b) => b.f.maxDim - a.f.maxDim)[0];
   const b = low || high;
