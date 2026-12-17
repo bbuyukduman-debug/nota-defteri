@@ -3,7 +3,7 @@
 import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope, TS_MAX_NUM, parseTimeSig } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, soundingMidi, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
-import { renderSheet, accidentalSvg, articSvg, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
+import { renderSheet, accidentalSvg, articSvg, articMarks, markOff, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
 import { accsFor, accLabel, accShort, ACCS, glyphSvg, ORN_AUX } from './accidentals.js';
 import { recognizeGroup, createPDollar, applyPending, describeNote, DURS, inkOf, setProfile, joinPenSkips, awaitingStems } from './recognizer.js';
 import { barGroups, skipDots, isTap, farFromInk, boxOf as inkBox, unionBox as inkUnion, OPEN_GAP } from './barink.js';
@@ -1246,15 +1246,23 @@ svg.addEventListener('pointerdown', e => {
         return;
       }
     }
-    // seçili yazı/çatal: sürükleyerek taşı
-    const hs = selected && hitTest(pt).hit;
-    const ss = hs && hs.id === selected ? hs.g.sym : null;
-    if (ss && (ss.type === 'text' || isSpan(ss))) {
-      // çatalın ucundan tutulursa o uç uzar/kısalır, ortasından tutulursa çatal taşınır
-      const g = hs.g, lx = hs.lp.x;
-      const part = !isSpan(ss) ? 'move' : Math.abs(lx - g.x2) <= HAIR_GRAB && Math.abs(lx - g.x2) <= Math.abs(lx - g.x1) ? 'end'
+    // işaretler (paletten ya da kalemle konanlar) basılı tutulup serbestçe taşınır; kıpırdamadan bırakmak dokunuştur
+    const free = !multi.size && !barOn();
+    // notaya bağlı işaret (artikülasyon, süsleme): notadan ayrılmadan yeri kaydırılır
+    const mk = free && markAt(pt);
+    if (mk) {
+      current = { id: e.pointerId, markDrag: true, n: mk.n, key: mk.key, x0: pt.x, y0: pt.y, o0: markOff(mk.n, mk.key), tap: pt, moved: false, rect };
+      return;
+    }
+    // yazı/çatal/8va/pedal/ölçü tekrarı: sürükleyerek taşı (seçili çatalın ucundan tutulursa o uç uzar/kısalır)
+    const hs = free && hitTest(pt).hit;
+    const ss = hs && hs.g.sym && (hs.g.sym.type === 'text' || isSpan(hs.g.sym) || hs.g.sym.type === 'mrepeat') ? hs.g.sym : null;
+    if (ss) {
+      const g = hs.g, lx = hs.lp.x, wasSel = hs.id === selected;
+      const part = !isSpan(ss) || !wasSel ? 'move' : Math.abs(lx - g.x2) <= HAIR_GRAB && Math.abs(lx - g.x2) <= Math.abs(lx - g.x1) ? 'end'
         : Math.abs(lx - g.x1) <= HAIR_GRAB ? 'start' : 'move';
-      current = { id: e.pointerId, drag: true, part, sym: ss, x0: pt.x, sx: ss.x, ex: isSpan(ss) ? (ss.type === 'volta' ? g.x2 : hairEnd(ss)) : ss.endX, moved: false, rect };
+      current = { id: e.pointerId, drag: true, part, sym: ss, x0: pt.x, y0: pt.y, sx: ss.x, sy: ss.dy || 0, vert: ss.type !== 'volta' && ss.type !== 'mrepeat',
+        ex: isSpan(ss) ? (ss.type === 'volta' ? g.x2 : hairEnd(ss)) : ss.endX, moved: false, wasSel, tap: pt, rect };
       return;
     }
     // nota başından tutulursa: yukarı/aşağı sürükleyerek perde (seçiliyse bütün seçili notalar)
@@ -1324,16 +1332,18 @@ svg.addEventListener('pointermove', e => {
   if (current.meas) { measDragMove(current, eventPoint(e, current.rect)); return; }
   if (current.selMove) { selMoveMove(current, eventPoint(e, current.rect)); return; }
   if (current.rep) { repDragMove(current, eventPoint(e, current.rect)); return; }
+  if (current.markDrag) { markDragMove(current, eventPoint(e, current.rect)); return; }
   if (current.drag) {
-    const c = current, dx = eventPoint(e, c.rect).x - c.x0;
-    if (!c.moved && Math.abs(dx) < 0.3) return;
-    if (!c.moved) { pushUndo(); c.moved = true; }
+    const c = current, p = eventPoint(e, c.rect), dx = p.x - c.x0, dy = c.vert && c.part === 'move' ? p.y - c.y0 : 0;
+    if (!c.moved && Math.hypot(dx, dy) < 0.3) return;
+    if (!c.moved) { pushUndo(); c.moved = true; selected = c.sym.id; }
     const r1 = v => Math.round(v * 10) / 10;
     if (c.part === 'end') c.sym.endX = r1(Math.max(c.sx + HAIR_MIN, c.ex + dx));
     else if (c.part === 'start') c.sym.x = r1(Math.min(c.ex - HAIR_MIN, c.sx + dx));
     else {
       c.sym.x = r1(c.sx + dx);
       if (c.ex != null) c.sym.endX = r1(c.ex + dx);
+      if (c.vert) { const v = r1(c.sy + dy); if (v) c.sym.dy = v; else delete c.sym.dy; }
     }
     render();
     return;
@@ -1366,7 +1376,8 @@ function finishCurrent() {
   current = null;
   if (!st) return;
   if (st.scratch) penScratch.up();
-  if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
+  if (st.drag) { dragEnd(st); return; }
+  if (st.markDrag) { if (st.moved) changed(); else handleSelectTap(st.tap); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
   if (st.selMove) { selMoveEnd(st); return; }
@@ -1408,7 +1419,8 @@ function endPointer(e) {
   const st = current;
   current = null;
   if (st.scratch) penScratch.up();
-  if (st.drag) { if (st.moved) changed(); else openEditor(); return; }
+  if (st.drag) { dragEnd(st); return; }
+  if (st.markDrag) { if (st.moved) changed(); else handleSelectTap(st.tap); return; }
   if (st.pitch) { pitchDragEnd(st); return; }
   if (st.meas) { measDragEnd(st); return; }
   if (st.selMove) { selMoveEnd(st); return; }
@@ -2207,6 +2219,50 @@ $('gcApply').onclick = () => {
 
 // ---------- notayı kalemle sürükleyerek perde değiştirme ----------
 /** Dokunulan yer bir nota başının üstündeyse { id, p } */
+/** Dokunulan yerdeki notaya bağlı işaret (artikülasyon ya da süsleme): { n, key } */
+function markAt(pt) {
+  const staff = staffOfY(pt.y), lay = layouts[staff];
+  if (!lay) return null;
+  const lp = headerPoint(toLocal(pt, staff), staff), pad = 0.25;
+  let best = null, bd = Infinity;
+  const consider = (n, key, b) => {
+    if (lp.x < b.minX - pad || lp.x > b.maxX + pad || lp.y < b.minY - pad || lp.y > b.maxY + pad) return;
+    const d = Math.hypot(lp.x - (b.minX + b.maxX) / 2, lp.y - (b.minY + b.maxY) / 2);
+    if (d < bd) { bd = d; best = { n, key }; }
+  };
+  for (const g of lay.geoms.values()) {
+    if (g.type !== 'note' || !g.sym) continue;
+    if (g.sym.orn && g.ornBox) consider(g.sym, 'orn', g.ornBox);
+    if (!g.sym.artic) continue;
+    for (const m of articMarks(g)) {
+      const hw = m.kind === 'fermata' ? 1.1 : /^trem/.test(m.kind) ? 0.65 : 0.6;
+      consider(g.sym, m.kind, { minX: m.x - hw, maxX: m.x + hw, minY: m.y1, maxY: m.y2 });
+    }
+  }
+  return best;
+}
+function markDragMove(c, pt) {
+  const dx = pt.x - c.x0, dy = pt.y - c.y0;
+  if (!c.moved && Math.hypot(dx, dy) < 0.3) return;
+  if (!c.moved) { pushUndo(); c.moved = true; selected = c.n.id; }
+  const r1 = v => Math.round(v * 10) / 10;
+  const o = [r1(c.o0[0] + dx), r1(c.o0[1] + dy)], n = c.n;
+  n.markOff = n.markOff || {};
+  if (o[0] || o[1]) n.markOff[c.key] = o; else delete n.markOff[c.key];
+  if (!Object.keys(n.markOff).length) delete n.markOff;
+  render();
+}
+/** Yazı/çatal sürüklemesi bitti: kıpırdamadıysa dokunuştur (seçer ya da düzenleyiciyi açar) */
+function dragEnd(st) {
+  if (!st.moved) { if (st.wasSel) openEditor(); else handleSelectTap(st.tap); return; }
+  if (st.sym.type === 'mrepeat') { // ölçü tekrarı bırakıldığı boş ölçünün ortasına oturur; dolu ölçüye bırakılırsa geri döner
+    const s = st.sym, i = measureIndexAt(doc, s.staff, s.x), { x0, x1 } = measureBounds(doc, s.staff, i, musicStartOf(s.staff));
+    const busy = doc.symbols.some(q => q !== s && q.staff === s.staff && (q.type === 'note' || q.type === 'rest' || q.type === 'mrepeat') && q.x > x0 + 1e-6 && q.x < x1 - 1e-6);
+    if (busy || (i === 0 && s.staff === 0)) { s.x = st.sx; toast('Ölçü tekrarını boş bir ölçüye bırakın'); }
+    else s.x = Math.round((x1 < Infinity ? (x0 + x1) / 2 : x0 + 2.5) * 10) / 10;
+  }
+  changed();
+}
 function noteHeadAt(pt) {
   const { hit, lp } = hitTest(pt);
   if (!hit || hit.g.type !== 'note') return null;
