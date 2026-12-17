@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement, kopyala/yapıştır, toplu silme, diyatonik ve kromatik (AEU koma / Batı yarım ses) transpoze.
 import { newDoc, buildEvents, migrate } from '../js/model.js';
-import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, excerptDoc, transposeWithKey, shiftKeyMap, shiftPitch, intervalOf } from '../js/edit.js';
+import { lassoTest, pointInPolygon, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, spell, pitchUnits, pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, moveMeasures, measureGapAt, repeatMeasures, setStems, moveSymbols, excerptDoc, transposeWithKey, shiftKeyMap, shiftPitch, intervalOf, widenAt } from '../js/edit.js';
 import { respaceRow, EMPTY_MEASURE } from '../js/spacing.js';
 import { layoutStaff, dropRedundantStems } from '../js/render.js';
 
@@ -392,6 +392,16 @@ const sounding = d => buildEvents(d).filter(e => e.kind === 'note').map(e => e.p
   h.staves.push({ clef: 'treble' });
   moveSymbols(h, ['d', 'e', 'f'], 1, 9, 8);
   check('başka satıra taşındı', [h.symbols.filter(s => s.tuplet && s.staff === 1).length, h.symbols.filter(s => s.tuplet && s.staff === 0).length], [3, 0]);
+}
+
+// Ölçü bitince: yazılan ölçüye yer açılır (kapanış çizgisi ve sonrası kayar, öncesi yerinde kalır)
+{
+  const d = newDoc();
+  d.symbols.push({ id: 'n1', type: 'note', staff: 0, x: 20, dur: 'q', heads: [{ p: 4 }] }, { id: 'b1', type: 'bar', staff: 0, x: 24, kind: 'single' },
+    { id: 'n2', type: 'note', staff: 0, x: 26, dur: 'q', heads: [{ p: 4 }], ink: [[[26, 1]]] });
+  widenAt(d, [0], 23.98, 4);
+  check('ölçüye yer açıldı', d.symbols.map(s => s.x), [20, 28, 30]);
+  check('mürekkep de kaydı', d.symbols[2].ink[0][0][0], 30);
 }
 
 console.log(`\nToplu düzenleme: ${pass} geçti, ${fail} kaldı`);

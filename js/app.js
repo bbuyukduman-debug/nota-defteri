@@ -42,7 +42,7 @@ import { isChordText } from './chords.js';
 import { createPenScratch, penFor, PENS } from './penscratch.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, ornToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter, applyBeam } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter, applyBeam, widenAt } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -1503,8 +1503,24 @@ function addBarStroke(st, staff) {
     if (!barHintShown) { barHintShown = true; toast('Ölçü bitince boş bir yere dokunun: yazdıklarınız o zaman tanınır'); }
   }
   barPend.strokes.push(st);
+  roomForPend();
   drawPendBar();
   updateUndoButtons();
+}
+/** Yazılan ölçüde mürekkep kapanış çizgisine yaklaşınca ölçü genişler (StaffPad gibi): sıkışık yazmak gerekmez.
+ *  Sonraki her şey sağa kayar; ölçü tanınıp satır yeniden dizilince fazla yer kapanır. */
+const PEND_ROOM = 2.5, PEND_GROW = 4;
+function roomForPend() {
+  const bp = barPend;
+  if (!bp || bp.header || !settings.fixedSpacing) return; // serbest dizimde notaların yerini kullanıcı belirler
+  const multi = isMultiDoc(doc), bs = multi ? 0 : bp.staff; // çok partili eserde ölçü çizgileri en üst portede
+  const b = inkUnion(bp.strokes.map(s => inkBox(s.pts)));
+  const start = musicStartOf(bs);
+  const m = measureBounds(doc, bs, measureIndexAt(doc, bs, b.minX), start);
+  if (!isFinite(m.x1) || m.x1 - b.maxX >= PEND_ROOM) return;
+  widenAt(doc, multi ? doc.staves.map((_, i) => i) : [bp.staff], m.x1 - 0.02, b.maxX + PEND_ROOM + PEND_GROW - m.x1);
+  bp.widened = true;
+  render();
 }
 /** Bekleyen ölçünün arkasında soluk bant */
 function drawPendBar() {
@@ -1524,6 +1540,8 @@ function drawPendBar() {
   bp.el.setAttribute('y', y0); bp.el.setAttribute('height', y1 - y0);
 }
 function dropBarPend() { if (barPend && barPend.el) barPend.el.remove(); barPend = null; updateUndoButtons(); }
+/** Bekleyen mürekkep tanınmadan bütünüyle silindi: ölçü için açılan fazla yer geri kapanır */
+function dropBarPendUnused() { const w = barPend && barPend.widened; dropBarPend(); if (w) changed(); }
 $('barCommit').onclick = () => finalizeGroup();
 /** Bekleyen ölçünün bütün mürekkebi: yazıldığı sırayla, süreli tanımadaki gibi gruplara ayrılıp tanınır.
  *  Gruplar tanınırken notalar dizilmez (sonraki grubun mürekkebi yazıldığı yerde kalsın); en sonda bir kez dizilir,
@@ -1566,7 +1584,7 @@ function eraseBarInk(pt) {
   if (keep.length === barPend.strokes.length) return;
   barPend.strokes.filter(s => !keep.includes(s)).forEach(s => s.el.remove());
   barPend.strokes = keep;
-  if (keep.length) drawPendBar(); else dropBarPend();
+  if (keep.length) drawPendBar(); else dropBarPendUnused();
 }
 
 /** Bekleyen her şeyi tanı: süreli grup ve ölçü sonunda tanımada bekleyen ölçü */
@@ -3536,7 +3554,7 @@ $('undo').onclick = () => {
   if (barPend) {
     const st = barPend.strokes.pop();
     if (st) st.el.remove();
-    if (barPend.strokes.length) drawPendBar(); else dropBarPend();
+    if (barPend.strokes.length) drawPendBar(); else dropBarPendUnused();
     return;
   }
   finalizeGroup();
