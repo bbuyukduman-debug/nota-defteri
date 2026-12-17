@@ -1256,7 +1256,7 @@ svg.addEventListener('pointerdown', e => {
     }
     // yazı/çatal/8va/pedal/ölçü tekrarı: sürükleyerek taşı (seçili çatalın ucundan tutulursa o uç uzar/kısalır)
     const hs = free && hitTest(pt).hit;
-    const ss = hs && hs.g.sym && (hs.g.sym.type === 'text' || isSpan(hs.g.sym) || hs.g.sym.type === 'mrepeat') ? hs.g.sym : null;
+    const ss = hs && hs.g.sym && (hs.g.sym.type === 'text' || isSpan(hs.g.sym) || hs.g.sym.type === 'mrepeat' || hs.g.sym.type === 'nav') ? hs.g.sym : null;
     if (ss) {
       const g = hs.g, lx = hs.lp.x, wasSel = hs.id === selected;
       const part = !isSpan(ss) || !wasSel ? 'move' : Math.abs(lx - g.x2) <= HAIR_GRAB && Math.abs(lx - g.x2) <= Math.abs(lx - g.x1) ? 'end'

@@ -436,6 +436,7 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
         box = { minX: right - w, maxX: right + 0.2, minY: low - 1.2, maxY: low + 0.3 };
         geoms.set(s.id, { type: 'nav', sym: s, right, y: low, text });
       }
+      if (s.dy) { geoms.get(s.id).y += s.dy; box = { ...box, minY: box.minY + s.dy, maxY: box.maxY + s.dy }; } // Seç modunda elle taşınmış
     }
     if (geoms.get(s.id)) geoms.get(s.id).box = box;
   }

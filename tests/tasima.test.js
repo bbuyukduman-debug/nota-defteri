@@ -36,5 +36,18 @@ const m = { artic: ['staccato', 'fermata'], markOff: { fermata: [1, 1], orn: [1,
 toggleArtic(m, 'fermata', false);
 ok(JSON.stringify(m.markOff) === JSON.stringify({ orn: [1, 0] }), 'fermata kalkınca kayması silindi');
 
+// dönüş işaretleri (senyö, coda, D.C., Son) yukarı/aşağı taşınır
+{
+  const d = newDoc();
+  d.symbols.push({ id: 'a', type: 'note', staff: 0, x: 8, dur: 'w', heads: [{ p: 4 }] }, { id: 'sg', type: 'nav', staff: 0, x: 8, kind: 'segno', dy: -1.5 },
+    { id: 'b1', type: 'bar', staff: 0, x: 12, kind: 'single' }, { id: 'b', type: 'note', staff: 0, x: 14, dur: 'w', heads: [{ p: 4 }] },
+    { id: 'ds', type: 'nav', staff: 0, x: 17, kind: 'dc', dy: 1 }, { id: 'b2', type: 'bar', staff: 0, x: 18, kind: 'single' });
+  const x2 = toMusicXML(d);
+  ok(/<segno relative-y="15"\/>/.test(x2), 'senyö relative-y');
+  ok(/<words relative-y="-10">D\.C\.<\/words>/.test(x2), 'D.C. relative-y');
+  const bk = (importMusicXML(x2).doc || importMusicXML(x2)).symbols.filter(s => s.type === 'nav');
+  ok(bk.some(s => s.kind === 'segno' && s.dy === -1.5) && bk.some(s => s.kind === 'dc' && s.dy === 1), 'dönüş işaretleri dy geri okundu: ' + JSON.stringify(bk));
+}
+
 console.log(`taşıma: ${pass} geçti, ${fail} kaldı`);
 if (fail) process.exit(1);

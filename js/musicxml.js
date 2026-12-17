@@ -163,21 +163,21 @@ function staffMeasures(doc, events, o = {}) {
     while (i < events.length && !evMeasure.has(events[i])) i++; // donanım/ölçü sayısı olayları atlanır
     return i < events.length ? measures[evMeasure.get(events[i])] : null;
   };
+  // Seç modunda elle yukarı/aşağı taşınmış yazı/çatal/dönüş işareti: ilk <direction-type> öğesine relative-y (onda biri aralık, yukarı +)
+  const lift = (t, xml) => (t.dy ? xml.replace(/<direction-type><([\w-]+)/, (m, tag) => `${m} relative-y="${Math.round(-t.dy * 10)}"`) : xml);
   for (const r of navRoles(doc)) {
     roled.add(r.sym);
     const m = measureOfNav(r);
     if (!m) continue;
     const x = r.role === 'fine' ? `<direction placement="below"><direction-type><words>${esc(r.sym.text || 'Son')}</words></direction-type><sound fine="yes"/></direction>` : NAV_XML[r.role];
-    (r.at === 'start' ? m.navStart : m.navEnd).push(x);
+    (r.at === 'start' ? m.navStart : m.navEnd).push(lift(r.sym, x));
   }
   // eşi olmayan coda: yalnız işaret
   for (const n of doc.symbols.filter(s => s.type === 'nav' && !roled.has(s))) {
     const m = measureOfNav({ sym: n, at: 'start' });
-    if (m) m.navStart.push(`<direction placement="above"><direction-type><${n.kind === 'segno' ? 'segno' : 'coda'}/></direction-type></direction>`);
+    if (m) m.navStart.push(lift(n, `<direction placement="above"><direction-type><${n.kind === 'segno' ? 'segno' : 'coda'}/></direction-type></direction>`));
   }
 
-  // Seç modunda elle yukarı/aşağı taşınmış yazı/çatal: ilk <direction-type> öğesine relative-y (onda biri aralık, yukarı +)
-  const lift = (t, xml) => (t.dy ? xml.replace(/<direction-type><([\w-]+)/, (m, tag) => `${m} relative-y="${Math.round(-t.dy * 10)}"`) : xml);
   // yazılar ve çatallar: en yakın nota/sus olayının önüne <direction> (çatal sonu: bittiği yerdeki olayın önüne)
   const dirsBefore = new Map(), dirsAfter = new Map();
   {

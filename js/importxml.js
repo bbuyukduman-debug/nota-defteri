@@ -426,6 +426,7 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
         if (el.name === 'note') { seenNote = true; continue; }
         if (el.name !== 'direction') continue;
         const snd = kid(el, 'sound'), sa = snd ? snd.attrs : {};
+        const n0 = navHere.length;
         for (const dt of kids(el, 'direction-type')) {
           const atPos = seenNote ? 'end' : 'start';
           if (kid(dt, 'segno')) navHere.push({ kind: 'segno', at: sa.dalsegno ? 'end' : sa.segno ? 'start' : atPos });
@@ -436,9 +437,12 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
             else if (/^(fine|fin|son)\.?$/i.test(w) || sa.fine) navHere.push({ kind: 'fine', at: 'end', text: /^son/i.test(w) ? 'Son' : /^fin/i.test(w) ? 'Fin' : 'Son' });
           }
         }
+        // Nota Defteri'nde elle yukarı/aşağı taşınmış dönüş işareti
+        const d0 = kids(el, 'direction-type')[0], ry = d0 && d0.children[0] && parseFloat(d0.children[0].attrs['relative-y']);
+        if (ry) for (const n of navHere.slice(n0)) n.dy = Math.round(-ry) / 10;
       }
     }
-    for (const n of navHere.filter(n => n.at === 'start')) place({ id: nid(), type: 'nav', staff: line, x: mStart + 0.3, kind: n.kind });
+    for (const n of navHere.filter(n => n.at === 'start')) place({ id: nid(), type: 'nav', staff: line, x: mStart + 0.3, kind: n.kind, ...(n.dy ? { dy: n.dy } : {}) });
 
     // yazılar, nüanslar, çatallar: <direction> sıradaki notanın yerine konur
     let pendingDirs = [], seenNoteM = false;
@@ -645,7 +649,7 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
     }
     if (mi === measures.length - 1 && kind === 'single') kind = 'final';
     prevBar = place({ id: nid(), type: 'bar', staff: line, x: cursor + 0.2, kind });
-    for (const n of navHere.filter(n => n.at === 'end')) place({ id: nid(), type: 'nav', staff: line, x: cursor - 0.1, kind: n.kind, ...(n.text ? { text: n.text } : {}) });
+    for (const n of navHere.filter(n => n.at === 'end')) place({ id: nid(), type: 'nav', staff: line, x: cursor - 0.1, kind: n.kind, ...(n.text ? { text: n.text } : {}), ...(n.dy ? { dy: n.dy } : {}) });
     cursor += 1.0;
     const snd = kids(meas, 'direction').map(d => kid(d, 'sound')).find(s => s && s.attrs.tempo) || kids(meas, 'sound').find(s => s.attrs.tempo);
     if (snd && mi === 0) doc.tempo = Math.round(parseFloat(snd.attrs.tempo));
