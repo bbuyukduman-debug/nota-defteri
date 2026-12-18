@@ -44,6 +44,8 @@ export function checkMeasures(doc, events) {
       continue;
     }
     if (ev.kind === 'keysig') continue;
+    // kesik ölçü çizgisi (Zencir'in iç usûlleri) ölçüyü bitirmez: süre bir sonraki tam çizgiye kadar sayılır
+    if (ev.kind === 'bar' && sym.kind === 'dashed') continue;
     if (ev.kind === 'bar') {
       if (cur.ids.length) {
         const s = cur.segs[cur.segs.length - 1];
@@ -188,7 +190,7 @@ export function autoBarlines(doc, newId) {
   for (let i = events.length - 1; i >= 0; i--) {
     restToBar[i] = acc;
     const e = events[i];
-    if (e.kind === 'bar' && !e.syms[0].auto) acc = 0;
+    if (e.kind === 'bar' && !e.syms[0].auto && e.syms[0].kind !== 'dashed') acc = 0;
     else if (acc !== Infinity && (e.kind === 'note' || e.kind === 'rest')) acc += e.beats;
   }
   let expected = null, beats = 0;
@@ -197,7 +199,7 @@ export function autoBarlines(doc, newId) {
     const sym = ev.syms[0];
     if (ev.kind === 'timesig') { if (ev.num && ev.den) expected = ev.num * 4 / ev.den; return; }
     if (ev.kind === 'keysig') return;
-    if (ev.kind === 'bar') { if (!sym.auto) beats = 0; return; }
+    if (ev.kind === 'bar') { if (!sym.auto && sym.kind !== 'dashed') beats = 0; return; }
     beats += ev.beats;
     if (expected != null && beats >= expected - EPS) {
       // elle çizilmiş çizgiye bir ölçüden az kaldıysa bölme: ölçü fazla vuruşlu (kırmızı) kalır
@@ -229,7 +231,8 @@ export function autoBarlines(doc, newId) {
     }
     const lim = next ? next.x : Infinity;
     // arada elle çizilmiş çizgi varsa ölçü zaten kapalı
-    if ((next && next.type === 'bar' && !next.auto) || cands.some(s => s.type === 'bar' && !s.auto)) closed = true;
+    const hard = s => s.type === 'bar' && !s.auto && s.kind !== 'dashed';
+    if ((next && hard(next)) || cands.some(hard)) closed = true;
     if (closed) continue;
     bar = cands.find(s => s.type === 'bar' && s.auto && !keep.has(s) && s.x < lim) || null;
     const r = rightOf(a);

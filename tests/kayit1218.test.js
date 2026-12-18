@@ -20,7 +20,9 @@ const want = {
   568: '88 87 86', // fa-mi-re: ortadaki tire baş sapın tepesinin üstünde, sapın x'inden geçiyor (sapı kesen çizgi sanılıyordu)
   // ikinci tur
   337: '164 163', // çok sıkışık 16'lık çifti (saplar 0,6, kirişler 0,75 aralık): "32'lik sus" çıkıyordu
-  404: 'q10 q10', // iki tiz la: ikinci sapın dibindeki kıvrım arıza sanılıyordu
+  // iki tiz la: ikinci sapın dibindeki kıvrım arıza sanılıyordu. İlk sapın dibindeki sağa-yukarı kanca, bu yazarın aşağı
+  // saplı sekizlik bayrağıdır (kayıt 18.12 (1), Sultânîyegâh: aynı biçim altı kez sekizlikti) → sekizlik
+  404: '810 q10',
   512: '87 89 87', // mi-sol-mi: ortadaki notanın yalnız sapı var (baş sap ucunda varsayılır)
   534: '87 89 87', // kirişin ucunu uzatan kısa çizgi son notanın başı sanılıyordu
 };

@@ -417,7 +417,11 @@ export function mscxToMusicXML(mscxText, staffIndex = 0, unit = null) {
 
     if (endRep) right += '<repeat direction="backward"/>';
     if (voltaStops.has(mi)) right = `<ending number="${voltaStops.get(mi)}" type="${voltaStops.get(mi) === 1 || endRep ? 'stop' : 'discontinue'}"/>` + right;
-    const barStyle = mi === measures.length - 1 ? 'light-heavy' : endRep ? 'light-heavy' : null;
+    // ölçü sonundaki çizgi türü (<BarLine><subtype>double | dashed | dotted</subtype>)
+    const blEl = [...voice.children].reverse().find(e => e.name === 'BarLine');
+    const blSub = blEl ? (txt(blEl, 'subtype') || '').trim() : '';
+    const msBar = blSub === 'double' ? 'light-light' : blSub === 'dashed' || blSub === 'dotted' ? 'dashed' : blSub === 'end' ? 'light-heavy' : null;
+    const barStyle = mi === measures.length - 1 ? 'light-heavy' : endRep ? 'light-heavy' : msBar;
     // önceki ölçünün düzen kırılması (LayoutBreak: line, page, section → satır/sayfa sonu; noBreak → satırda tut)
     const prevBrk = mi > 0 ? layoutBreakOf(measures[mi - 1]) : null;
     measuresXml.push(`<measure number="${mi + 1}">` +

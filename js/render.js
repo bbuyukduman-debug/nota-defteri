@@ -5,7 +5,7 @@ import { ACCS, glyphSvg, ornAccs, accExtent, ORN_ACC_K } from './accidentals.js'
 import { ORN_GLYPHS, ORN_W, SEGNO_GLYPH } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
 import { getLyric, verseCount, verseStarts } from './lyrics.js';
-import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS, isMultiDoc } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS, isMultiDoc, tsTotalW } from './model.js';
 import { partOf, partName, staffRows } from './parts.js';
 import { chordDisplay } from './chords.js';
 import { USER_CLEFS } from './userclefs.js';
@@ -31,9 +31,9 @@ const TIME_W = 3.4;
 /** Ölçü işaretinin en uzun sayısının basamak sayısı (120/4 → 3) */
 export const tsDigits = ts => ts ? Math.max(String(ts.num || '?').length, String(ts.den || '?').length) : 1;
 /** Ölçü alanının genişliği: yazım ekranında en az TIME_W; üç basamaklı usûl (120/4, 88/4 değil) daha geniş */
-const timeW = ts => Math.max(TIME_W, tsDigits(ts) * 1.25 + 0.9);
+const timeW = ts => Math.max(TIME_W, tsDigits(ts) * 1.25 + 0.9) + tsTotalW(ts);
 /** Basılı satır başında ölçü işaretinin genişliği */
-const printTsW = ts => !ts ? 0 : tsDigits(ts) > 2 ? 1.25 * tsDigits(ts) + 1.2 : tsDigits(ts) > 1 ? 3.7 : 2.6;
+const printTsW = ts => !ts ? 0 : (tsDigits(ts) > 2 ? 1.25 * tsDigits(ts) + 1.2 : tsDigits(ts) > 1 ? 3.7 : 2.6) + tsTotalW(ts);
 const CLEF_BASE = { treble: 30, bass: 18, alto: 24, tenor: 22, perc: 30 };
 /** Portenin çizgilerinin y'leri: olağan 5 çizgi; vurmalılarda 1 (orta çizgi), 2 ya da 3 çizgi de olabilir */
 export function staffLineYs(staff) {
@@ -114,7 +114,7 @@ export function zonesFor(doc, si) {
 
 /** Yazım ekranında satır başındaki ölçü işareti (ölçü alanının ortasında durur) */
 function screenHeadTs(doc, keyEnd) {
-  for (const s of doc.symbols) if (s.type === 'timesig' && s.staff === 0 && s.x < keyEnd + TIME_W) return s;
+  for (const s of doc.symbols) if (s.type === 'timesig' && s.staff === 0 && s.x < keyEnd + TIME_W + tsTotalW(s)) return s;
   return null;
 }
 
@@ -122,6 +122,21 @@ function screenHeadTs(doc, keyEnd) {
 export function headerWidth(doc, si = 0) { return doc ? zonesFor(doc, si).musicStart : CLEF_END; }
 
 const f = n => Math.round(n * 1000) / 1000;
+
+/**
+ * Ölçü işaretinin çizimi; cx bütün işaretin ortası. Usûl toplamı varsa (Zencir: "(120/4) 16/4") önce parantez içinde
+ * toplam, ardından geçerli bölümün ölçüsü yazılır.
+ */
+export function tsSvg(s, cx) {
+  const frac = (o, x) => `<text class="timesig" x="${f(x)}" y="1.85" text-anchor="middle">${o.num || '?'}</text>` +
+    `<text class="timesig" x="${f(x)}" y="3.85" text-anchor="middle">${o.den || '?'}</text>`;
+  const tw = tsTotalW(s);
+  if (!tw) return frac(s, cx);
+  // "(" uçları 0,55'te, karnı 0,05'te; rakamlar 0,75'ten; ")" rakamlardan 0,2 sonra; ölçüyle arası 0,5
+  const dm = tsDigits(s) * 1.25, dt = tw - 2.0, left = cx - (tw + dm) / 2;
+  const arc = (xe, xc) => `<path d="M${f(xe)} -0.15 Q${f(xc)} 2 ${f(xe)} 4.15" fill="none" stroke="currentColor" stroke-width="0.16" stroke-linecap="round"/>`;
+  return arc(left + 0.55, left + 0.05) + frac(s.total, left + 0.75 + dt / 2) + arc(left + dt + 0.95, left + dt + 1.45) + frac(s, left + tw + dm / 2);
+}
 const esc = s => String(s).replace(/[<>&"]/g, c => ({ '<': '&lt;', '>': '&gt;', '&': '&amp;', '"': '&quot;' }[c]));
 
 // ---------- geometri ----------
@@ -963,10 +978,16 @@ function parenSvg(xl, xr, y) {
   return arc(xl, 1) + arc(xr, -1);
 }
 
+/** Kesik ölçü çizgisi (Zencir gibi büyük usûllerde iç usûlleri ayırır; ölçüyü bitirmez) */
+export function dashedBar(x, y0 = 0, y1 = 4) {
+  return `<line x1="${f(x)}" y1="${f(y0)}" x2="${f(x)}" y2="${f(y1)}" stroke="currentColor" stroke-width="0.13" stroke-dasharray="0.55 0.4"/>`;
+}
+
 /** Ölçü çizgisinin y0–y1 arası parçası (porteler arasından geçen çizgi için; noktalar çizilmez) */
 function barLines(s, kind, y0, y1) {
   const ln = (x, w) => `<line x1="${f(x)}" y1="${f(y0)}" x2="${f(x)}" y2="${f(y1)}" stroke="currentColor" stroke-width="${w}"/>`;
   if (kind === 'double') return ln(s.x - 0.35, 0.12) + ln(s.x, 0.12);
+  if (kind === 'dashed') return dashedBar(s.x, y0, y1);
   if (kind === 'final') return ln(s.x - 0.5, 0.12) + ln(s.x, 0.45);
   if (kind === 'repStart') return ln(s.x, 0.45) + ln(s.x + 0.5, 0.12);
   if (kind === 'repEnd') return ln(s.x, 0.45) + ln(s.x - 0.5, 0.12);
@@ -1148,8 +1169,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       const ts = doc.symbols.find(s => s.type === 'timesig' && s.staff === 0 && s.x < z.musicStart);
       if (ts) {
         const tx = (z.timeStart + z.timeEnd) / 2;
-        h += `<g class="sym${isSel(ts.id) ? ' selected' : ''}" data-id="${ts.id}"><text class="timesig" x="${f(tx)}" y="1.85" text-anchor="middle">${ts.num || '?'}</text>` +
-          `<text class="timesig" x="${f(tx)}" y="3.85" text-anchor="middle">${ts.den || '?'}</text></g>`;
+        h += `<g class="sym${isSel(ts.id) ? ' selected' : ''}" data-id="${ts.id}">${tsSvg(ts, tx)}</g>`;
       } else if (!doc.print) h += `<text class="zonelabel" x="${f((z.timeStart + z.timeEnd) / 2)}" y="-0.6" text-anchor="middle">ölçü</text>`;
     }
     if (!doc.print) h += `<line class="headedge" x1="${f(hEnd + 0.1)}" y1="-1.5" x2="${f(hEnd + 0.1)}" y2="5.5"/>`;
@@ -1242,11 +1262,11 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         const k = 0.75, cy = C_CLEF_Y[s.clef] != null ? C_CLEF_Y[s.clef] : s.clef === 'bass' ? 1 : 3, ty = cy - cy * k;
         body += `<g transform="translate(${f(s.x)} ${f(ty)}) scale(${k})">${clefSvg(s.clef, 0)}</g>`;
       } else if (geo.type === 'timesig') {
-        body += `<text class="timesig" x="${f(s.x)}" y="1.85" text-anchor="middle">${s.num || '?'}</text>` +
-          `<text class="timesig" x="${f(s.x)}" y="3.85" text-anchor="middle">${s.den || '?'}</text>`;
+        body += tsSvg(s, s.x);
       } else if (geo.type === 'bar') {
         const kind = s.id === finalBar ? 'final' : s.kind;
-        if (kind === 'double') body += `<line x1="${f(s.x - 0.35)}" y1="0" x2="${f(s.x - 0.35)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;
+        if (kind === 'dashed') body += dashedBar(s.x);
+        else if (kind === 'double') body += `<line x1="${f(s.x - 0.35)}" y1="0" x2="${f(s.x - 0.35)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.12"/>`;
         else if (kind === 'final') body += `<line x1="${f(s.x - 0.5)}" y1="0" x2="${f(s.x - 0.5)}" y2="4" stroke="currentColor" stroke-width="0.12"/><line x1="${f(s.x)}" y1="0" x2="${f(s.x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;
         else if (s.kind === 'repStart' || s.kind === 'repEnd' || s.kind === 'repBoth') {
           const thick = (x) => `<line x1="${f(x)}" y1="0" x2="${f(x)}" y2="4" stroke="currentColor" stroke-width="0.45"/>`;
