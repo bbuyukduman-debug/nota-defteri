@@ -46,11 +46,19 @@ export function performNotes(events, tempo, fromTime = 0, opts = {}) {
       let lead = 0;
       if (ev.graces) {
         const gd = Math.min(0.09, ev.beats * spb / (ev.graces.length + 2));
-        ev.graces.forEach((g, i) => add(ei, g.midi, start + i * gd, gd * 1.1, 0.75 * vel0));
         lead = ev.graces.length * gd;
+        ev.graces.forEach((g, i) => {
+          if (!g.tie) { add(ei, g.midi, start + i * gd, gd * 1.1, 0.75 * vel0); return; }
+          // asıl notaya bağlı çarpma: çarpmanın vuruşunda basılır, asıl notanın sonuna kadar sürer
+          const p = ev.pitches.find(q => q.midi === g.midi && !q.tieCont);
+          const len = p ? ((p.soundBeats ?? p.beats) + (ev.hold || 0)) * spb * (p.len ?? 0.95) - i * gd : gd * 1.1;
+          add(ei, g.midi, start + i * gd, Math.max(gd, len), 0.75 * vel0);
+        });
       }
+      const graceTied = new Set((ev.graces || []).filter(g => g.tie).map(g => g.midi));
       ev.pitches.forEach((p, pi) => {
         if (p.tieCont) return; // bağlı devam: yeniden basılmaz
+        if (graceTied.has(p.midi)) return; // çarpmadan bağlı: çarpma sesi sürer
         // fermata (ev.hold) sesi uzatır; staccato yarı boy, tenuto tam boy (p.len), aksan daha güçlü (p.velAdd)
         // arpej: akorun sesleri alttan üste kısa aralıkla
         const arp = p.arpIdx ? p.arpIdx * Math.min(0.06, ev.beats * spb / (ev.pitches.length + 1)) : 0;

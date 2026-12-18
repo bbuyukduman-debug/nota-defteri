@@ -325,6 +325,8 @@ export function buildEvents(doc) {
   if (isMultiDoc(doc)) return scoreEvents(doc).merged;
   const system = doc.system || 'aeu';
   const syms = ordered(doc).filter(s => !MARK_TYPES.has(s.type));
+  // asıl notasına bağlı (aynı perde, tie) çarpmalar: asıl nota yeniden basılmaz
+  const graceTie = new Set(doc.symbols.filter(s => s.type === 'slur' && s.fromGrace != null && s.to === s.from).map(s => s.from + ':' + s.fromGrace));
   const events = [];
   let time = 0;
   let measureAcc = {};
@@ -391,7 +393,10 @@ export function buildEvents(doc) {
     if (s.type === 'note') {
       // çarpmalar (süs notaları) asıl notadan önce
       if (s.graces && s.graces.length) {
-        ev.graces = s.graces.map(g => { const d = diatonic(clef, g.p); const acc = accFor(d, g.acc); return { d, acc, midi: midiFor(d, acc) }; });
+        ev.graces = s.graces.map((g, i) => {
+          const d = diatonic(clef, g.p); const acc = accFor(d, g.acc);
+          return { d, acc, midi: midiFor(d, acc), ...(graceTie.has(s.id + ':' + i) && s.heads.some(h => h.p === g.p) ? { tie: true } : {}) };
+        });
       }
       for (const n of chord) {
         for (const h of n.heads) {

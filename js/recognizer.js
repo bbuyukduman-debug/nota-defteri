@@ -1981,6 +1981,26 @@ function recognizeArc(stroke, gbox, ctx) {
     }
     return best;
   };
+  // çarpmadan çıkan yay: sol uç bir çarpma başında, sağ uç çarpmanın asıl notasında ya da sağındaki bir notada.
+  // Çarpma başı küçük ve asıl notaya çok yakın: asıl notanın başından daha yakınsa çarpma seçilir.
+  const nearGrace = pt => {
+    let best = null, bd = Infinity;
+    for (const n of ctx.notes || []) (n.graces || []).forEach((h, i) => {
+      const dx = Math.abs(h.x - pt.x), dy = Math.abs(h.y - pt.y);
+      if (dx < 1.0 && dy < 1.6 && dx + 0.5 * dy < bd) { bd = dx + 0.5 * dy; best = { n, i, d: bd }; }
+    });
+    return best;
+  };
+  const headDist = (n, pt) => n ? Math.min(...n.heads.map(h => Math.abs(h.x - pt.x) + 0.5 * Math.abs(h.y - pt.y))) : Infinity;
+  const g = nearGrace(l);
+  if (g && g.d < headDist(near(l), l)) {
+    const own = g.n, ghead = own.graces[g.i];
+    // hedef: sağ uca en yakın nota (asıl nota dahil); yoksa asıl nota
+    const target = near(r) || own;
+    if (target.x < own.x - 0.01 || r.x < ghead.x + 0.4) return null;
+    const tied = target === own && target.heads.some(h => h.p === ghead.p);
+    return { ops: [{ op: 'addSymbol', symbol: { type: 'slur', x: own.x, from: own.id, fromGrace: g.i, to: target.id } }], label: tied ? 'Çarpmadan bağ' : 'Çarpmadan legato bağı' };
+  }
   const left = near(l), right = left && near(r, left);
   if (!left || !right || right.x <= left.x) return null;
   const between = (ctx.notes || []).filter(n => n.x > left.x + 0.3 && n.x < right.x - 0.3);

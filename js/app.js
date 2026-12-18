@@ -998,6 +998,7 @@ function contextFor(staff) {
       notes.push({
         id, x: g.sym.x, dur: g.sym.dur, dots: g.sym.dots, beam: g.beamed ? g.sym.beam : null,
         heads: g.heads.map(h => ({ x: h.x, y: h.y, p: h.p, acc: h.acc })),
+        ...(g.graceHeads ? { graces: g.graceHeads.map(h => ({ x: h.x, y: h.y, p: h.p })) } : {}),
         hasStem: g.hasStem, stemDir: g.dir, tip: g.hasStem ? { x: g.stemX, y: g.tip } : null, artic: g.sym.artic || [],
         ...(g.sym.orn && g.ornBox ? { orn: g.sym.orn, ornAcc: g.sym.ornAcc || {}, ornBox: g.ornBox } : {}),
       });
@@ -2772,7 +2773,7 @@ $('edToGrace').onclick = () => {
   changed(); openEditor();
   toast('Çarpma yapıldı');
 };
-$('edDelGrace').onclick = () => editSel(s => { delete s.graces; });
+$('edDelGrace').onclick = () => editSel(s => { delete s.graces; doc.symbols = doc.symbols.filter(x => !(x.type === 'slur' && x.fromGrace != null && x.from === s.id)); });
 
 // ---------- güfte ----------
 let lyricStart = null;
