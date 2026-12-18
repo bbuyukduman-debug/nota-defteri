@@ -92,4 +92,12 @@ const two = (durs, split) => {
   // onaltılıklar kendiliğinden bölünmez
   assert.strictEqual(polys(mk(Array(8).fill('16'))), 2, '16\'lıklar eskisi gibi');
 }
+{
+  // 16'lık üçleme + iki nota ve iki üçleme: birinci kiriş sürer, ikincisi üçlemelerde kalır (kullanıcı resimleri 18.12)
+  const t3 = (durs, tup) => { const d = mk(durs); d.symbols.forEach((x, i) => { if (tup[i]) x.tuplet = tup[i]; }); return d; };
+  assert.strictEqual(polys(t3(Array(5).fill('16'), ['t', 't', 't', 0, 0])), 3, '3 + 2: 1 uzun + 2 parça');
+  assert.strictEqual(polys(t3(Array(6).fill('16'), ['t', 't', 't', 'u', 'u', 'u'])), 3, '3 + 3: 1 uzun + 2 parça');
+  assert.strictEqual(polys(t3(Array(3).fill('16'), ['t', 't', 't'])), 2, 'tek üçleme');
+  assert.strictEqual(polys(t3(Array(5).fill('8'), ['t', 't', 't', 0, 0])), 1, '8\'likler bölünmez');
+}
 console.log('ikincil-kiris testleri geçti');
