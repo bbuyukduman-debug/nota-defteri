@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement seçimi, kopyala/yapıştır, toplu silme, transpoze.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { SPANS, newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc, scoreEvents, scoreLanes, DUR_BEATS, forgetVoices } from './model.js';
+import { SPANS, newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc, scoreEvents, scoreLanes, DUR_BEATS, forgetVoices, tsExtra } from './model.js';
 import { ACCS } from './accidentals.js';
 
 const GAP = 1.0; // yapıştırılan parçanın sağına bırakılan boşluk (aralık)
@@ -858,6 +858,32 @@ export function setKeyAfterBar(doc, bar, map, newId) {
   }
   shiftRow(doc, bar.staff, at, keyWidth(accs));
   const sym = { id: newId(), type: 'keysig', staff: bar.staff, x: at, accs };
+  doc.symbols.push(sym);
+  return sym;
+}
+
+/**
+ * Ölçü çizgisinden sonra ölçü işaretini değiştir (anahtar/donanım değişikliğinin ardına konur).
+ * t: { num, den, total }. Orada zaten bir ölçü işareti varsa güncellenir. Döndürür: ölçü işareti sembolü.
+ */
+export function setTimeAfterBar(doc, bar, t, newId) {
+  const { clef, keysig } = changesAfter(doc, bar);
+  const ex = doc.symbols.filter(s => s.staff === bar.staff && s.type === 'timesig' && s.x > bar.x)
+    .sort((a, b) => a.x - b.x).find(s => !doc.symbols.some(o => o.staff === bar.staff && (o.type === 'note' || o.type === 'rest' || o.type === 'bar') && o.x > bar.x && o.x < s.x));
+  const w = o => 2.6 + tsExtra(o);
+  const fresh = { num: t.num, den: t.den, total: t.total || null };
+  if (ex) {
+    shiftRow(doc, bar.staff, ex.x + 0.01, w(fresh) - w(ex));
+    ex.num = t.num; ex.den = t.den;
+    if (t.total) ex.total = t.total; else delete ex.total;
+    return ex;
+  }
+  const after = keysig ? keysig : clef;
+  const x0 = after ? after.x + (after === clef ? CLEF_W - 0.2 : keyWidth(after.accs)) : bar.x + 0.7;
+  const x = x0 + 0.2 + (t.total ? tsExtra({ total: t.total }) / 2 : 0);
+  shiftRow(doc, bar.staff, x0, w(fresh));
+  const sym = { id: newId(), type: 'timesig', staff: bar.staff, x, num: t.num, den: t.den };
+  if (t.total) sym.total = t.total;
   doc.symbols.push(sym);
   return sym;
 }
