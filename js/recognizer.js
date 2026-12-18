@@ -119,6 +119,9 @@ function headShape(pts) {
   return { asp, inner };
 }
 const hollowRing = pts => { const h = headShape(pts); return h.asp >= 0.55 && h.inner < 0.08; };
+// ortası bomboş, yuvarlak tek-bir buçuk turluk halka: küçük de olsa boş baştır (Samsung kaydı 18.12 (2): 0,8–0,95 aralık
+// halkalı ikilikler kişisel ayarla (dolu eşiği 1,05) dörtlük sanılıyordu; bu yazarın dolu başı tire/karalamadır)
+const cleanRing = (pts, maxDim, r) => maxDim >= 0.6 && r < 1.6 && (() => { const h = headShape(pts); return h.asp >= 0.6 && h.inner < 0.03; })();
 const scribbled = (pts, r) => { if (r < 0.95) return false; const h = headShape(pts); return h.asp < 0.3 || (h.asp < 0.45 && h.inner >= 0.22); };
 
 // ---------- temel parça (primitive) sınıflandırma ----------
@@ -145,7 +148,7 @@ function classifyPart(pts, strokeIndex) {
     // (kullanıcı örnekleri: boş baş ≤ 1,1 tur; hızlı karalanmış küçük dolu baş 1,2–1,6 tur)
     // iki üç kez dolanılmış halka (iPad örnekleri: tur 1,3–2,3) yine boş baştır: yuvarlak (en/boy ≥ 0,55) ve ortası boş
     // (dolu başlarda ortadaki iz payı ≥ 0,2; halkada ≤ 0,05)
-    const ring = f.maxDim > 0.8 && hollowRing(pts);
+    const ring = (f.maxDim > 0.8 && hollowRing(pts)) || cleanRing(pts, f.maxDim, r);
     // ileri geri çekilmiş tire (tek çizgi boncuk) doludur (kullanıcı kaydı 13.12: ikilik sanılıyordu)
     return { ...base, kind: 'head', filled: !ring && (r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r) || !!retracedDash(pts)) };
   }
@@ -1098,8 +1101,10 @@ function promoteFor(prims, v) {
   // (küçük yazılmış başla tam boy sapın tepesi arasında ~0,5 aralık boşluk kalabilir)
   // birden çok aday varsa en iri leke (başın üstüne kalem değdirme noktası değil)
   // kirişli kısa sapta da tire başın alt ucu sapın tepesinden ~0,5 aralık yukarıda kalabilir (tanıma kaydı 18.12: üçlemenin ortası arıza sanılıyordu)
-  const high = !low && prims.filter(p => highBlob(p) && (Math.abs(p.box.cy - v.box.minY) <= 0.7 || ((v.box.h >= 2.2 || (beamed && lineHead(p))) && p.box.maxY > v.box.minY - 0.6 && p.box.maxY < v.box.minY + 0.3)) &&
-    p.box.cx > sx && p.box.maxX > sx + 0.15 && p.box.minX < sxTop + 0.5 && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + (lineHead(p) ? 1.3 : 0.9))
+  const high = !low && prims.filter(p => highBlob(p) && (Math.abs(p.box.cy - v.box.minY) <= 0.7 || ((v.box.h >= 2.2 || (beamed && lineHead(p))) && p.box.maxY > v.box.minY - (beamed && lineHead(p) ? 0.9 : 0.6) && p.box.maxY < v.box.minY + 0.3)) &&
+    // (tire başın alt ucu sapın tepesine değip başı sapın tam üstünde kalabilir: Samsung kaydı 18.12 (2), arıza sanılıyordu)
+    (p.box.cx > sx || (p.box.cx > sx - 0.15 && lineHead(p) && [p.pts[0], p.pts[p.pts.length - 1]].some(e => Math.hypot(e.x - vTop.x, e.y - vTop.y) <= 0.5))) &&
+    p.box.maxX > sx + 0.15 && p.box.minX < sxTop + (lineHead(p) ? 0.65 : 0.5) && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + (lineHead(p) ? 1.3 : 0.9))
     .sort((a, b) => b.f.maxDim - a.f.maxDim)[0];
   const b = low || high;
   if (!b) return;
@@ -1120,7 +1125,7 @@ function promoteFor(prims, v) {
   // dolu mu: nokta/çentik ya da karalanmış leke dolu; tek turluk halka boş
   const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
   // ileri geri çekilmiş tire doludur (tanıma kaydı 14.12: ek çizgili başta ikilik sanılıyordu)
-  b.filled = b.kind === 'dot' || ratio(b) >= fillR || scribbled(b.pts, ratio(b)) || !!retracedDash(b.pts) || shakyDash(b) || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
+  b.filled = b.kind === 'dot' || (ratio(b) >= fillR && !cleanRing(b.pts, b.f.maxDim, ratio(b))) || scribbled(b.pts, ratio(b)) || !!retracedDash(b.pts) || shakyDash(b) || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
   b.kind = 'head'; b.promoted = true; b.promotedFor = v;
   b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + hw, y: cy + 0.42 }]);
 }
@@ -2273,6 +2278,14 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
       if (k.x - a.x > 0.12 * part.box.w && k.x - a.x > Math.abs(k.y - a.y) && a.x < part.box.minX + 0.6 * part.box.w) {
         const alt = ctx.pd.recognize(part.strokes, ['n3']);
         if (alt && alt.score < Math.max(PD_THRESHOLD * 0.9, res.score * 1.3)) res = alt;
+      }
+    }
+    // tersi: sağ üstten sola düz giden tepe çizgisiyle başlayan tek hamle "5"tir (dikey kolu yazılmamış; 14.12 kaydı)
+    if (res && res.name === 'n3' && part.strokes.length === 1 && digits.includes('n5')) {
+      const st = resample(part.strokes[0], 0.05), a = st[0], k = st[Math.max(1, Math.round(0.2 * (st.length - 1)))];
+      if (a.x - k.x > 0.3 * part.box.w && a.x - k.x > 2 * Math.abs(k.y - a.y) && a.x > part.box.minX + 0.7 * part.box.w && a.y < part.box.minY + 0.2 * part.box.h) {
+        const alt = ctx.pd.recognize(part.strokes, ['n5']);
+        if (alt && alt.score < Math.max(PD_THRESHOLD * 0.9, res.score * 1.4)) res = alt;
       }
     }
     // "9"un tepesi kapalı halkadır; "4"ün tepesi iki açık koldur

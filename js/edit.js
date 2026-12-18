@@ -236,6 +236,16 @@ export function applyBeam(doc, ids, levels = {}, newBeamId) {
   const members = new Set(syms);
   for (const b of olds) group(b).forEach(x => members.add(x));
   const b = olds[0] || newBeamId();
+  // her biri tam bir vuruşu (≥ dörtlük) dolduran kirişli grupları boydan boya geçen çizgi gruplarını birleştirmek için
+  // değil, ek kiriş düzeyi içindir: 4+4 onaltılığın altına çekilen uzun çizgi 8 otuzikilik (Samsung kaydı 18.12 (2):
+  // birleşiyor ama süre değişmiyordu). Yarım vuruşluk gruplar (ör. iki sekizlik çifti) eskisi gibi birleşir.
+  const QL = { '8': 0.5, '16': 0.25, '32': 0.125, '64': 0.0625 };
+  const len = x => (QL[x.dur] || 1) * (x.dots === 2 ? 1.75 : x.dots ? 1.5 : 1);
+  const whole = olds.length >= 2 && syms.every(s => olds.includes(s.beam)) && olds.every(o => group(o).every(x => syms.includes(x)) && group(o).reduce((a, x) => a + len(x), 0) >= 0.999);
+  if (whole) {
+    for (const s of members) { const drawn = (drawnBeams.has(s) ? drawnBeams.get(s) : beamCount(s.dur)) + 1; drawnBeams.set(s, drawn); s.dur = durOfCount(drawn); s.beam = b; }
+    return [...members];
+  }
   const hit = new Set(syms);
   for (const s of members) {
     if (hit.has(s)) { s.dur = durOfCount(Math.max(lv(s), beamCount(s.dur))); drawnBeams.set(s, lv(s)); }
