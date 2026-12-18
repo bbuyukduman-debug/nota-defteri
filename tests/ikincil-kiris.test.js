@@ -61,4 +61,24 @@ const two = (durs, split) => {
   applyBeam(d, ['n1', 'n2'], {}, () => 'b' + d.nextId++);
   assert.ok(d.symbols.every(x => !x.bk), 'köprü çizgisi');
 }
+{
+  // çizgi ilk üçlemenin kenar notasına değmedi (3'ten 2'si): grup yine tam sayılır (Samsung kaydı 18.12 (3))
+  const d = newDoc();
+  d.symbols = Array.from({ length: 6 }, (_, i) => ({ id: 'n' + i, type: 'note', staff: 0, x: 8 + i * 1.6, dur: '8', beam: i < 3 ? 'A' : 'B', heads: [{ p: 9 }] }));
+  applyBeam(d, ['n1', 'n2', 'n3', 'n4', 'n5'], {}, () => 'b' + d.nextId++);
+  assert.deepStrictEqual(d.symbols.map(x => x.dur), Array(6).fill('16'), '2/3 + 3/3 → onaltılık');
+  assert.deepStrictEqual(d.symbols.map(x => !!x.bk), [false, false, true, false, false, false], 'üçleme sınırı');
+  assert.strictEqual(new Set(d.symbols.map(x => x.beam)).size, 1);
+}
+{
+  // tek kirişli altı notanın iki yarısına ayrı ayrı çizgi: ikincil kirişler ayrı kalır
+  const d = newDoc();
+  d.symbols = Array.from({ length: 6 }, (_, i) => ({ id: 'n' + i, type: 'note', staff: 0, x: 8 + i * 1.6, dur: '8', beam: 'A', heads: [{ p: 9 }] }));
+  applyBeam(d, ['n0', 'n1', 'n2'], {}, () => 'x');
+  assert.ok(d.symbols.every(x => !x.bk), 'ilk çizgi: kırık gerekmez');
+  applyBeam(d, ['n3', 'n4', 'n5'], {}, () => 'x');
+  assert.deepStrictEqual(d.symbols.map(x => x.dur), Array(6).fill('16'), 'iki yarı onaltılık');
+  assert.deepStrictEqual(d.symbols.map(x => !!x.bk), [false, false, true, false, false, false], 'ikinci çizgi sınırı kırar');
+  assert.strictEqual(polys(d), 3, 'çizim: 1 uzun + 2 parça');
+}
 console.log('ikincil-kiris testleri geçti');

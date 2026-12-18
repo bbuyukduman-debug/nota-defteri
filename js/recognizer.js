@@ -788,6 +788,8 @@ function recognizeGroupCore(strokes, ctx) {
       const db = ds.length ? bbox(ds.flat()) : null;
       if (db && ds.length <= 2 && db.h >= 0.6 && db.h <= 2.6 && db.w <= 2.2) {
         const n = recognizeVoltaDigit(ds, ctx, false);
+        // alt kıvrımı baş sanılıp üst/alt işaret yolundan düşen, "2"ye benzeyen üçleme "3"ü (Samsung kaydı 18.12 (3))
+        if (n === 2 && gbox.maxY < -0.3 && tripletDigit(ds, ctx)) { const t = tupletFromDigit(ds, 3, ctx); if (t) return t; }
         if (n) return { ops: [{ op: 'addSymbol', symbol: { type: 'volta', x: db.minX - 0.4, endX: null, n } }], label: `${n}. son` };
       }
     }
@@ -1098,13 +1100,15 @@ function promoteFor(prims, v) {
   const highBlob = p => !flagTail(p) && !bridges(p) && !otherStemEnd(p) && (blob(p) || (p !== v && p.kind === 'curve' && ratio(p) >= 0.85 && p.f.maxDim <= 2.5 && p.box.h <= 2.0 && p.box.h >= 0.5));
   // eğik aşağı sapta başa değen uç sapın tepesidir
   const vTop = v.pts.reduce((m, q) => (q.y < m.y ? q : m)), sxTop = v.box.w > 0.3 ? Math.max(sx, vTop.x) : sx;
+  // sağa yatık aşağı sapta başa değen üst uç belirleyicidir (Samsung kaydı 18.12 (3): başı sapın sol üst ucunda, altıncı nota kayboluyordu)
+  const sxh = v.box.w > 0.5 && vTop.x < sx ? vTop.x : sx;
   // (küçük yazılmış başla tam boy sapın tepesi arasında ~0,5 aralık boşluk kalabilir)
   // birden çok aday varsa en iri leke (başın üstüne kalem değdirme noktası değil)
   // kirişli kısa sapta da tire başın alt ucu sapın tepesinden ~0,5 aralık yukarıda kalabilir (tanıma kaydı 18.12: üçlemenin ortası arıza sanılıyordu)
   const high = !low && prims.filter(p => highBlob(p) && (Math.abs(p.box.cy - v.box.minY) <= 0.7 || ((v.box.h >= 2.2 || (beamed && lineHead(p))) && p.box.maxY > v.box.minY - (beamed && lineHead(p) ? 0.9 : 0.6) && p.box.maxY < v.box.minY + 0.3)) &&
     // (tire başın alt ucu sapın tepesine değip başı sapın tam üstünde kalabilir: Samsung kaydı 18.12 (2), arıza sanılıyordu)
-    (p.box.cx > sx || (p.box.cx > sx - 0.15 && lineHead(p) && [p.pts[0], p.pts[p.pts.length - 1]].some(e => Math.hypot(e.x - vTop.x, e.y - vTop.y) <= 0.5))) &&
-    p.box.maxX > sx + 0.15 && p.box.minX < sxTop + (lineHead(p) ? 0.65 : 0.5) && p.box.minX > sx - 0.35 && p.box.maxY < v.box.minY + (lineHead(p) ? 1.3 : 0.9))
+    (p.box.cx > sxh || (p.box.cx > sxh - 0.15 && lineHead(p) && [p.pts[0], p.pts[p.pts.length - 1]].some(e => Math.hypot(e.x - vTop.x, e.y - vTop.y) <= 0.5))) &&
+    p.box.maxX > sxh + 0.15 && p.box.minX < sxTop + (lineHead(p) ? 0.65 : 0.5) && p.box.minX > sxh - 0.35 && p.box.maxY < v.box.minY + (lineHead(p) ? 1.3 : 0.9))
     .sort((a, b) => b.f.maxDim - a.f.maxDim)[0];
   const b = low || high;
   if (!b) return;
@@ -1480,6 +1484,21 @@ function recognizeNav(strokes, gbox, ctx) {
   return { ops: [{ op: 'addSymbol', symbol }], label: NAV_NAMES[res.name] };
 }
 
+/** n'leme rakamı: rakamın ortasına en yakın ardışık n nota (rakam grubun ortasında) */
+function tupletFromDigit(digitStrokes, n, ctx) {
+  const notes = (ctx.notes || []).slice().sort((a, b) => a.x - b.x);
+  if (notes.length < n) return null;
+  const db = bbox(digitStrokes.flat());
+  let k = -1, bd = Infinity;
+  notes.forEach((nt, i) => { const d = Math.abs(nt.x - db.cx); if (d < bd) { bd = d; k = i; } });
+  if (bd > 3.5) return null;
+  // ortası rakama en yakın n notalık pencere
+  let s0 = 0, sd = Infinity;
+  for (let i = 0; i + n <= notes.length; i++) { const d = Math.abs((notes[i].x + notes[i + n - 1].x) / 2 - db.cx); if (d < sd - 1e-9) { sd = d; s0 = i; } }
+  const ids = notes.slice(s0, s0 + n).map(nt => nt.id);
+  return { ops: [{ op: 'tuplet', ids, n }], label: n === 3 ? 'Üçleme' : `${n}'${[6, 9].includes(n) ? 'lama' : 'leme'}` };
+}
+
 // ---------- porte üstü / altı işaretler ----------
 function recognizeAboveBelow(strokes, gbox, ctx) {
   if (ledgerHeadOnly(strokes)) return null;
@@ -1502,20 +1521,7 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
   // ölçünün ortasında, üç notanın üstüne yazılmış "2"ye benzeyen "3" üçlemedir: 1./2. son ölçü başında olur
   // (tanıma kaydı 17.12: üçleme rakamı "2. son" sanılmıştı)
   if (above && n === 2 && tripletDigit(digitStrokes, ctx)) n = 3;
-  if (n >= 3) {
-    // n'leme: rakamın altındaki/üstündeki ardışık n nota (rakam grubun ortasında)
-    const notes = (ctx.notes || []).slice().sort((a, b) => a.x - b.x);
-    if (notes.length < n) return null;
-    const db = bbox(digitStrokes.flat());
-    let k = -1, bd = Infinity;
-    notes.forEach((nt, i) => { const d = Math.abs(nt.x - db.cx); if (d < bd) { bd = d; k = i; } });
-    if (bd > 3.5) return null;
-    // ortası rakama en yakın n notalık pencere
-    let s0 = 0, sd = Infinity;
-    for (let i = 0; i + n <= notes.length; i++) { const d = Math.abs((notes[i].x + notes[i + n - 1].x) / 2 - db.cx); if (d < sd - 1e-9) { sd = d; s0 = i; } }
-    const ids = notes.slice(s0, s0 + n).map(nt => nt.id);
-    return { ops: [{ op: 'tuplet', ids, n }], label: n === 3 ? 'Üçleme' : `${n}'${[6, 9].includes(n) ? 'lama' : 'leme'}` };
-  }
+  if (n >= 3) return tupletFromDigit(digitStrokes, n, ctx);
   if (above && (n === 1 || n === 2)) {
     const x = bb ? bb.minX : bbox(digitStrokes.flat()).minX - 0.4;
     return { ops: [{ op: 'addSymbol', symbol: { type: 'volta', x, endX: bb ? bb.maxX : null, n } }], label: `${n}. son` };
@@ -1531,8 +1537,11 @@ function recognizeAboveBelow(strokes, gbox, ctx) {
 /** "2" okunan rakam aslında üçleme "3"ü mü: şablona uzaklığı "2"ninkine yakın, altında en az üç nota var, ölçü başında değil */
 function tripletDigit(digitStrokes, ctx) {
   const db = bbox(digitStrokes.flat());
-  const under = (ctx.notes || []).filter(nt => Math.abs(nt.x - db.cx) < 3.0);
-  if (under.length < 3) return false;
+  // rakam ardışık üç notanın ortasında ya da üç notanın içinde (aralıklı yazılmış üçlemede kenar nota 3'ten uzak kalabilir)
+  const xs = (ctx.notes || []).map(nt => nt.x).sort((a, b) => a - b);
+  let ok = xs.filter(x => Math.abs(x - db.cx) < 3.0).length >= 3;
+  for (let i = 0; !ok && i + 2 < xs.length; i++) if (xs[i + 2] - xs[i] < 9 && Math.abs((xs[i] + xs[i + 2]) / 2 - db.cx) < 1.2) ok = true;
+  if (!ok) return false;
   if ((ctx.bars || []).some(b => b <= db.minX + 0.5 && db.minX - b < 2.5)) return false;
   const res = ctx.pd && ctx.pd.recognize(digitStrokes, ['n2', 'n3']);
   return !!res && res.perClass && res.perClass.n3 <= 1.15 * res.perClass.n2;
