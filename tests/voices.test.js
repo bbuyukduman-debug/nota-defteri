@@ -1,5 +1,5 @@
 // Porte başına iki ses (kapalı partisyon): zaman çizgileri, çalma, ölçü çizgisi, dizgi, çizim, MusicXML ve ses değiştirme.
-import { newDoc, buildEvents, scoreEvents, scoreLanes, voiceOf } from '../js/model.js';
+import { newDoc, buildEvents, scoreEvents, scoreLanes, voiceOf, isMultiDoc } from '../js/model.js';
 import { SCORE_TEMPLATES, applyTemplate } from '../js/scoretemplates.js';
 import { autoBarlines, checkMeasures } from '../js/measures.js';
 import { respaceSystem } from '../js/spacing.js';
@@ -115,6 +115,24 @@ function closed() {
   const z = N(0, 18, 2, 'q', 2); d3.symbols.push(z);
   const r3 = alignVoice2(d3, [z.id], nid);
   check('2. ölçünün başına: 1. ölçü dolgu sayılır, sus yok', r3.length, 0);
+}
+
+{ // tek partili eserde de 2. ses: şeritler, zaman, çalma, MusicXML
+  const d = newDoc('scroll'); d.system = 'west';
+  d.symbols.push({ id: 'ts1', type: 'timesig', staff: 0, x: 6, num: 4, den: 4 }, N(0, 10, 6), N(0, 13, 6), N(0, 16, 6), N(0, 19, 6), B(22));
+  check('2. ses yokken tek porte yolu', isMultiDoc(d), false);
+  const v = N(0, 16, 2, 'h', 2); d.symbols.push(v);
+  check('2. ses yazılınca şeritli yol', isMultiDoc(d), true);
+  alignVoice2(d, [v.id], () => 'tr' + id++);
+  check('tek porte: iki şerit', scoreLanes(d), [{ staff: 0, voice: 1 }, { staff: 0, voice: 2 }]);
+  check('tek porte: 2. ses 3. vuruşta', scoreEvents(d).lstreams[1].filter(e => e.kind === 'note').map(e => e.time), [2]);
+  check('tek porte: çalmada iki ses', buildEvents(d).filter(e => e.kind === 'note').map(e => [e.voice || 1, e.time]), [[1, 0], [1, 1], [1, 2], [2, 2], [1, 3]]);
+  const xml = toMusicXML(d);
+  check('tek porte MusicXML: tek parti, iki ses', [(xml.match(/<score-part /g) || []).length, /<voice>2<\/voice>/.test(xml), /<backup>/.test(xml)], [1, true, true]);
+  let ok = true; try { renderSheet(d, 80, {}); } catch (e) { ok = e.message; }
+  check('tek porte: çizilir', ok, true);
+  setVoice(d, d.symbols.filter(s => s.voice === 2).map(s => s.id), 1);
+  check('2. ses kalkınca tek porte yolu', isMultiDoc(d), false);
 }
 
 console.log(`İki ses: ${pass} geçti, ${fail} kaldı`);

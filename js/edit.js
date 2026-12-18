@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement seçimi, kopyala/yapıştır, toplu silme, transpoze.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { SPANS, newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc, scoreEvents, scoreLanes, DUR_BEATS } from './model.js';
+import { SPANS, newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc, scoreEvents, scoreLanes, DUR_BEATS, forgetVoices } from './model.js';
 import { ACCS } from './accidentals.js';
 
 const GAP = 1.0; // yapıştırılan parçanın sağına bırakılan boşluk (aralık)
@@ -304,6 +304,7 @@ export function setVoice(doc, ids, v) {
     delete s.stem;
     n++;
   }
+  forgetVoices(doc);
   return n;
 }
 

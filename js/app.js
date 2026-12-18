@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope, TS_MAX_NUM, parseTimeSigFull, mergeUsulTimesig } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, voiceDoc, isGlobal, voiceOf, eventsScope, TS_MAX_NUM, parseTimeSigFull, mergeUsulTimesig } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, soundingMidi, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, articMarks, markOff, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
@@ -690,10 +690,10 @@ function topOverflow(lay) {
   if (lay) for (const g of lay.geoms.values()) if (g.box && g.box.minY < minY) minY = g.box.minY;
   return Math.max(0, -minY - STAFF_TOP + 0.5);
 }
-/** Yazılan sesin numarası: 2. ses düğmesi yalnız çok partili eserde geçerli */
-function curVoice() { return voice2Mode && isMultiDoc(doc) ? 2 : 1; }
+/** Yazılan sesin numarası: 2. ses düğmesi kaydırmalı eserde (tek ya da çok partili) geçerli */
+function curVoice() { return voice2Mode && voiceDoc(doc) ? 2 : 1; }
 function updateVoiceBtn() {
-  const on = isMultiDoc(doc);
+  const on = voiceDoc(doc);
   $('voiceBtn').hidden = !on;
   if (!on && voice2Mode) voice2Mode = false;
   $('voiceBtn').classList.toggle('active', voice2Mode);
@@ -2378,7 +2378,7 @@ function updateMultiBar() {
   $('mArtRow').style.display = notes ? '' : 'none';
   $('mStemRow').style.display = noteSyms.some(s => s.dur !== 'w') ? '' : 'none';
   $('mHeadRow').style.display = notes ? '' : 'none';
-  $('mVoiceRow').style.display = isMultiDoc(doc) && doc.symbols.some(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest')) ? '' : 'none';
+  $('mVoiceRow').style.display = voiceDoc(doc) && doc.symbols.some(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest')) ? '' : 'none';
   if (notes) buildMultiArtic(noteSyms);
   const music = doc.symbols.filter(s => multi.has(s.id) && (s.type === 'note' || s.type === 'rest'));
   $('mTupRow').style.display = music.length >= 2 ? '' : 'none';
@@ -2527,7 +2527,7 @@ function openEditor() {
   $('edStemRow').style.display = isNote && s.dur !== 'w' ? '' : 'none';
   $('edHeadRow').style.display = isNote ? '' : 'none';
   if (isNote) document.querySelectorAll('[data-head]').forEach(b => b.classList.toggle('on', b.dataset.head === (s.head || 'normal')));
-  $('edVoiceRow').style.display = (isNote || isRest) && isMultiDoc(doc) ? '' : 'none';
+  $('edVoiceRow').style.display = (isNote || isRest) && voiceDoc(doc) ? '' : 'none';
   if (isNote || isRest) document.querySelectorAll('[data-voice]').forEach(b => b.classList.toggle('on', +b.dataset.voice === voiceOf(s)));
   if (isNote) document.querySelectorAll('[data-stem]').forEach(b => b.classList.toggle('on', b.dataset.stem === (s.stem || 'auto')));
   $('edTuplet').style.display = s.tuplet ? '' : 'none';
@@ -3766,7 +3766,7 @@ $('pdfDoc').onclick = () => { $('menu').close(); askPrint('pdf'); };
 $('printDoc').onclick = () => { $('menu').close(); askPrint('print'); };
 /** Çok partili eserde PDF/yazdırma: partisyon, parti nüshası ya da (PDF) bütün partiler ayrı ayrı */
 function askPrint(kind) {
-  if (!isMultiDoc(doc)) { if (kind === 'pdf') printPiece(doc); else printWindow(doc); return; }
+  if (!isMultiDoc(doc) || doc.staves.length < 2) { if (kind === 'pdf') printPiece(printCopy(doc)); else printWindow(printCopy(doc)); return; } // tek porte (2. sesli olsa da): seçim yok
   const parts = doc.parts.filter(p => !p.hidden);
   const btn = (v, t, sm) => `<button type="button" data-print="${v}">${htmlEsc(t)}${sm ? `<small>${htmlEsc(sm)}</small>` : ''}</button>`;
   $('printDlgTitle').textContent = kind === 'pdf' ? 'PDF indir' : 'Yazdır';
