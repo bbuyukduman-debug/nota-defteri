@@ -1126,6 +1126,7 @@ function promoteFor(prims, v) {
   const fillR = b.f.maxDim <= 0.8 ? fillSmall() : fillLarge(); // küçük başta daha az karalama yeter (bkz. classifyPart)
   // ileri geri çekilmiş tire doludur (tanıma kaydı 14.12: ek çizgili başta ikilik sanılıyordu)
   b.filled = b.kind === 'dot' || (ratio(b) >= fillR && !cleanRing(b.pts, b.f.maxDim, ratio(b))) || scribbled(b.pts, ratio(b)) || !!retracedDash(b.pts) || shakyDash(b) || (!loop(b) && !(high && b.kind === 'curve' && ratio(b) < fillR));
+  b.lineKind = b.kind; b.pbox = b.box; // ilk biçim ve kutu (ek çizgi denetimi için)
   b.kind = 'head'; b.promoted = true; b.promotedFor = v;
   b.box = bbox([{ x: minX, y: cy - 0.42 }, { x: minX + hw, y: cy + 0.42 }]);
 }
@@ -2814,6 +2815,28 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // portenin dışındaki başın ek çizgileri: baş ile porte arasında kalan, başın hizasından geçen kısa yatay çizgiler
   // (yalnız başın içinden geçeni değil, alttakileri de; yoksa bayrak, kiriş ya da arıza sanılır). Perde onlardan bulunur.
   for (const h of heads) h.ledgers = ledgersOf(h, prims, used);
+  // Portenin dışında baş sanılan kısa yatay çizgi aslında ek çizgidir, eğer dış ucunda (ötesindeki ek çizgilerle birlikte)
+  // küçük eğik bir çizgi onu kesiyor ya da hemen ötesinde duruyorsa: asıl baş o eğik çizgidir (Samsung kaydı 18.12 (2):
+  // ek çizgi + eğik tire baş yazımında çizgi baş sanılıp la si, iki ek çizgili do la okunuyordu)
+  const isLedgerLine = p => ['hline', 'restbar'].includes(p.kind) && p.box.w >= 0.5 && p.box.w <= 2.7 && p.box.h <= 0.35;
+  for (const h of heads) {
+    if (!h.promoted || h.ledgers.length || !h.pbox || !['hline', 'restbar'].includes(h.lineKind) || h.pbox.h > 0.35 || h.pbox.w < 0.6) continue;
+    // (portenin hemen üstündeki/altındaki çizgi sol/re tire başı olabilir: ek çizgi en az ~0,7 aralık dışarıda)
+    const lb = h.pbox, above = lb.cy < -0.7;
+    if (!above && !(lb.cy > 4.7)) continue;
+    const own = { kind: h.lineKind, box: lb, pts: h.pts };
+    const stack = [own, ...prims.filter(p => p !== h && !used.has(p) && isLedgerLine(p) && Math.abs(p.box.cx - lb.cx) < 0.8 &&
+      (above ? p.box.cy < lb.cy - 0.3 && p.box.cy > lb.cy - 2.2 : p.box.cy > lb.cy + 0.3 && p.box.cy < lb.cy + 2.2))];
+    stack.sort((x, y) => x.box.cy - y.box.cy);
+    const outer = above ? stack[0] : stack[stack.length - 1], oy = outer.box.cy;
+    const q = prims.find(q => q !== h && !used.has(q) && !stack.includes(q) && ['curve', 'diag', 'short', 'vline', 'dot', 'head'].includes(q.kind) &&
+      q.box.w <= 1.0 && q.box.h <= 1.1 && q.box.h >= 0.3 && q.box.cx > outer.box.minX - 0.2 && q.box.cx < outer.box.maxX + 0.2 &&
+      ((q.box.minY < oy && q.box.maxY > oy) || (above ? q.box.maxY <= oy + 0.1 && q.box.maxY > oy - 0.5 : q.box.minY >= oy - 0.1 && q.box.minY < oy + 0.5)));
+    if (!q) continue;
+    used.add(q); stack.forEach(p => used.add(p));
+    h.ledgers = stack;
+    h.box = bbox([{ x: h.box.minX, y: q.box.minY }, { x: h.box.maxX, y: q.box.maxY }]);
+  }
 
   // kirişler (grup içinde)
   // Kiriş çizgisi sapın ucunda olmayabilir: el yazısında ikinci/üçüncü kiriş sap ucundan ~0,5–1,5 aralık içeride çekilir.

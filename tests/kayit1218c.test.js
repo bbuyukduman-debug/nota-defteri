@@ -18,8 +18,13 @@ for (const k of [3028, 3102, 3114, 3126, 3161]) assert.strictEqual(pd.recognize(
 const want = {
   3085: 'h9', 3089: 'h9', 3142: 'h9', 3144: 'h9', // küçük, temiz yuvarlak boş baş: kişisel dolgu ayarıyla dörtlük sanılıyordu
   3122: '1610 1610 169', 3125: '1610 1610 169', // ilk notanın tire başı sap tepesinde: natürel sanılıyordu
-  2986: '3210 3210 329 168', // kirişli notada sapın 0,75 üstündeki tire baş
+  2986: '3211 3210 329 168', // kirişli notada sapın 0,75 üstündeki tire baş (ilki ek çizginin üstünde: si)
   3044: '1611 1610 169 1612',
+  // tiz bölge: ek çizgi + onu kesen / üstüne oturan eğik tire baş; çizgi baş sanılıp perde kayıyordu
+  3008: '1610 169 168', // la: eğik baş ek çizgiyi ortasından keser (kullanıcı karalayarak düzeltmişti)
+  3033: '169 1610 1611 1612', // si: baş çizginin üstünde; do: iki ek çizgi, baş üsttekinde
+  2968: '1611 1610 169 1612',
+  3113: '1613 1611 1610',
 };
 for (const prof of [null, { fill: 1.05, stemMin: 1.57, dotMax: 0.61 }]) {
   setProfile(prof);
