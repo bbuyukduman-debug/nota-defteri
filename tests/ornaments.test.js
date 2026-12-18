@@ -126,6 +126,28 @@ for (let t = 0; t < 4; t++) {
   check('çarpma kipi: bekleyen', recognizeGroup(n, { notes: [], symbols: [], pd, system: 'aeu', headerEnd: -10, graceMode: true }).ops.map(o => o.op + ':' + o.graces.map(g => g.p)).join(), 'pendingGrace:5');
 }
 
+// elle çarpma (18.12): sapı / yönünde tek düz çizgiyle kesilen nota, süresi ne olursa olsun çarpmadır
+for (let t = 0; t < 4; t++) {
+  const gy = yFromPos(5), my = yFromPos(4), base = { symbols: [], pd, system: 'aeu', headerEnd: -10 };
+  const stemUp = [scr(12, gy), poly([[12.6, gy], [12.6, gy - 3.4]])];
+  const flag = poly([[12.6, gy - 3.4], [13.2, gy - 2.6], [13.4, gy - 1.6]]);
+  const slash = poly([[11.7, gy - 1.3], [13.6, gy - 3.0]]);
+  const main = note('m', 15, 4, 'up');
+  check('çizgili sekizlik çarpma: mevcut notaya', sum(recognizeGroup([...stemUp, flag, slash], { ...base, notes: [main] })), 'grace:5');
+  check('sağ-üstten sol-alta çekilen çizgi de çarpma', sum(recognizeGroup([...stemUp, flag, poly([[13.6, gy - 3.0], [11.7, gy - 1.3]])], { ...base, notes: [main] })), 'grace:5');
+  check('çizgili dörtlük çarpma: bekleyen', recognizeGroup([...stemUp, slash], { ...base, notes: [] }).ops.map(o => o.op + ':' + o.graces.map(g => g.p)).join(), 'pendingGrace:5');
+  const flag2 = poly([[12.6, gy - 2.7], [13.2, gy - 1.9], [13.4, gy - 1.1]]);
+  check('çizgili onaltılık çarpma', sum(recognizeGroup([...stemUp, flag, flag2, slash], { ...base, notes: [main] })), 'grace:5');
+  // aynı grupta çarpma + asıl nota
+  const m = [scr(15, my), poly([[15.6, my], [15.6, my - 3.4]])];
+  check('çizgili çarpma + asıl nota tek grupta', sum(recognizeGroup([...stemUp, flag, slash, ...m], { ...base, notes: [] })), 'notes:q:4(g5)');
+  // aşağı saplı çarpma
+  const dy = yFromPos(7), down = [scr(12, dy), poly([[11.4, dy], [11.4, dy + 3.4]])];
+  check('aşağı saplı çizgili çarpma', sum(recognizeGroup([...down, poly([[10.6, dy + 2.9], [12.3, dy + 1.3]])], { ...base, notes: [note('m2', 14, 6, 'down')] })), 'grace:7');
+  // ters yönde (\\) çizgi çarpma yapmaz
+  check('ters yön çizgi çarpma değil', sum(recognizeGroup([...stemUp, poly([[11.7, gy - 3.0], [13.6, gy - 1.3]])], { ...base, notes: [main] })).includes('grace'), false);
+}
+
 // model: çarpma ve süsleme komşu sesleri
 const d = newDoc();
 d.symbols = [{ id: 'k', type: 'keysig', staff: 0, x: 3.8, accs: [{ p: 4, acc: 'b1' }] },
