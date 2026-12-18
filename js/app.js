@@ -3798,6 +3798,7 @@ function askPrint(kind) {
 let lySel = -1;        // seçili ölçünün sırası (sayfalardaki dokunma alanlarında)
 let lyTarget = 'score'; // çok partili eserde: partisyon ya da parti nüshası
 let lySrc = new Map();  // baskıdaki simge kimliği → eserdeki simge
+let lyPrint = new Map(); // baskıdaki simge kimliği → { q: baskı kopyası, list: aynı sistemin simgeleri }
 function layoutSource() {
   if (!isMultiDoc(doc)) return doc;
   const src = printCopy(doc);
@@ -3809,8 +3810,9 @@ function renderLayout() {
   $('layoutPages').classList.toggle('land', doc.printOrient === 'landscape');
   const res = printDoc(layoutSource(), $('layoutPages'), { layout: true });
   // tek partili baskıda simgelerin kimlikleri yenidir: özgün simgeye eşle (partisyonda kimlikler aynı kalır)
-  lySrc = new Map();
-  if (res && res.symbols) for (const q of res.symbols) if (q.srcId) lySrc.set(q.id, q.srcId);
+  lySrc = new Map(); lyPrint = new Map();
+  if (res && res.symbols) for (const q of res.symbols) { if (q.srcId) lySrc.set(q.id, q.srcId); lyPrint.set(q.id, { q, list: res.symbols }); }
+  if (res && res.systems) for (const sy of res.systems) for (const q of sy.doc.symbols) lyPrint.set(q.id, { q, list: sy.doc.symbols });
   lyZoom();
   sc.scrollTop = ratio * sc.scrollHeight;
   $('lyScale').value = String(doc.printScale || 1);
@@ -3882,9 +3884,27 @@ $('lyEveryBtn').onclick = () => {
 $('lyClear').onclick = () => lyEdit(() => { if (!doc.symbols.some(s => s.type === 'bar' && s.brk)) return false; clearBreaks(doc); }, 'Kırılmalar kaldırıldı; satırlar kendiliğinden dizilir');
 $('lyUndo').onclick = () => { if (!undoStack.length) return; $('undo').click(); renderLayout(); };
 $('lyPdf').onclick = () => printPiece(layoutSource());
-// sayfada işaretler (senyö, koda, D.C., Son, yazı, nüans, çatal, 8va, pedal) kalemle/parmakla yukarı-aşağı kaydırılır
+// sayfada işaretler (senyö, koda, D.C., Son, yazı, nüans, çatal, 8va, pedal) kalemle/parmakla her yöne kaydırılır
 const LY_MOVE = new Set(['text', 'nav', 'hairpin', 'ottava', 'pedal']);
 let lyDrag = null, lyNoClick = false;
+/** Baskıdaki satırın gerilme oranı (baskı birimi / eser birimi), sürüklenen işaretin çevresindeki notalardan */
+function lyStretch(pid, sym) {
+  const e = lyPrint.get(pid);
+  if (!e) return 1;
+  const src = q => doc.symbols.find(o => o.id === (q.srcId || q.id));
+  const pairs = [];
+  for (const q of e.list) {
+    if (q.staff !== e.q.staff || (q.type !== 'note' && q.type !== 'rest' && q.type !== 'bar')) continue;
+    const o = src(q);
+    if (o && o.staff === sym.staff) pairs.push([q.x, o.x]);
+  }
+  if (pairs.length < 2) return 1;
+  pairs.sort((a, b) => Math.abs(a[0] - e.q.x) - Math.abs(b[0] - e.q.x));
+  const near = pairs.slice(0, 6);
+  const px = near.map(p => p[0]), sx = near.map(p => p[1]);
+  const r = (Math.max(...px) - Math.min(...px)) / Math.max(1e-6, Math.max(...sx) - Math.min(...sx));
+  return Number.isFinite(r) && r > 0.3 && r < 4 ? r : 1;
+}
 function lyMarkAt(cx, cy) {
   for (const [ox, oy] of [[0, 0], [0, -6], [0, 6], [-6, 0], [6, 0], [-5, -5], [5, 5], [5, -5], [-5, 5]]) {
     for (const el of document.elementsFromPoint(cx + ox, cy + oy)) {
@@ -3892,7 +3912,7 @@ function lyMarkAt(cx, cy) {
       if (!g) continue;
       const id = lySrc.get(g.dataset.id) || g.dataset.id;
       const sym = doc.symbols.find(q => q.id === id);
-      if (sym && LY_MOVE.has(sym.type)) return { g, sym };
+      if (sym && LY_MOVE.has(sym.type)) return { g, sym, pid: g.dataset.id };
     }
   }
   return null;
@@ -3906,18 +3926,19 @@ $('layoutPages').addEventListener('pointerdown', e => {
   const hit = lyMarkAt(e.clientX, e.clientY);
   if (!hit) return;
   const svg = hit.g.ownerSVGElement, vb = svg.viewBox.baseVal, r = svg.getBoundingClientRect();
-  lyDrag = { id: e.pointerId, ...hit, y0: e.clientY, k: vb && r.height ? vb.height / r.height : 0, d: 0, moved: false };
+  lyDrag = { id: e.pointerId, ...hit, x0: e.clientX, y0: e.clientY, k: vb && r.height ? vb.height / r.height : 0, d: 0, dx: 0, moved: false };
   try { $('layoutPages').setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
   e.preventDefault();
 });
 $('layoutPages').addEventListener('pointermove', e => {
   const c = lyDrag;
   if (!c || e.pointerId !== c.id) return;
-  const dpx = e.clientY - c.y0;
-  if (!c.moved && Math.abs(dpx) < 4) return;
+  const dpx = e.clientY - c.y0, dxp = e.clientX - c.x0;
+  if (!c.moved && Math.hypot(dpx, dxp) < 4) return;
   c.moved = true;
   c.d = Math.round(dpx * c.k * 10) / 10;
-  c.g.setAttribute('transform', `translate(0 ${c.d})`);
+  c.dx = Math.round(dxp * c.k * 10) / 10;
+  c.g.setAttribute('transform', `translate(${c.dx} ${c.d})`);
   c.g.classList.add('lydrag');
 });
 const lyDragEnd = e => {
@@ -3927,8 +3948,20 @@ const lyDragEnd = e => {
   if (!c.moved) return;
   lyNoClick = true;
   setTimeout(() => { lyNoClick = false; }, 0);
-  if (!c.d) { c.g.removeAttribute('transform'); return; }
-  lyEdit(() => { const v = Math.round(((c.sym.dy || 0) + c.d) * 10) / 10; if (v) c.sym.dy = v; else delete c.sym.dy; });
+  const dxs = Math.round(c.dx / lyStretch(c.pid, c.sym) * 10) / 10; // baskıda satır gerilmiştir: eserdeki kayma daha kısa
+  if (!c.d && !dxs) { c.g.removeAttribute('transform'); return; }
+  lyEdit(() => {
+    const s = c.sym, r1 = v => Math.round(v * 10) / 10;
+    const v = r1((s.dy || 0) + c.d); if (v) s.dy = v; else delete s.dy;
+    if (dxs) {
+      if (isSpan(s)) s.endX = r1(hairEnd(s) + dxs); else if (s.endX != null) s.endX = r1(s.endX + dxs);
+      // eserin son ölçü çizgisinin ötesine geçmesin (baskıda görünmez olur)
+      const end = Math.max(...doc.symbols.filter(q => q.staff === s.staff && (q.type === 'bar' || q.type === 'note' || q.type === 'rest')).map(q => q.x));
+      const nx = Number.isFinite(end) ? Math.min(r1(s.x + dxs), r1(end - 0.1)) : r1(s.x + dxs);
+      if (s.endX != null && !isSpan(s)) s.endX = r1(s.endX + nx - s.x - dxs);
+      s.x = nx;
+    }
+  });
 };
 $('layoutPages').addEventListener('pointerup', lyDragEnd);
 $('layoutPages').addEventListener('pointercancel', e => { const c = lyDrag; if (c && e.pointerId === c.id) { c.g.removeAttribute('transform'); lyDrag = null; } });
