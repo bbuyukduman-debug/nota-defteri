@@ -5,7 +5,7 @@
 
 import { parseCredits, setEnd } from './kunye.js';
 import { chordTextFrom } from './chords.js';
-import { newDoc, CLEFS, ARTICS, keyPos, isGlobal, isHeaderKeysig, ensureParts } from './model.js';
+import { newDoc, CLEFS, ARTICS, keyPos, isGlobal, isHeaderKeysig, ensureParts, tsTotalW } from './model.js';
 import { ACCS, ORN_AUX } from './accidentals.js';
 import { setLyric } from './lyrics.js';
 import { zonesFor, CLEF_END, dropRedundantStems } from './render.js';
@@ -58,6 +58,8 @@ function harmonyText(el) {
   return chordTextFrom(h);
 }
 
+// usûl toplamı yazısı ("(120/4)"): Nota Defteri'nin dışa aktardığı Zencir ölçüsü
+const TOTAL_RE = /^\(\s*(\d{1,3})\s*\/\s*(\d{1,2})\s*\)$/;
 const lowerWord = t => t.toLowerCase().replace(/[.\s]+$/, '');
 function directionItems(el, atStart) {
   const out = [];
@@ -67,6 +69,7 @@ function directionItems(el, atStart) {
     for (const w of kids(dt, 'words')) {
       const t = (w.text || '').trim();
       if (!t || /^(d\.?\s*c\.?|da\s*capo|fine|fin|son)\.?$/i.test(t) || /^(d\.?\s*c\.?|da\s*capo)/i.test(t)) continue;
+      if (TOTAL_RE.test(t)) continue; // usûl toplamı: ölçü işaretine eklenir
       words.push(t);
       if (w.attrs['font-weight'] === 'bold') wAttrs.bold = true;
       if (w.attrs['font-style'] === 'italic') wAttrs.italic = true;
@@ -398,8 +401,14 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
     if (!needLine && line >= 0 && cursor > lineStart + 0.1 && cursor + est > lineWidth) needLine = true;
     if (needLine) startLine(line < 0 || keyChanged); // donanım yalnız ilk satırda ve değiştiği yerde; diğer satırlar üstten alır
     if (newTime) {
-      if (line === 0 && !doc.symbols.some(s => s.type === 'timesig')) place({ id: nid(), type: 'timesig', staff: 0, x: 1, num: newTime[0], den: newTime[1] });
-      else if (!time || newTime[0] !== time[0] || newTime[1] !== time[1]) { place({ id: nid(), type: 'timesig', staff: line, x: cursor + 0.2, num: newTime[0], den: newTime[1] }); cursor += 2.6; }
+      let total = null;
+      for (const el of kids(meas, 'direction')) for (const dt of kids(el, 'direction-type')) for (const w of kids(dt, 'words')) {
+        const m = (w.text || '').trim().match(TOTAL_RE);
+        if (m) total = { num: +m[1], den: +m[2] };
+      }
+      const tot = total ? { total } : {};
+      if (line === 0 && !doc.symbols.some(s => s.type === 'timesig')) place({ id: nid(), type: 'timesig', staff: 0, x: 1, num: newTime[0], den: newTime[1], ...tot });
+      else if (!time || newTime[0] !== time[0] || newTime[1] !== time[1] || total) { place({ id: nid(), type: 'timesig', staff: line, x: cursor + 0.2 + (total ? tsTotalW(tot) / 2 : 0), num: newTime[0], den: newTime[1], ...tot }); cursor += 2.6 + (total ? tsTotalW(tot) : 0); }
       time = newTime;
     }
 
@@ -639,6 +648,7 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
       const style = txt(bl, 'bar-style');
       if (style === 'light-light') kind = 'double';
       if (style === 'light-heavy') kind = 'final';
+      if (style === 'dashed' || style === 'dotted') kind = 'dashed';
       const rep = kid(bl, 'repeat');
       if (rep && rep.attrs.direction === 'backward') kind = 'repEnd';
       const end = kid(bl, 'ending');

@@ -430,6 +430,30 @@ function slantedBars(strokes) {
   return { ops: [{ op: 'addSymbol', symbol: { type: 'bar', x, kind } }], label: kind === 'double' ? 'Çift ölçü çizgisi' : 'Ölçü çizgisi' };
 }
 
+/**
+ * Kesik ölçü çizgisi: 2+ kısa, düz, dik parça; aynı sütunda (x farkı küçük), üst üste binmeden sıralı ve porteyi
+ * boydan geçiyor. Tek hamlede kopan çizgi (kalem kayması) önceden birleştirildiği için burada kopukluk sayılmaz.
+ */
+function dashedBarOf(strokes, ctx) {
+  if (strokes.length < 2 || strokes.length > 8) return null;
+  const ps = strokes.map(st => {
+    const b = bbox(st);
+    let L = 0;
+    for (let i = 1; i < st.length; i++) L += Math.hypot(st[i].x - st[i - 1].x, st[i].y - st[i - 1].y);
+    return { b, straight: b.h / Math.max(0.01, L) };
+  }).sort((a, b) => a.b.minY - b.b.minY);
+  if (!ps.every(p => p.b.h >= 0.3 && p.b.h <= 1.9 && p.b.w <= Math.max(0.3, 0.35 * p.b.h) && p.straight >= 0.8)) return null;
+  const xs = ps.map(p => p.b.cx), x = xs.reduce((a, v) => a + v, 0) / xs.length;
+  if (Math.max(...xs) - Math.min(...xs) > 0.45) return null;
+  // aralar açık olmalı; iki parçalıda ara belirgin
+  for (let i = 1; i < ps.length; i++) if (ps[i].b.minY - ps[i - 1].b.maxY < (ps.length === 2 ? 0.4 : 0.12)) return null;
+  const top = ps[0].b.minY, bot = ps[ps.length - 1].b.maxY;
+  if (Math.min(bot, 4) - Math.max(top, 0) < 2.6 || top < -1.2 || bot > 5.2) return null;
+  // var olan bir notanın sapı üstüne ya da sapsız başının yanına (sonradan çekilen sap) çizilmişse kesik çizgi değil
+  if ((ctx.notes || []).some(n => (n.tip && Math.abs(n.tip.x - x) < 0.3) || (!n.tip && Math.abs(n.x - x) < 0.9))) return null;
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'bar', x, kind: 'dashed' } }], label: 'Kesik ölçü çizgisi' };
+}
+
 export function recognizeGroup(strokes, ctx) {
   const r = recognizeGroupCore(strokes, ctx);
   return tupletWithNotes(strokes, ctx, r) || accThenNote(strokes, ctx, r) || r;
@@ -640,6 +664,11 @@ function recognizeGroupCore(strokes, ctx) {
   {
     const bl = slantedBars(strokes);
     if (bl) return bl;
+  }
+  // kesik ölçü çizgisi: aynı dikey doğrultuda, arası açık üç ya da daha çok kısa düz çizgi (Zencir'in iç usûlleri)
+  {
+    const db = dashedBarOf(strokes, ctx);
+    if (db) return db;
   }
 
   const prims = strokes.flatMap((s, i) => decompose(s, i));

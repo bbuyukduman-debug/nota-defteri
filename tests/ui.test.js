@@ -39,7 +39,7 @@ check('yardımda MIDI', html.includes('<li><b>MIDI:</b>'), true);
 {
   const me = html.slice(html.indexOf('<div id="multiEd"'), html.indexOf('<!-- menü -->'));
   check('ölçü komutları çoklu şeritte', ['mBarRow', 'mBarIns', 'mBarDel', 'mSelAll'].every(id => me.includes(`id="${id}"`)), true);
-  check('altı ölçü çizgisi türü', [...ed.matchAll(/data-barkind="(\w+)"/g)].map(m => m[1]), ['single', 'double', 'repStart', 'repEnd', 'repBoth', 'final']);
+  check('yedi ölçü çizgisi türü', [...ed.matchAll(/data-barkind="(\w+)"/g)].map(m => m[1]), ['single', 'double', 'dashed', 'repStart', 'repEnd', 'repBoth', 'final']);
   check('çift dokunuş ölçü seçer', /function measureTap\(pt\)/.test(app) && /now - prev\.t < 450/.test(app), true);
 }
 // kement seçimiyle dokunuş çoğaltır; parmak dokunuşu seçimi bırakır

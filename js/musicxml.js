@@ -325,6 +325,9 @@ function staffMeasures(doc, events, o = {}) {
       if (keyEv) r.key = keyXml(keyEv.keyMap, system);
       if (tsEv) r.time = `<time><beats>${tsEv.num}</beats><beat-type>${tsEv.den}</beat-type></time>`;
     }
+    // usûl toplamı (Zencir: "(120/4) 16/4"): MusicXML'de karşılığı yok, işaretin üstüne yazı olarak
+    const tot = (m.attrs.filter(a => a.kind === 'timesig').pop() || { syms: [] }).syms[0];
+    if (tot && tot.total && o.first !== false) xml += `      ${onStaff(`<direction placement="above"><direction-type><words>(${tot.total.num}/${tot.total.den})</words></direction-type></direction>`)}\n`;
     // ölçü tekrarı: işaret + ölçü boyu sus (çalınan notalar önceki ölçüdedir)
     const isRep = mm => !!mm && mm.evs.length > 0 && mm.evs.every(e => e.mrep);
     const mlen = Math.round(m.evs.reduce((a, e) => a + e.beats, 0) * DIV);
@@ -411,8 +414,10 @@ function staffMeasures(doc, events, o = {}) {
     r.body = xml;
     const repEnd = m.barKind === 'repEnd' || m.barKind === 'repBoth';
     const stopType = voltaStops ? (m.volta === 1 || repEnd ? 'stop' : 'discontinue') : null;
-    if (repEnd || stopType || mi === measures.length - 1 || m.barKind === 'double') {
-      const style = repEnd || mi === measures.length - 1 ? 'light-heavy' : m.barKind === 'double' ? 'light-light' : 'regular';
+    // kesik ölçü çizgisi (Zencir'in iç usûlleri): MuseScore'daki gibi ölçü bölünür, çizgi "dashed", sonraki parça sayılmaz (implicit)
+    r.implicit = mi > 0 && measures[mi - 1].barKind === 'dashed';
+    if (repEnd || stopType || mi === measures.length - 1 || m.barKind === 'double' || m.barKind === 'dashed') {
+      const style = repEnd || mi === measures.length - 1 ? 'light-heavy' : m.barKind === 'double' ? 'light-light' : m.barKind === 'dashed' ? 'dashed' : 'regular';
       r.right = `      <barline location="right"><bar-style>${style}</bar-style>${stopType ? `<ending number="${m.volta}" type="${stopType}"/>` : ''}${repEnd ? '<repeat direction="backward"/>' : ''}</barline>\n`;
     }
   });
@@ -436,7 +441,7 @@ export function toMusicXML(doc) {
   const ms = staffMeasures(doc, buildEvents(doc));
   let xml = HEAD(doc, '<part-list><score-part id="P1"><part-name>Melodi</part-name></score-part></part-list>') + '  <part id="P1">\n';
   ms.forEach((r, mi) => {
-    xml += `    <measure number="${mi + 1}">\n` + r.print + r.left;
+    xml += `    <measure number="${mi + 1}"${r.implicit ? ' implicit="yes"' : ''}>\n` + r.print + r.left;
     if (mi === 0) xml += `      <attributes><divisions>${DIV}</divisions>${r.key}${r.time}${clefXml(r.clef0)}</attributes>\n` + r.tempo;
     else if (r.key || r.time) xml += `      <attributes>${r.key}${r.time}</attributes>\n`;
     xml += r.navStart + r.body + r.navEnd + r.right + '    </measure>\n';
@@ -492,7 +497,7 @@ function multiXML(doc) {
     xml += `  <part id="${pid(i)}">\n`;
     for (let mi = 0; mi < M; mi++) {
       const r0 = per[0][mi] || { print: '', left: '', right: '', key: '', time: '', tempo: '', navStart: '', navEnd: '', body: '', dur: 0 };
-      xml += `    <measure number="${mi + 1}">\n` + r0.print + r0.left;
+      xml += `    <measure number="${mi + 1}"${r0.implicit ? ' implicit="yes"' : ''}>\n` + r0.print + r0.left;
       if (mi === 0) {
         xml += `      <attributes><divisions>${DIV}</divisions>${r0.key}${r0.time}${multi ? `<staves>${ks.length}</staves>` : ''}` +
           per.filter(r => r.lane.voice === 1).map(r => clefXml(r[0] ? r[0].clef0 : 'treble', multi ? r.lane.j + 1 : 0)).join('') +

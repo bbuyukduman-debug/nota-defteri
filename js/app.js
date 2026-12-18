@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope, TS_MAX_NUM, parseTimeSig } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope, TS_MAX_NUM, parseTimeSigFull } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, soundingMidi, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, articMarks, markOff, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
@@ -2571,7 +2571,7 @@ function openEditor() {
   } else if (isRest) info = 'Sus';
   else if (s.type === 'keysig') info = (isHeaderKeysig(s) ? 'Donanım: ' : 'Donanım değişikliği: ') + (s.accs.map(a => accLabel(a.acc, doc.system)).join(', ') || 'donanımsız');
   else if (s.type === 'clef') info = `Anahtar değişikliği: ${s.clef === 'bass' ? 'Fa' : 'Sol'} anahtarı (silince önceki anahtara döner, notaların sesi korunur)`;
-  else if (s.type === 'timesig') info = `Ölçü ${s.num || '?'}/${s.den || '?'}`;
+  else if (s.type === 'timesig') info = `Ölçü ${s.num || '?'}/${s.den || '?'}` + (s.total ? ` · usûl toplamı (${s.total.num}/${s.total.den})` : '');
   else if (s.type === 'slur') info = 'Legato bağı';
   else if (s.type === 'text') {
     const r = textRole(s.text);
@@ -2584,9 +2584,10 @@ function openEditor() {
   else if (s.type === 'volta') info = `${s.n}. son · uçlarından sürükleyerek uzatın ya da kısaltın, ortasından taşıyın`;
   else if (s.type === 'nav') info = s.kind === 'segno' ? 'Senyö' : s.kind === 'coda' ? 'Coda' : s.kind === 'dc' ? 'D.C. (başa dön)' : `${s.text || 'Son'} (dönüşten sonra burada biter)`;
   else if (s.type === 'bar') {
-    info = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı', final: 'Bitiş çizgisi' }[s.kind] || 'Ölçü çizgisi';
+    info = { single: 'Ölçü çizgisi', double: 'Çift ölçü çizgisi', dashed: 'Kesik ölçü çizgisi · iç usûlleri ayırır, ölçüyü bitirmez', repStart: 'Tekrar başı', repEnd: 'Tekrar sonu', repBoth: 'Tekrar sonu ve başı', final: 'Bitiş çizgisi' }[s.kind] || 'Ölçü çizgisi';
     // bu çizginin kapattığı ölçünün süresi
-    const m = checkMeasures(doc).find(m => m.closed && m.segs.some(sg => sg.staff === s.staff && sg.toBar === s.x));
+    const m = s.kind === 'dashed' ? checkMeasures(doc).find(m => m.segs.some(sg => sg.staff === s.staff && sg.x0 < s.x && (sg.toBar != null ? sg.toBar : sg.x1) > s.x))
+      : checkMeasures(doc).find(m => m.closed && m.segs.some(sg => sg.staff === s.staff && sg.toBar === s.x));
     if (m) info += ' · ' + describeMeasure(m);
     if (s.auto) info += ' · kendiliğinden konuldu';
   }
@@ -3445,11 +3446,11 @@ function buildKeyRows() {
 // ölçü işaretini klavyeyle yazma (kalemle yazılamayan büyük usûller için de: 120/4, 88/4)
 $('edTimeChg').onclick = async () => {
   const s = selSym(); if (!s || s.type !== 'timesig') return;
-  const v = await ask({ title: 'Ölçü işareti', text: `Pay/payda yazın (ör. 9/8, 120/4). Pay 1–${TS_MAX_NUM}, payda 1, 2, 4, 8, 16 ya da 32.`, input: `${s.num || ''}/${s.den || ''}`, ok: 'Uygula' });
+  const v = await ask({ title: 'Ölçü işareti', text: `Pay/payda yazın (ör. 9/8, 120/4). Pay 1–${TS_MAX_NUM}, payda 1, 2, 4, 8, 16 ya da 32. İçinde başka usûller barındıran büyük usûlde toplamı parantezle önce yazın: Zencir için (120/4) 16/4.`, input: `${s.total ? `(${s.total.num}/${s.total.den}) ` : ''}${s.num || ''}/${s.den || ''}`, ok: 'Uygula' });
   if (v == null) return;
-  const t = parseTimeSig(v);
-  if (!t) { toast('Ölçü okunamadı: ör. 120/4 yazın', true); return; }
-  editSel(x => { x.num = t[0]; x.den = t[1]; });
+  const t = parseTimeSigFull(v);
+  if (!t) { toast('Ölçü okunamadı: ör. 120/4 ya da (120/4) 16/4 yazın', true); return; }
+  editSel(x => { x.num = t.num; x.den = t.den; if (t.total) x.total = t.total; else delete x.total; });
 };
 $('edKeyChg').onclick = () => {
   const s = selSym(); if (!s) return;

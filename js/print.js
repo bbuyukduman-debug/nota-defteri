@@ -9,7 +9,7 @@ import { renderSheet, textLook, zonesFor, SYS_H, STAFF_TOP, CLEF_END, VERSE_GAP 
 import { ACCS } from './accidentals.js';
 import { courtesyAccs } from './measures.js';
 import { lyricChars, versesOf } from './lyrics.js';
-import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, beatsOf, isMultiDoc, isGlobal, tsExtra } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, beatsOf, isMultiDoc, isGlobal, tsExtra, tsTotalW } from './model.js';
 import { staffRows, partName } from './parts.js';
 
 const MARGIN_TOP = 14, MARGIN_BOTTOM = 16;
@@ -122,7 +122,7 @@ function splitSpaced(sp, maxW) {
 /** Yazdırma satır başı genişliği (sıkı): anahtar + donanım (+ ilk satırda ölçü) */
 function headerWidth(keyAccs, ts) {
   const used = (keyAccs || []).reduce((a, k) => a + (ACCS[k.acc] || { w: 1 }).w + 0.15, 0);
-  const tsW = !ts ? 0 : Math.max(String(ts.num || '').length, String(ts.den || '').length) > 1 ? 3.7 : 2.6;
+  const tsW = !ts ? 0 : (Math.max(String(ts.num || '').length, String(ts.den || '').length) > 1 ? 3.7 : 2.6) + tsTotalW(ts);
   return CLEF_END + 0.3 + used + (used ? 0.4 : 0) + tsW + 0.8;
 }
 
@@ -171,7 +171,7 @@ export function buildPrintDoc(doc) {
 
   // 1) bölümler: donanımı ya da anahtarı değişen satır yeni bölüm başlatır
   const segments = [];
-  let seg = null, measNo = 0, keyNow = [];
+  let seg = null, measNo = 0, keyNow = [], afterDashed = false;
   doc.staves.forEach((st, si) => {
     const own = doc.symbols.find(s => isHeaderKeysig(s) && s.staff === si);
     const clef = st.clef || 'treble';
@@ -181,7 +181,9 @@ export function buildPrintDoc(doc) {
       segments.push(seg);
     }
     for (const m of measuresOf(doc, si)) {
-      measNo++;
+      // kesik çizgiden sonraki parça aynı ölçünün devamıdır: numara artmaz
+      if (!afterDashed) measNo++;
+      afterDashed = !!(m.bar && m.bar.kind === 'dashed');
       const parts = splitSpaced(spaceMeasure(m, courtesy), W - headerWidth(keyNow, null) - 1);
       parts.forEach((sp, k) => { sp.src = m; sp.no = measNo; sp.cont = k > 0; seg.measures.push(sp); });
       if (m.bar && m.bar.brk) parts[parts.length - 1].brk = m.bar.brk;

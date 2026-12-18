@@ -22,7 +22,21 @@ export function parseTimeSig(text) {
   const num = +m[1], den = +m[2];
   return num >= 1 && num <= TS_MAX_NUM && [1, 2, 4, 8, 16, 32].includes(den) ? [num, den] : null;
 }
-export const tsExtra = s => Math.max(0, Math.max(String(s.num || '?').length, String(s.den || '?').length) - 2) * 1.25;
+/**
+ * Usûl toplamlı ölçü işareti: "(120/4) 16/4" → { num: 16, den: 4, total: { num: 120, den: 4 } }.
+ * Zencir gibi içinde başka usûller barındıran büyük usûllerde toplam parantez içinde, ardından geçerli bölümün ölçüsü yazılır.
+ * Yalnız "16/4" yazılırsa total null döner (parantezli toplam kaldırılır).
+ */
+export function parseTimeSigFull(text) {
+  const t = String(text || '').trim();
+  const m = t.match(/^\(\s*([^()]+?)\s*\)\s*(.+)$/);
+  if (!m) { const r = parseTimeSig(t); return r ? { num: r[0], den: r[1], total: null } : null; }
+  const tot = parseTimeSig(m[1]), main = parseTimeSig(m[2]);
+  return tot && main ? { num: main[0], den: main[1], total: { num: tot[0], den: tot[1] } } : null;
+}
+/** Parantezli usûl toplamının kapladığı genişlik (yoksa 0): "(" + rakamlar + ")" + boşluk */
+export const tsTotalW = s => (s && s.total ? Math.max(String(s.total.num || '?').length, String(s.total.den || '?').length) * 1.25 + 2.0 : 0);
+export const tsExtra = s => Math.max(0, Math.max(String(s.num || '?').length, String(s.den || '?').length) - 2) * 1.25 + tsTotalW(s);
 const SHARP_P = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_P = [4, 7, 3, 6, 2, 5, 1];
 // donanım arızalarının porte yerleri anahtara göre (Sol anahtarındaki yerlerden fark; tenor diyezleri ayrı dizilir)
