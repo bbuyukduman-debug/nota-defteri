@@ -268,7 +268,7 @@ export function buildPrintDoc(doc) {
           c.id = id();
           idMap.set(s.id, c.id);
           c.staff = li;
-          if (c.type === 'bar') c.srcId = s.id; // sayfa düzeni: kırılma özgün çizgiye yazılır
+          c.srcId = s.id; // sayfa düzeni: kırılma özgün çizgiye yazılır, işaretler özgün simgede kaydırılır
           const x0 = cursor + it.x * r;
           c.x = (it.mark && m === first && cut ? Math.max(start, x0) : x0) + shift(x0);
           if (c.type === 'volta') {

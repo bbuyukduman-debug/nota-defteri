@@ -33,6 +33,7 @@ const pagesOf = c => (c.innerHTML.match(/class="page"/g) || []).length;
   check('satır sonu: ilk satır 3. ölçüde biter', barsPerLine(p)[0], 3);
   check('ölçü ve nota sayısı korunur', [p.symbols.filter(s => s.type === 'bar').length, p.symbols.filter(s => s.type === 'note').length], [24, 96]);
   check('yazdırma çizgisi özgün çizgiyi bilir', p.symbols.filter(s => s.type === 'bar').map(s => s.srcId).slice(0, 3), ['b0', 'b1', 'b2']);
+  check('yazdırma kopyaları özgün simgeyi bilir (işaret kaydırma)', p.symbols.filter(s => s.type === 'note').slice(0, 2).map(s => s.srcId), ['n0', 'n1']);
   // ölçüyü alt satıra al: 2. ölçü yeni satıra
   clearBreaks(d);
   breakBefore(d, 'b0');

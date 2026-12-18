@@ -3797,6 +3797,7 @@ function askPrint(kind) {
 // MusicXML'e yansır. Ölçüye dokunulur, üstteki şeritten işlem seçilir.
 let lySel = -1;        // seçili ölçünün sırası (sayfalardaki dokunma alanlarında)
 let lyTarget = 'score'; // çok partili eserde: partisyon ya da parti nüshası
+let lySrc = new Map();  // baskıdaki simge kimliği → eserdeki simge
 function layoutSource() {
   if (!isMultiDoc(doc)) return doc;
   const src = printCopy(doc);
@@ -3806,7 +3807,10 @@ function lyRegions() { return [...$('layoutPages').querySelectorAll('rect.lmeas'
 function renderLayout() {
   const sc = $('lyScroll'), ratio = sc.scrollHeight ? sc.scrollTop / sc.scrollHeight : 0;
   $('layoutPages').classList.toggle('land', doc.printOrient === 'landscape');
-  printDoc(layoutSource(), $('layoutPages'), { layout: true });
+  const res = printDoc(layoutSource(), $('layoutPages'), { layout: true });
+  // tek partili baskıda simgelerin kimlikleri yenidir: özgün simgeye eşle (partisyonda kimlikler aynı kalır)
+  lySrc = new Map();
+  if (res && res.symbols) for (const q of res.symbols) if (q.srcId) lySrc.set(q.id, q.srcId);
   lyZoom();
   sc.scrollTop = ratio * sc.scrollHeight;
   $('lyScale').value = String(doc.printScale || 1);
@@ -3827,7 +3831,7 @@ function lySelect(i) {
   const own = i >= 0 ? rs[i].dataset.bar : '', prev = i > 0 ? rs[i - 1].dataset.bar : '';
   const brk = own ? (doc.symbols.find(s => s.id === own) || {}).brk : null;
   const prevBrk = prev ? (doc.symbols.find(s => s.id === prev) || {}).brk : null;
-  $('lyInfo').textContent = i >= 0 ? `${i + 1}. ölçü` : 'Bir ölçüye dokunun';
+  $('lyInfo').textContent = i >= 0 ? `${i + 1}. ölçü` : 'Bir ölçüye dokunun · işaretleri sürükleyip kaydırın';
   document.querySelectorAll('[data-ly]').forEach(b => {
     const k = b.dataset.ly;
     b.disabled = i < 0 || ((k === 'down' || k === 'up') ? !prev : !own);
@@ -3878,7 +3882,58 @@ $('lyEveryBtn').onclick = () => {
 $('lyClear').onclick = () => lyEdit(() => { if (!doc.symbols.some(s => s.type === 'bar' && s.brk)) return false; clearBreaks(doc); }, 'Kırılmalar kaldırıldı; satırlar kendiliğinden dizilir');
 $('lyUndo').onclick = () => { if (!undoStack.length) return; $('undo').click(); renderLayout(); };
 $('lyPdf').onclick = () => printPiece(layoutSource());
+// sayfada işaretler (senyö, koda, D.C., Son, yazı, nüans, çatal, 8va, pedal) kalemle/parmakla yukarı-aşağı kaydırılır
+const LY_MOVE = new Set(['text', 'nav', 'hairpin', 'ottava', 'pedal']);
+let lyDrag = null, lyNoClick = false;
+function lyMarkAt(cx, cy) {
+  for (const [ox, oy] of [[0, 0], [0, -6], [0, 6], [-6, 0], [6, 0], [-5, -5], [5, 5], [5, -5], [-5, 5]]) {
+    for (const el of document.elementsFromPoint(cx + ox, cy + oy)) {
+      const g = el.closest && el.closest('#layoutPages g[data-id]');
+      if (!g) continue;
+      const id = lySrc.get(g.dataset.id) || g.dataset.id;
+      const sym = doc.symbols.find(q => q.id === id);
+      if (sym && LY_MOVE.has(sym.type)) return { g, sym };
+    }
+  }
+  return null;
+}
+$('layoutPages').addEventListener('touchstart', e => { // işaretten tutulunca sayfa kaymasın
+  const t = e.touches[0];
+  if (e.touches.length === 1 && t && lyMarkAt(t.clientX, t.clientY)) e.preventDefault();
+}, { passive: false });
+$('layoutPages').addEventListener('pointerdown', e => {
+  if (lyDrag || (e.pointerType === 'mouse' && e.button !== 0)) return;
+  const hit = lyMarkAt(e.clientX, e.clientY);
+  if (!hit) return;
+  const svg = hit.g.ownerSVGElement, vb = svg.viewBox.baseVal, r = svg.getBoundingClientRect();
+  lyDrag = { id: e.pointerId, ...hit, y0: e.clientY, k: vb && r.height ? vb.height / r.height : 0, d: 0, moved: false };
+  try { $('layoutPages').setPointerCapture(e.pointerId); } catch { /* sentetik olay */ }
+  e.preventDefault();
+});
+$('layoutPages').addEventListener('pointermove', e => {
+  const c = lyDrag;
+  if (!c || e.pointerId !== c.id) return;
+  const dpx = e.clientY - c.y0;
+  if (!c.moved && Math.abs(dpx) < 4) return;
+  c.moved = true;
+  c.d = Math.round(dpx * c.k * 10) / 10;
+  c.g.setAttribute('transform', `translate(0 ${c.d})`);
+  c.g.classList.add('lydrag');
+});
+const lyDragEnd = e => {
+  const c = lyDrag;
+  if (!c || e.pointerId !== c.id) return;
+  lyDrag = null;
+  if (!c.moved) return;
+  lyNoClick = true;
+  setTimeout(() => { lyNoClick = false; }, 0);
+  if (!c.d) { c.g.removeAttribute('transform'); return; }
+  lyEdit(() => { const v = Math.round(((c.sym.dy || 0) + c.d) * 10) / 10; if (v) c.sym.dy = v; else delete c.sym.dy; });
+};
+$('layoutPages').addEventListener('pointerup', lyDragEnd);
+$('layoutPages').addEventListener('pointercancel', e => { const c = lyDrag; if (c && e.pointerId === c.id) { c.g.removeAttribute('transform'); lyDrag = null; } });
 $('layoutPages').onclick = e => {
+  if (lyNoClick) return;
   const r = e.target.closest('rect.lmeas');
   if (!r) return;
   const i = lyRegions().indexOf(r);

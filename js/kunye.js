@@ -60,7 +60,8 @@ export function kunyeHtml(doc, cls = 'kunye') {
 export function kunyeHeightMm(doc) {
   const k = kunyeOf(doc);
   const lines = (k.composer ? 1 : 0) + (k.lyricist ? 1 : 0);
-  return 14 + (k.subtitle ? 7 : 0) + (k.usul || lines ? Math.max(1, lines) * 5 : 0) + 4;
+  const row = k.usul || lines ? Math.max(1, lines) * 5 + (k.subtitle ? 5.5 : 0) : 0; // alt başlık varsa satır onun altında
+  return 14 + (k.subtitle ? 7 : 0) + row + 4;
 }
 
 /** MusicXML üst bilgisi: identification içindeki creator'lar ve sayfa başı yazıları (credit) */
