@@ -42,7 +42,7 @@ import { isChordText } from './chords.js';
 import { createPenScratch, penFor, PENS } from './penscratch.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, ornToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter, applyBeam, widenAt } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, alignVoice2, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter, applyBeam, widenAt } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -1701,6 +1701,8 @@ function finalizeCore() {
   const beforeMap = new Map(doc.symbols.map(x => [x.id, { s: x, d: JSON.stringify(symDesc(x)) }]));
   let soundIds = [];
   for (const op of res.ops) soundIds = soundIds.concat(applyOp(op, g.staff, strokes));
+  // 2. ses: ölçü ortasına yazılan nota başa kaymasın, önüne 2. seste sus eklenir
+  if (curVoice() === 2) alignVoice2(doc, doc.symbols.filter(x => !beforeMap.has(x.id)).map(x => x.id), newId);
   // bu tanımanın oluşturduğu/değiştirdiği semboller; silinen tanınmış sembol (karalama) düzeltme sayılır
   const touched = [];
   for (const x of doc.symbols) {

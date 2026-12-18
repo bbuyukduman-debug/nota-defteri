@@ -5,7 +5,7 @@ import { autoBarlines, checkMeasures } from '../js/measures.js';
 import { respaceSystem } from '../js/spacing.js';
 import { renderSheet, layoutStaff, dropRedundantStems } from '../js/render.js';
 import { toMusicXML } from '../js/musicxml.js';
-import { setVoice } from '../js/edit.js';
+import { setVoice, alignVoice2 } from '../js/edit.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -93,6 +93,28 @@ function closed() {
   check('kirişli nota: grup birlikte 2. sese', [setVoice(d, [a.id], 2), voiceOf(a), voiceOf(b), a.stem, voiceOf(c)], [2, 2, 2, undefined, 1]);
   check('sus da sese geçer', [setVoice(d, [r.id], 2), voiceOf(r)], [1, 2]);
   check('1. sese geri: alan silinir', [setVoice(d, [a.id, r.id], 1), 'voice' in a, 'voice' in r], [3, false, false]);
+}
+
+{ // 2. ses ölçü ortasına yazılınca başa kaymaz: önüne 2. seste sus eklenir
+  const d = closed();
+  d.symbols.push(N(0, 10, 6), N(0, 13, 6), N(0, 16, 6), N(0, 19, 6), B(22));
+  let k = 0; const nid = () => 'a' + k++;
+  const v = N(0, 16, 2, 'q', 2); d.symbols.push(v);
+  const r = alignVoice2(d, [v.id], nid);
+  check('3. vuruşun altına: yarımlık sus', r.map(s => [s.type, s.dur, s.voice]), [['rest', 'h', 2]]);
+  const t2 = scoreEvents(d).lstreams[1].filter(e => e.kind === 'note').map(e => e.time);
+  check('nota 3. vuruşta', t2, [2]);
+  const w = N(0, 19, 2, 'q', 2); d.symbols.push(w);
+  check('ardından gelen nota: sus gerekmez', alignVoice2(d, [w.id], nid).length, 0);
+  const d2 = closed();
+  d2.symbols.push(N(0, 10, 6), N(0, 12, 6, '8'), N(0, 14, 6, '8'), N(0, 17, 6, 'h'), B(22));
+  const u = N(0, 14.2, 2, '8', 2); d2.symbols.push(u);
+  check('1,5 vuruş boşluk: dörtlük + sekizlik sus', alignVoice2(d2, [u.id], nid).map(s => s.dur), ['q', '8']);
+  const d3 = closed();
+  d3.symbols.push(N(0, 10, 6), N(0, 13, 6), B(16), N(0, 18, 6), N(0, 21, 6));
+  const z = N(0, 18, 2, 'q', 2); d3.symbols.push(z);
+  const r3 = alignVoice2(d3, [z.id], nid);
+  check('2. ölçünün başına: 1. ölçü dolgu sayılır, sus yok', r3.length, 0);
 }
 
 console.log(`İki ses: ${pass} geçti, ${fail} kaldı`);

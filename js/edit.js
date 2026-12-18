@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement seçimi, kopyala/yapıştır, toplu silme, transpoze.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { SPANS, newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc } from './model.js';
+import { SPANS, newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc, scoreEvents, scoreLanes, DUR_BEATS } from './model.js';
 import { ACCS } from './accidentals.js';
 
 const GAP = 1.0; // yapıştırılan parçanın sağına bırakılan boşluk (aralık)
@@ -305,6 +305,55 @@ export function setVoice(doc, ids, v) {
     n++;
   }
   return n;
+}
+
+/**
+ * 2. ses kendi zamanını baştan sayar: ölçünün ortasına (1. sesin 3. vuruşunun altına) yazılan ilk 2. ses notası
+ * ölçünün başına kayıyordu. Yeni yazılan 2. ses nota/susunun önüne, altına yazıldığı 1. ses notasının vuruşuna
+ * kadar 2. seste sus eklenir (MuseScore gibi). ids: yeni yazılanlar; eklenen susları döndürür.
+ */
+export function alignVoice2(doc, ids, newId) {
+  const set = new Set(ids);
+  const music = s => (s.type === 'note' || s.type === 'rest') && s.voice === 2 && set.has(s.id);
+  const fresh = doc.symbols.filter(music);
+  if (!fresh.length) return [];
+  const first = fresh.reduce((a, b) => (b.x < a.x ? b : a));
+  const staff = first.staff || 0;
+  const lanes = scoreLanes(doc);
+  const i1 = lanes.findIndex(l => l.staff === staff && l.voice === 1), i2 = lanes.findIndex(l => l.staff === staff && l.voice === 2);
+  if (i1 < 0 || i2 < 0) return [];
+  const { lstreams } = scoreEvents(doc);
+  const e2 = lstreams[i2].find(e => e.syms && e.syms.some(s => s.id === first.id));
+  if (!e2) return [];
+  const isMus = e => (e.kind === 'note' || e.kind === 'rest') && !e.pad;
+  const v1 = lstreams[i1];
+  // ölçü başı: yeni notanın solundaki son ölçü çizgisi (1. seste)
+  let mStart = 0, mEnd = Infinity;
+  for (const e of v1) if (e.kind === 'bar') { if (e.syms[0].x < first.x) mStart = e.time; else { mEnd = e.time; break; } }
+  // altına yazıldığı 1. ses olayı: ölçüde notanın sol kenarına kadar gelen son olay (yarım aralık pay)
+  let target = null, bx = -Infinity;
+  for (const e of v1) {
+    if (!isMus(e) || e.time < mStart - 1e-9 || e.time >= mEnd - 1e-9) continue;
+    const x = Math.min(...e.syms.map(s => s.x));
+    if (x <= first.x + 0.6 && x >= bx) { bx = x; target = e.time; }
+  }
+  if (target == null || target - e2.time < 1e-6) return [];
+  // boşluğu vuruş sınırlarına oturan sus süreleriyle doldur
+  const durs = Object.entries(DUR_BEATS).sort((a, b) => b[1] - a[1]);
+  const parts = [];
+  let t = e2.time;
+  while (target - t > 1e-6) {
+    const d = durs.find(([, b]) => b <= target - t + 1e-9 && Math.abs(((t - mStart) / b) - Math.round((t - mStart) / b)) < 1e-6);
+    if (!d) return []; // üçleme gibi yazılamayan boşluk: dokunma
+    parts.push(d[0]);
+    t += d[1];
+  }
+  let prevX = -Infinity;
+  for (const s of doc.symbols) if ((s.type === 'note' || s.type === 'rest') && s.voice === 2 && (s.staff || 0) === staff && !set.has(s.id) && s.x < first.x) prevX = Math.max(prevX, s.x);
+  const step = Math.min(0.05, prevX > -Infinity ? (first.x - prevX) / (parts.length + 1) : 0.05);
+  const rests = parts.map((dur, i) => ({ id: newId(), type: 'rest', staff, x: first.x - step * (parts.length - i), dur, voice: 2 }));
+  doc.symbols.push(...rests);
+  return rests;
 }
 
 export function setStems(doc, ids, mode, dirOf = () => 'up') {
