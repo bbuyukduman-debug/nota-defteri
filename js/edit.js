@@ -887,3 +887,31 @@ export function setTimeAfterBar(doc, bar, t, newId) {
   doc.symbols.push(sym);
   return sym;
 }
+
+/**
+ * Ölçü ortasında anahtar değişikliği: seçili nota/susun hemen önüne anahtar koyar (Sol ↔ Fa);
+ * orada zaten bir anahtar varsa kaldırır. Notaların sesi korunur. Döndürür: eklenen anahtar ya da null.
+ */
+export function toggleClefBeforeNote(doc, note, newId) {
+  const ex = clefBeforeNote(doc, note);
+  if (ex) { removeClef(doc, ex); return null; }
+  const cur = clefAt(doc, note.staff, note.x - 0.31);
+  const to = cur === 'bass' ? 'treble' : 'bass';
+  const x = note.x - 0.3;
+  shiftRow(doc, note.staff, x, CLEF_W);
+  const sym = { id: newId(), type: 'clef', staff: note.staff, x, clef: to };
+  doc.symbols.push(sym);
+  repitch(doc, note.staff, x, cur, to);
+  return sym;
+}
+
+/** Notanın hemen önündeki (araya nota, sus ya da çizgi girmemiş) anahtar değişikliği */
+export function clefBeforeNote(doc, note) {
+  const row = doc.symbols.filter(s => s.staff === note.staff && s.x < note.x - 1e-6 && !NO_TIME.has(s.type)).sort((a, b) => b.x - a.x);
+  for (const s of row) {
+    if (s.type === 'clef') return s;
+    if (s.type === 'keysig' || s.type === 'timesig') continue;
+    return null;
+  }
+  return null;
+}

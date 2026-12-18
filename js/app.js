@@ -42,7 +42,7 @@ import { isChordText } from './chords.js';
 import { createPenScratch, penFor, PENS } from './penscratch.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, ornToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
-import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, alignVoice2, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, setTimeAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter, applyBeam, widenAt } from './edit.js';
+import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, alignVoice2, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, toggleClefBeforeNote, clefBeforeNote, setTimeAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter, applyBeam, widenAt } from './edit.js';
 
 // Sayfa (index.html) ile kod aynı sürümden olmalı. Önbellekten eski sayfa gelip kod yeni olursa
 // (güncellemeden hemen sonra olabiliyor) bir kez yeniden yükle; düğmeler eksik kalıp kod çökmesin.
@@ -2543,8 +2543,9 @@ function openEditor() {
   $('edHairFlip').style.display = s.type === 'hairpin' ? '' : 'none';
   $('edBarKinds').style.display = s.type === 'bar' ? '' : 'none';
   if (s.type === 'bar') document.querySelectorAll('[data-barkind]').forEach(b => b.classList.toggle('on', b.dataset.barkind === s.kind));
-  $('edClefChg').style.display = s.type === 'bar' ? '' : 'none';
+  $('edClefChg').style.display = s.type === 'bar' || isNote || isRest ? '' : 'none';
   if (s.type === 'bar') $('edClefChg').textContent = changesAfter(doc, s).clef ? 'Anahtar değişikliğini kaldır' : 'Anahtar değiştir';
+  else if (isNote || isRest) $('edClefChg').textContent = clefBeforeNote(doc, s) ? 'Anahtar değişikliğini kaldır' : 'Buraya anahtar koy';
   $('edKeyChg').style.display = s.type === 'bar' || (s.type === 'keysig' && !isHeaderKeysig(s)) ? '' : 'none';
   $('edKeyChg').textContent = s.type === 'keysig' ? 'Donanımı düzenle' : 'Donanım değiştir';
   $('edTimeChg').style.display = s.type === 'timesig' || s.type === 'bar' ? '' : 'none';
@@ -3416,9 +3417,9 @@ $('edDelete').onclick = () => {
 };
 // satır ortasında anahtar değişikliği (ölçü çizgisinin ardına)
 $('edClefChg').onclick = () => {
-  const s = selSym(); if (!s || s.type !== 'bar') return;
+  const s = selSym(); if (!s || (s.type !== 'bar' && s.type !== 'note' && s.type !== 'rest')) return;
   pushUndo();
-  const c = toggleClefAfterBar(doc, s, newId);
+  const c = s.type === 'bar' ? toggleClefAfterBar(doc, s, newId) : toggleClefBeforeNote(doc, s, newId);
   toast(c ? `${c.clef === 'bass' ? 'Fa' : 'Sol'} anahtarına geçildi` : 'Anahtar değişikliği kaldırıldı');
   changed(); openEditor();
 };
