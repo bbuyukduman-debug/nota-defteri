@@ -5,7 +5,7 @@ import { ACCS, glyphSvg, ornAccs, accExtent, ORN_ACC_K } from './accidentals.js'
 import { ORN_GLYPHS, ORN_W, SEGNO_GLYPH } from './glyphs.js';
 import { checkMeasures, courtesyAccs } from './measures.js';
 import { getLyric, verseCount, verseStarts } from './lyrics.js';
-import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS, isMultiDoc, tsTotalW } from './model.js';
+import { isHeaderKeysig, clefAt, keysigAt, moveKeyAccs, autoFinalBar, textRole, SPANS, spanEnd, OTTAVA_LABELS, isMultiDoc, tsTotalW, secondaryBreaks } from './model.js';
 import { partOf, partName, staffRows } from './parts.js';
 import { chordDisplay } from './chords.js';
 import { USER_CLEFS } from './userclefs.js';
@@ -1316,6 +1316,7 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
       const t = 0.48, s = b.dir === 'up' ? 1 : -1;
       const levels = b.gs.map(g => BEAM_COUNT[g.sym.dur] || 1);
       const max = Math.max(...levels);
+      const brk = secondaryBreaks(b.gs.map(g => g.sym)); // elle ya da kendiliğinden kırılan ikincil kirişler
       const sel = b.gs.some(g => isSel(g.sym.id)) ? ' selected' : '';
       let body = '';
       for (let lv = 0; lv < max; lv++) {
@@ -1324,10 +1325,10 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           if (levels[i] <= lv) { i++; continue; }
           let j = i;
           // ikincil kirişler (2. düzey ve üstü) elle kırılmış notada biter: birinci kiriş sürer (sym.bk)
-          while (j + 1 < b.gs.length && levels[j + 1] > lv && !(lv >= 1 && b.gs[j].sym.bk)) j++;
+          while (j + 1 < b.gs.length && levels[j + 1] > lv && !(lv >= 1 && brk.has(b.gs[j].sym))) j++;
           let xa = b.gs[i].stemX, xb = b.gs[j].stemX;
           if (i === j) { // kısa kiriş parçası: kırılmanın sağında kalan nota gruba doğru, öbürleri geriye kısa çıkıntı
-            const brokeLeft = lv >= 1 && i > 0 && b.gs[i - 1].sym.bk;
+            const brokeLeft = lv >= 1 && i > 0 && brk.has(b.gs[i - 1].sym);
             if ((i > 0 && !brokeLeft) || i === b.gs.length - 1) xa = xb - 1.0; else xb = xa + 1.0;
           }
           const off = s * lv * 0.75;

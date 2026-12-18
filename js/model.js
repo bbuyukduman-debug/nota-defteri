@@ -16,6 +16,25 @@ export const DUR_BEATS = { w: 4, h: 2, q: 1, '8': 0.5, '16': 0.25, '32': 0.125 }
 export const TS_MAX_NUM = 200;
 /** Üç basamaklı ölçü işaretinin (120/4) iki basamaklıdan fazla istediği genişlik (porte aralığı) */
 /** "120/4", "120 / 4", "9-8" → [120, 4]; geçersizse null */
+/**
+ * Kirişli bir grupta (zaman sırasıyla) ikincil kirişlerin (2. düzey ve üstü) kesildiği notalar: elle kırılanlar (sym.bk)
+ * ve kendiliğinden kırılanlar. Otuzikiliklerde kiriş dörtlü gruplanır: grubun başından ölçülen süre yarım vuruşun
+ * (4 otuzikilik) katına geldiğinde, hem o hem sonraki nota otuzikilik ya da kısaysa (üçlemesiz) o notadan sonra kırılır.
+ * Birinci kiriş bütün grupta sürer. Döndürür: Set(nota)
+ */
+const BRK_LEN = { '8': 0.5, '16': 0.25, '32': 0.125, '64': 0.0625 };
+export function secondaryBreaks(grp) {
+  const out = new Set();
+  let t = 0;
+  grp.forEach((n, i) => {
+    if (n.bk) out.add(n);
+    t += (BRK_LEN[n.dur] || 1) * (n.dots === 2 ? 1.75 : n.dots ? 1.5 : 1) * (n.tuplet ? 2 / 3 : 1);
+    const m = grp[i + 1], fine = x => x && (x.dur === '32' || x.dur === '64') && !x.tuplet && !x.dots;
+    if (fine(n) && fine(m) && Math.abs(t / 0.5 - Math.round(t / 0.5)) < 1e-6) out.add(n);
+  });
+  return out;
+}
+
 export function parseTimeSig(text) {
   const m = String(text || '').trim().match(/^(\d{1,3})\s*[/\-:\s]\s*(\d{1,2})$/);
   if (!m) return null;
