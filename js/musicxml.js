@@ -266,8 +266,9 @@ function staffMeasures(doc, events, o = {}) {
     for (let lv = 1; lv <= Math.max(...levels); lv++) {
       for (let i = 0; i < grp.length; i++) {
         if (levels[i] < lv) continue;
-        const prev = i > 0 && levels[i - 1] >= lv, next = i < grp.length - 1 && levels[i + 1] >= lv;
-        const val = prev && next ? 'continue' : prev ? 'end' : next ? 'begin' : (i > 0 ? 'backward hook' : 'forward hook');
+        // elle kırılmış ikincil kiriş (sym.bk): 2. düzey ve üstü o notadan sonra sürmez
+        const prev = i > 0 && levels[i - 1] >= lv && !(lv >= 2 && grp[i - 1].bk), next = i < grp.length - 1 && levels[i + 1] >= lv && !(lv >= 2 && grp[i].bk);
+        const val = prev && next ? 'continue' : prev ? 'end' : next ? 'begin' : (i > 0 && !(lv >= 2 && grp[i - 1].bk) || i === grp.length - 1 ? 'backward hook' : 'forward hook');
         beamState.get(grp[i].id).push({ num: lv, val });
       }
     }
