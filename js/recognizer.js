@@ -458,7 +458,9 @@ function slashedGrace(strokes, ctx) {
     let a = s[0], b = s[s.length - 1];
     if (a.x > b.x) [a, b] = [b, a];
     const dx = b.x - a.x, rise = a.y - b.y, chord = Math.hypot(dx, rise);
-    if (chord < 0.8 || chord > 4.5 || len(s) > 1.18 * chord) continue;
+    if (chord < 0.8 || chord > 4.5) continue;
+    // düz çizgi: hiçbir noktası kirişten (uçları birleştiren doğrudan) belirgin sapmaz (yazılış yönü fark etmez)
+    if (s.some(q => Math.abs((q.x - a.x) * rise + (q.y - a.y) * dx) / chord > Math.max(0.2, 0.12 * chord))) continue;
     const ang = Math.atan2(rise, dx) * 180 / Math.PI;
     if (ang < 22 || ang > 72) continue;
     // çizgi, başka bir çizginin dike yakın (sap) kısmını kesmeli
@@ -470,7 +472,7 @@ function slashedGrace(strokes, ctx) {
       const ob = bbox(o);
       if (k === i || ob.h < 1.4) continue;
       for (let m = 0; m + 1 < o.length && !cross; m++) {
-        const c = o[m], d = o[Math.min(o.length - 1, m + 2)];
+        const c = o[Math.max(0, m - 3)], d = o[Math.min(o.length - 1, m + 4)];
         if (Math.abs(d.y - c.y) < 1.5 * Math.abs(d.x - c.x)) continue;
         const x = segX(a, b, o[m], o[m + 1]);
         // sapın ucundan geçen çizgi kiriştir; çarpma çizgisi sapı gövdesinden keser ve iki yanına taşar
