@@ -18,7 +18,7 @@ const polys = d => (renderSheet(d, 40, {}).svg.match(/<g class="sym beam[^>]*>(.
 assert.strictEqual(polys(mk(Array(6).fill('16'))), 2, 'kırıksız');
 assert.strictEqual(polys(mk(Array(6).fill('16'), [2])), 3, 'kırık: birinci uzun, ikinci iki parça');
 // 32'lik: 3 düzey, kırık: 1 + 2 + 2
-assert.strictEqual(polys(mk(Array(6).fill('32'), [2])), 5, '32\'lik');
+assert.strictEqual(polys(mk(Array(6).fill('32'), [2])), 7, '32\'lik: elle kırık + kendiliğinden 4\'lü sınır');
 // sondaki notada kırık etkisizdir
 assert.strictEqual(polys(mk(Array(6).fill('16'), [5])), 2, 'son nota');
 
@@ -80,5 +80,16 @@ const two = (durs, split) => {
   assert.deepStrictEqual(d.symbols.map(x => x.dur), Array(6).fill('16'), 'iki yarı onaltılık');
   assert.deepStrictEqual(d.symbols.map(x => !!x.bk), [false, false, true, false, false, false], 'ikinci çizgi sınırı kırar');
   assert.strictEqual(polys(d), 3, 'çizim: 1 uzun + 2 parça');
+}
+{
+  // 8 otuzikilik kiriş grubu kendiliğinden 4+4 olur (kullanıcı 18.12): birinci kiriş sürer, 2. ve 3. kesilir
+  const d = mk(Array(8).fill('32'));
+  assert.strictEqual(polys(d), 5, '8 otuzikilik: 1 uzun + 2 + 2');
+  assert.strictEqual(polys(mk(Array(4).fill('32'))), 3, '4 otuzikilik tek grup');
+  assert.strictEqual(polys(mk(Array(6).fill('32'))), 5, '6 otuzikilik: 4 + 2');
+  const x = toMusicXML(d), n2 = i => (x.split('<note>').slice(1)[i].match(/<beam number="3">([^<]*)<\/beam>/) || [])[1];
+  assert.deepStrictEqual([0, 1, 2, 3, 4, 5, 6, 7].map(n2), ['begin', 'continue', 'continue', 'end', 'begin', 'continue', 'continue', 'end'], 'MusicXML 3. kiriş 4+4');
+  // onaltılıklar kendiliğinden bölünmez
+  assert.strictEqual(polys(mk(Array(8).fill('16'))), 2, '16\'lıklar eskisi gibi');
 }
 console.log('ikincil-kiris testleri geçti');

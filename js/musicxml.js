@@ -2,7 +2,7 @@
 // Duyulan yükseklik <alter> ile (yarım ton cinsinden ondalık), görünen işaret <accidental smufl="…"> ile taşınır.
 
 import { kunyeOf, creditsXml } from './kunye.js';
-import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole, spanEnd, isMultiDoc, scoreEvents, isGlobal, tremOf } from './model.js';
+import { buildEvents, letterOf, octaveOf, diatonic, navRoles, navEventIndex, tupletRatio, textRole, spanEnd, isMultiDoc, secondaryBreaks, scoreEvents, isGlobal, tremOf } from './model.js';
 import { partName, partTranspose, partProgram, partStaves } from './parts.js';
 import { instrument } from './instruments.js';
 const timeMod = s => { const { n, normal } = tupletRatio(s); return `<time-modification><actual-notes>${n}</actual-notes><normal-notes>${normal}</normal-notes></time-modification>`; };
@@ -263,12 +263,13 @@ function staffMeasures(doc, events, o = {}) {
     if (grp.length < 2) continue;
     const levels = grp.map(s => BEAMS[s.dur] || 1);
     grp.forEach(s => beamState.set(s.id, []));
+    const brk = secondaryBreaks(grp);
     for (let lv = 1; lv <= Math.max(...levels); lv++) {
       for (let i = 0; i < grp.length; i++) {
         if (levels[i] < lv) continue;
         // elle kırılmış ikincil kiriş (sym.bk): 2. düzey ve üstü o notadan sonra sürmez
-        const prev = i > 0 && levels[i - 1] >= lv && !(lv >= 2 && grp[i - 1].bk), next = i < grp.length - 1 && levels[i + 1] >= lv && !(lv >= 2 && grp[i].bk);
-        const val = prev && next ? 'continue' : prev ? 'end' : next ? 'begin' : (i > 0 && !(lv >= 2 && grp[i - 1].bk) || i === grp.length - 1 ? 'backward hook' : 'forward hook');
+        const prev = i > 0 && levels[i - 1] >= lv && !(lv >= 2 && brk.has(grp[i - 1])), next = i < grp.length - 1 && levels[i + 1] >= lv && !(lv >= 2 && brk.has(grp[i]));
+        const val = prev && next ? 'continue' : prev ? 'end' : next ? 'begin' : (i > 0 && !(lv >= 2 && brk.has(grp[i - 1])) || i === grp.length - 1 ? 'backward hook' : 'forward hook');
         beamState.get(grp[i].id).push({ num: lv, val });
       }
     }
