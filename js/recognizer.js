@@ -431,8 +431,115 @@ function slantedBars(strokes) {
 }
 
 export function recognizeGroup(strokes, ctx) {
+  const g = slashedGrace(strokes, ctx);
+  if (g) return g;
   const r = recognizeGroupCore(strokes, ctx);
   return tupletWithNotes(strokes, ctx, r) || accThenNote(strokes, ctx, r) || r;
+}
+
+/**
+ * Elle çarpma (kullanıcı kararı 18.12): sapı soldan-alttan sağa-üste (/) tek düz çizgiyle kesilen nota, süresi ne olursa
+ * olsun çarpmadır. Çizgi ayrılıp kalan çizgiler nota olarak tanınır; kesilen sapın notası (ve onunla aynı kirişteki
+ * notalar) çarpma olur, sağındaki ilk notaya ya da sağdaki mevcut notaya bağlanır; sağda nota yoksa asıl notayı bekler.
+ * Çizgisiz küçük/kısa saplı nota yine çarpma sayılmaz (14.12 kararı).
+ */
+function slashedGrace(strokes, ctx) {
+  if (strokes.length < 2 || strokes.length > 16) return null;
+  const segX = (a, b, c, d) => {
+    const den = (b.x - a.x) * (d.y - c.y) - (b.y - a.y) * (d.x - c.x);
+    if (Math.abs(den) < 1e-9) return null;
+    const t = ((c.x - a.x) * (d.y - c.y) - (c.y - a.y) * (d.x - c.x)) / den;
+    const u = ((c.x - a.x) * (b.y - a.y) - (c.y - a.y) * (b.x - a.x)) / den;
+    return t >= 0 && t <= 1 && u >= 0 && u <= 1 ? { x: a.x + t * (b.x - a.x), y: a.y + t * (b.y - a.y) } : null;
+  };
+  for (let i = 0; i < strokes.length; i++) {
+    const s = strokes[i];
+    if (s.length < 2) continue;
+    let a = s[0], b = s[s.length - 1];
+    if (a.x > b.x) [a, b] = [b, a];
+    const dx = b.x - a.x, rise = a.y - b.y, chord = Math.hypot(dx, rise);
+    if (chord < 0.8 || chord > 4.5 || len(s) > 1.18 * chord) continue;
+    const ang = Math.atan2(rise, dx) * 180 / Math.PI;
+    if (ang < 22 || ang > 72) continue;
+    // çizgi, başka bir çizginin dike yakın (sap) kısmını kesmeli
+    let cross = null;
+    const crosses = [];
+    for (let k = 0; k < strokes.length; k++) {
+      cross = null;
+      const o = strokes[k];
+      const ob = bbox(o);
+      if (k === i || ob.h < 1.4) continue;
+      for (let m = 0; m + 1 < o.length && !cross; m++) {
+        const c = o[m], d = o[Math.min(o.length - 1, m + 2)];
+        if (Math.abs(d.y - c.y) < 1.5 * Math.abs(d.x - c.x)) continue;
+        const x = segX(a, b, o[m], o[m + 1]);
+        // sapın ucundan geçen çizgi kiriştir; çarpma çizgisi sapı gövdesinden keser ve iki yanına taşar
+        if (x && x.y - ob.minY >= 0.45 && ob.maxY - x.y >= 0.45 && x.x - a.x >= 0.3 && b.x - x.x >= 0.3) cross = { ...x, k, ob };
+      }
+      if (cross) crosses.push(cross);
+    }
+    if (!crosses.length) continue;
+    cross = crosses[0];
+    // aynı çizgiyi kesen ikinci bir eğik düz çizgi diyez/bakiye diyezidir
+    const parallel = strokes.some((o, k) => {
+      if (k === i || k === cross.k || o.length < 2) return false;
+      const ob = bbox(o), ch = Math.hypot(ob.w, ob.h);
+      return ch >= 0.6 && len(o) <= 1.25 * ch && ob.w >= 0.5 && ob.h <= 1.5 * ob.w &&
+        ob.minX < cross.ob.maxX && ob.maxX > cross.ob.minX && ob.minY < cross.ob.maxY && ob.maxY > cross.ob.minY;
+    });
+    if (parallel) continue;
+    const rest = strokes.filter((_, k) => k !== i);
+    const r = recognizeGroupCore(rest, { ...ctx, graceMode: false });
+    if (r.ops.length !== 1 || r.ops[0].op !== 'addNotes') continue;
+    const add = r.ops[0], notes = add.notes.slice().sort((p, q) => p.x - q.x);
+    if (!notes.every(n => n.hasStem !== false)) continue;
+    // kesilen çizgi notanın sapıdır: başın yanında, baştan sap boyu kadar uzanır
+    const isStemOf = (n, c) => n.heads.some(h => {
+      const hy = yFromPos(h.p);
+      return Math.abs(c.ob.cx - n.x) < 1.1 && Math.max(hy - c.ob.minY, c.ob.maxY - hy) >= 1.6 &&
+        Math.min(Math.abs(hy - c.ob.minY), Math.abs(c.ob.maxY - hy)) <= 1.0;
+    });
+    // çarpma çizgisi tek bir sapı keser; iki sapı kesen eğik çizgi kiriştir
+    const stemX = crosses.filter(c => notes.some(n => isStemOf(n, c)));
+    if (stemX.length !== 1) continue;
+    cross = stemX[0];
+    // başka bir sapa değen (ucuna varan ya da yanından geçen) eğik çizgi kiriştir
+    const segD = q => {
+      const t = Math.max(0, Math.min(1, ((q.x - a.x) * dx - (q.y - a.y) * rise) / (chord * chord)));
+      return Math.hypot(q.x - (a.x + t * dx), q.y - (a.y - t * rise));
+    };
+    // (sapın ucundan çıkan bayrak sayılmaz: çarpma çizgisi bayrağı da keser)
+    const stemPts = strokes[cross.k];
+    const attached = o => o.some(q => stemPts.some(r => Math.hypot(q.x - r.x, q.y - r.y) < 0.3));
+    if (strokes.some((o, k) => k !== i && k !== cross.k && bbox(o).h >= 1.4 && o.some(q => segD(q) < 0.35) && !attached(o))) continue;
+    const hit = notes.filter(n => Math.abs(n.x - cross.x) < 1.6 && isStemOf(n, cross)).sort((p, q) => Math.abs(p.x - cross.x) - Math.abs(q.x - cross.x))[0];
+    if (!hit) continue;
+    // baş sapın doğru yanında olmalı (yukarı sapta solda, aşağı sapta sağda): sağında göbeği olan eğik çizgili sap
+    // bakiye bemolüdür
+    {
+      const o = strokes[cross.k], hy = yFromPos(hit.heads[0].p);
+      const up = Math.abs(hy - cross.ob.maxY) < Math.abs(hy - cross.ob.minY);
+      const tip = o.reduce((m, q) => (up ? q.y < m.y : q.y > m.y) ? q : m);
+      if (up ? hit.x > tip.x - 0.1 : hit.x < tip.x + 0.1) continue;
+    }
+    const beam = (add.beams || []).find(g => g.includes(hit));
+    const gn = beam ? beam.slice() : [hit];
+    const others = notes.filter(n => !gn.includes(n));
+    const graces = gn.sort((p, q) => p.x - q.x).flatMap(n => n.heads.map(h => ({ p: h.p, acc: h.acc || null })));
+    const lastX = Math.max(...gn.map(n => n.x)), firstX = Math.min(...gn.map(n => n.x));
+    const main = others.find(n => n.x > lastX + 0.3);
+    if (main) {
+      const kept = others.map(n => n === main ? { ...n, graces: graces.concat(n.graces || []) } : n);
+      const beams = (add.beams || []).filter(g => !g.some(n => gn.includes(n))).map(g => g.map(n => kept[others.indexOf(n)]));
+      return { ops: [{ ...add, notes: kept, beams }], label: describeNote(main) + ' + çarpma' };
+    }
+    const ops = [];
+    if (others.length) ops.push({ ...add, notes: others, beams: (add.beams || []).filter(g => g.every(n => others.includes(n))) });
+    const cand = (ctx.notes || []).filter(m => m.x > lastX + 0.3 && m.x - lastX < 3.8).sort((p, q) => p.x - q.x)[0];
+    ops.push(cand ? { op: 'addGrace', id: cand.id, graces } : { op: 'pendingGrace', x: firstX, xEnd: lastX, graces });
+    return { ops, label: cand ? 'Çarpma' : 'Çarpma — sağına asıl notayı yazın' };
+  }
+  return null;
 }
 
 /**
