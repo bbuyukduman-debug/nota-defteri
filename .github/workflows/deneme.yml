@@ -1,0 +1,50 @@
+# "deneme" dalı: main + açık (taslak olmayan) tüm PR'lar birleştirilmiş halde.
+# main ve Pages bundan etkilenmez. Yerelde: git checkout deneme && git pull
+name: deneme-dali
+on:
+  push:
+    branches: [main]
+  pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, closed]
+  workflow_dispatch:
+concurrency:
+  group: deneme-dali
+  cancel-in-progress: false
+permissions:
+  contents: write
+  pull-requests: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: main
+          fetch-depth: 0
+      - name: deneme dalını yeniden kur
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -u
+          git config user.name "deneme-bot"
+          git config user.email "deneme-bot@users.noreply.github.com"
+          git checkout -B deneme origin/main
+          prs=$(gh api "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" \
+            --jq '.[] | select(.draft==false and .head.repo.full_name==env.GITHUB_REPOSITORY) | .head.ref' | sort)
+          for br in $prs; do
+            echo "== $br"
+            git fetch -q origin "$br" || continue
+            if git merge --no-edit "origin/$br"; then continue; fi
+            # yalnız sw.js çakıştıysa en yüksek sürümü al
+            if [ "$(git diff --name-only --diff-filter=U)" = "sw.js" ]; then
+              v=$(grep -o "nd-v[0-9]*" sw.js | grep -o "[0-9]*" | sort -n | tail -1)
+              sed -i '/^<<<<<<<\|^=======\|^>>>>>>>/d' sw.js
+              # çakışma işaretleri silindi; birden çok VERSION satırı kaldıysa tek satıra indir
+              awk -v v="$v" '/^const VERSION/{ if(!d){print "const VERSION = \x27nd-v" v "\x27;"; d=1}; next } {print}' sw.js > sw.tmp && mv sw.tmp sw.js
+              git add sw.js && git commit -q --no-edit
+            else
+              echo "çözülemeyen çakışma, $br atlandı"
+              git merge --abort
+            fi
+          done
+          git push --force origin deneme
