@@ -172,12 +172,44 @@ function hookedLine(pts, maxDeg = 30) {
   return best && (best.i > 0 || best.j < pts.length - 1) ? pts.slice(best.i, best.j + 1) : null;
 }
 
+/** Tek hamle aşağı saplı sekizlik: { stem, tail } ya da null (bkz. decompose) */
+function footFlag(pts) {
+  if (pts.length < 12) return null;
+  let b = 0;
+  for (let i = 1; i < pts.length; i++) if (pts[i].y > pts[b].y) b = i;
+  // sap: hamlenin başından (kalemin değdiği yerdeki kısa geri çekilme atlanır) aşağı, dike yakın (≤ ~22°) ve düz
+  let a = 0;
+  for (let i = 1; i <= Math.min(4, b); i++) if (pts[i].y < pts[a].y) a = i;
+  const stem = pts.slice(a, b + 1), tail = pts.slice(b);
+  if (stem.length < 8 || tail.length < 5) return null;
+  const top = pts[a], bot = pts[b], dy = bot.y - top.y;
+  if (dy < 1.4 || dy > 3.6 || Math.abs(bot.x - top.x) > 0.4 * dy || stem.some(q => q.y < top.y - 0.15)) return null;
+  const sf = strokeFeatures(stem);
+  if (sf.straight < 0.9) return null;
+  const tf = strokeFeatures(tail), z = pts[pts.length - 1];
+  const sx = Math.min(top.x, bot.x);
+  // kanca: dipten sağa ≥0,6, yukarı ≥0,45 açılır; ucu sağda kalır (sapa dönmez), sapın yarısından yukarı çıkmaz
+  if (tf.L < 0.8 || tf.maxDim > 1.9) return null;
+  const minTy = Math.min(...tail.map(q => q.y)), maxTx = Math.max(...tail.map(q => q.x));
+  if (maxTx - bot.x < 0.6 || bot.y - minTy < 0.45 || minTy < top.y + 0.15 * dy) return null;
+  if (z.x - sx < 0.6 || tail.some(q => q.x < sx - 0.25)) return null;
+  return { stem, tail };
+}
+
 /** Bir çizgiyi parçalara ayır: uzun dikey bölüm (sap) varsa onu ayırır. */
 export function decompose(stroke, strokeIndex = 0, depth = 0, minRun = 1.8) {
   const pts = resample(stroke, 0.1);
   if (pts.length < 2) return [classifyPart(stroke.length ? stroke : [{ x: 0, y: 0 }], strokeIndex)];
   const f = strokeFeatures(pts);
   if (f.maxDim < 0.45 || (f.straight > 0.88 && f.L >= 0.6)) return [classifyPart(pts, strokeIndex)];
+
+  // aşağı saplı sekizlik tek hamlede: sap aşağı iner, dipten sağa ve yukarı kıvrılan bayrakla biter ("L"/"Ŀ" biçimi).
+  // Uç sapa geri dönmez (tek hamle bemolün halkası sapa kapanır). Samsung kaydı 18.12 (Sultânîyegâh): 1,6–2 aralık
+  // sap + ~1 aralık kanca; sap kısa sayılıp kanca atılıyor (dörtlük) ya da hamle bemol/diyez sanılıyordu
+  if (depth === 0) {
+    const ff = footFlag(pts);
+    if (ff) return [{ ...classifyPart(ff.stem, strokeIndex), kind: 'vline' }, { ...classifyPart(ff.tail, strokeIndex), kind: 'curve', fromStemEnd: true }];
+  }
 
   // eğik çekilmiş, ucunda kalem kalkarken kısa kanca kalan sap (Samsung kaydı 08.12: 20–30° yatık, kanca yüzünden
   // düz sayılmıyor, şablonla koma diyezi sanılıyordu): kancalar atılır, gövde sap olur
@@ -442,7 +474,9 @@ function dashedBarOf(strokes, ctx) {
     for (let i = 1; i < st.length; i++) L += Math.hypot(st[i].x - st[i - 1].x, st[i].y - st[i - 1].y);
     return { b, straight: b.h / Math.max(0.01, L) };
   }).sort((a, b) => a.b.minY - b.b.minY);
-  if (!ps.every(p => p.b.h >= 0.3 && p.b.h <= 1.9 && p.b.w <= Math.max(0.3, 0.35 * p.b.h) && p.straight >= 0.8)) return null;
+  // üç ve daha çok parçada kısa çentikler de olur (Samsung kaydı 18.12: 0,26–0,29 aralık boyunda parçalar diyez/sus sanılıyordu)
+  const minH = ps.length >= 3 ? 0.2 : 0.3;
+  if (!ps.every(p => p.b.h >= minH && p.b.h <= 1.9 && p.b.w <= Math.max(0.3, 0.35 * p.b.h) && p.straight >= 0.8)) return null;
   const xs = ps.map(p => p.b.cx), x = xs.reduce((a, v) => a + v, 0) / xs.length;
   if (Math.max(...xs) - Math.min(...xs) > 0.45) return null;
   // aralar açık olmalı; iki parçalıda ara belirgin
@@ -652,7 +686,11 @@ function recognizeGroupCore(strokes, ctx) {
     const tz = inTimeZone(gbox, ctx);
     // ölçü çizgisinin hemen sağı çoğu zaman ölçünün ilk notası ya da arızasıdır (otomatik çizgiden sonra da):
     // orada tek rakam, nota ya da arıza gibi görünüyorsa rakam sayılmaz (natürel "4", aşağı saplı sekizlik "5" olmasın)
-    if (tz && !(tz === 'bar' && notDigitAfterBar(strokes, gbox, ctx))) {
+    // bölüm ölçüsü rakamları portenin üst ya da alt yarısında (ya da ikisi birden üst üste) durur; porteyi boydan
+    // geçen ya da dışına taşan çizim notadır
+    const usulBand = g => g.minY >= -0.4 && g.maxY <= 4.4 &&
+      strokes.every(st => { const b = bbox(st); return b.maxY <= 2.3 || b.minY >= 1.7; });
+    if (tz && !(tz === 'bar' && notDigitAfterBar(strokes, gbox, ctx)) && !(tz === 'usul' && (!usulBand(gbox) || dashedBarOf(strokes, ctx)))) {
       const ts = recognizeTimeSig(strokes, gbox, ctx);
       // ölçü içinde x/1 olmaz: ölçü çizgisinden sonra yazılan, tepesinde çizgi başı olan dörtlük "7/1" sanılıyordu (Samsung kaydı 11.12)
       const ts1 = ts && ts.ops[0] && ts.ops[0].symbol && ts.ops[0].symbol.den === 1;
@@ -885,7 +923,13 @@ function promoteFor(prims, v) {
       (e.x > q.box.minX - 0.4 && e.x < q.box.maxX + 0.4 && prims.filter(w => vertTouch(q, w)).length >= (q.box.w >= 1.5 ? 2 : 1)))));
   const lineHead = p => {
     // kısa dikey (≈1,2–1,7) çoğu zaman diyez/natürel sapıdır, onun çizgileri baş sayılmaz (tanıma kaydı 11.12)
-    if (p.kind === 'vline' || accSlashes || v.box.h < (beamed ? 1.3 : 1.9)) return false;
+    if (p.kind === 'vline' || accSlashes) return false;
+    if (v.box.h < (beamed ? 1.3 : 1.9)) {
+      // ileri geri çekilmiş tire, ucundan sap çıkıyorsa kısa sapta da baştır (Samsung kaydı 18.12: 1,8 aralık sap, başı
+      // solda dibinde → koma bemolü sanılıyordu). Diyez/natürel çizgileri sapı keser, ucuna değmez.
+      const d = v.box.h >= 1.5 && p.kind !== 'short' ? retracedDash(p.pts) : null;
+      if (!(d && d.len >= 0.5 && d.len <= 1.2 && d.ends.some(e => vEnds.some(t => Math.hypot(e.x - t.x, e.y - t.y) <= 0.2)))) return false;
+    }
     let a = p.pts[0], z = p.pts[p.pts.length - 1], kind = 'line';
     if (!(p.f.straight > 0.85 && p.f.L > (v.compact ? 0.55 : 0.9) && p.f.L <= 1.75)) {
       // üstünden geri dönülerek (ileri geri) çekilmiş tire de tek çizgi baştır (kullanıcı kaydı 13.12)
@@ -1973,7 +2017,18 @@ export function inTimeZone(g, ctx) {
     if ((ctx.keysigs || []).some(k => g.minX > k.box.minX && g.minX - k.box.maxX < 2.5)) return 'header';
   }
   const notesX = (ctx.notes || []).map(n => n.x);
-  return (ctx.bars || []).some(bx => g.minX > bx && g.minX - bx < 3.5 && !notesX.some(nx => nx > bx && nx < g.minX)) ? 'bar' : false;
+  if ((ctx.bars || []).some(bx => g.minX > bx && g.minX - bx < 3.5 && !notesX.some(nx => nx > bx && nx < g.minX))) return 'bar';
+  // tam bir ölçü işaretinin hemen sağı (arada nota yok): büyük usûlün içindeki bölümün ölçüsü, ör. Zencir'de (88/4) 16/4.
+  // Önce toplam yazılır, sonra bölümün ölçüsü (Samsung kaydı 18.12: "16/4" birlik + natürel sanılıyordu). Yarım kalmış
+  // (paydası bekleyen) bölüm ölçüsünün altı da öyle.
+  const syms = (ctx.symbols || []).filter(x => x.box && x.box.maxX > 0).map(x => x.box.cx);
+  for (const t of ctx.timesigs || []) {
+    if (!t.box) continue;
+    if (t.num && t.den && g.minX >= t.box.maxX - 0.3 && g.minX - t.box.maxX < 3 &&
+      !notesX.some(nx => nx > t.box.maxX && nx < g.minX) && !syms.some(cx => cx > t.box.maxX + 0.1 && cx < g.minX - 0.1)) return 'usul';
+    if (t.num && !t.den && t.box.minX > (ctx.headerEnd ?? 3.4) && Math.abs(t.x - g.cx) < 1.8) return 'usul';
+  }
+  return false;
 }
 
 /**
@@ -2070,7 +2125,7 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
     const sorted = pt.strokes.map(st => ({ st, b: bbox(st) })).sort((a, b) => a.b.minX - b.b.minX);
     const one = sorted[0].b, rest = sorted.slice(1);
     const restBox = unionBox(rest.map(r => r.b));
-    if (one.h >= 0.7 * pt.box.h && one.w <= 0.5 * one.h && restBox.minX > one.minX + 0.3 * one.w && restBox.w >= 0.5 && restBox.h >= 0.5 * pt.box.h) {
+    if (one.h >= 0.7 * pt.box.h && one.w <= 0.5 * one.h && restBox.minX > one.minX + 0.3 * one.w && restBox.w >= (restBox.h >= 0.7 * pt.box.h ? 0.28 : 0.5) && restBox.h >= 0.5 * pt.box.h) {
       parts.splice(i, 1, { strokes: [sorted[0].st], box: one }, { strokes: rest.map(r => r.st), box: restBox });
       i++;
     }
@@ -2654,7 +2709,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
     return { l, r, y: x => l.y + (r.y - l.y) * (x - l.x) / Math.max(0.01, r.x - l.x) };
   };
   const beamShape = p => ['hline', 'diag', 'curve', 'restbar'].includes(p.kind) && p.box.w >= 0.45 &&
-    !(p.kind === 'curve' && p.f.straight < 0.75 && !thinBand(p) && !hookedBeam(p)) && p.box.h < Math.max(0.9, 0.7 * p.box.w);
+    !(p.kind === 'curve' && p.f.straight < 0.75 && !thinBand(p) && !hookedBeam(p)) &&
+    // çok düz çizgide biraz daha dik kiriş (Samsung kaydı 18.12: mi'den sol'e ~35° kiriş)
+    p.box.h < Math.max(0.9, (p.f.straight > 0.95 ? 0.78 : 0.7) * p.box.w);
   const beamLines = prims.filter(q => !used.has(q) && beamShape(q));
   const beamCand = p => !used.has(p) && beamShape(p);
   // kalem kayıp sap olağandışı uzamışsa (başından ~5 aralıktan çok) ve kiriş çizgileri sapı olağan boyda kesiyorsa,

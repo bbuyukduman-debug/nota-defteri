@@ -1,6 +1,6 @@
 // Nota Defteri — ana uygulama: kalem girişi, tanıma, düzenleme, çalma.
 
-import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope, TS_MAX_NUM, parseTimeSigFull } from './model.js';
+import { newDoc, migrate, compactInk, simplifyStroke, buildEvents, expandRepeats, pitchesForNote, pitchName, CLEFS, isHeaderKeysig, clefAt, keysigAt, keyAccsFromMap, clefShift, keyMapOf, textRole, DYNAMICS, ARTICS, ARTIC_LABELS, NOTEHEAD_LABELS, toggleArtic, SPANS, OTTAVA_LABELS, isMultiDoc, isGlobal, voiceOf, eventsScope, TS_MAX_NUM, parseTimeSigFull, mergeUsulTimesig } from './model.js';
 import { rehomeGlobals, copyKeysig, staffRows, addPart, removePart, movePart, partStaves, setHidden, focusPart, addGroup, updateGroup, removeGroup, GROUP_KINDS, soundEvents, soundShift, soundingMidi, partName } from './parts.js';
 import { FAMILIES, INSTRUMENTS, instrument } from './instruments.js';
 import { renderSheet, accidentalSvg, articSvg, articMarks, markOff, SYS_H, STAFF_TOP, zonesFor, CLEF_END, VERSE_GAP, CLEF_STYLES } from './render.js';
@@ -1775,7 +1775,8 @@ function applyOp(op, staff, strokes) {
     case 'modify': {
       const s = find(op.id);
       if (s) { const { hasStem, ...rest } = op.changes; Object.assign(s, rest); s.ink = (s.ink || []).concat(roundInk(strokes)); }
-      return s ? [s.id] : [];
+      const u = s && mergeUsulTimesig(doc, s);
+      return u ? [u.id] : s ? [s.id] : [];
     }
     case 'pendingGrace':
       pendingGrace.push({ staff, x: op.x, xEnd: op.xEnd, graces: op.graces.map(g => ({ ...g })), t: recNow(), ink: roundInk(strokes) });
@@ -1834,6 +1835,7 @@ function applyOp(op, staff, strokes) {
         doc.symbols = doc.symbols.filter(s => !(s.type === 'timesig' && s.staff === 0 && s.x < z.musicStart));
       }
       doc.symbols.push(sym);
+      mergeUsulTimesig(doc, sym);
       return [];
     }
     case 'erase':

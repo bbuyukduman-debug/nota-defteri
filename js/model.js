@@ -36,6 +36,24 @@ export function parseTimeSigFull(text) {
 }
 /** Parantezli usûl toplamının kapladığı genişlik (yoksa 0): "(" + rakamlar + ")" + boşluk */
 export const tsTotalW = s => (s && s.total ? Math.max(String(s.total.num || '?').length, String(s.total.den || '?').length) * 1.25 + 2.0 : 0);
+
+/**
+ * Kalemle büyük usûlün toplamından hemen sonra yazılan bölüm ölçüsü (ör. Zencir: önce 88/4, sağına 16/4): ikisi tek ölçü
+ * işareti olur, soldaki parantezli toplam (Seç → Ölçüyü değiştir… ile "(88/4) 16/4" yazmakla aynı). Arada nota, sus ya da
+ * ölçü çizgisi varsa ayrı ölçü değişimidir. Birleşince soldaki işaret döner (yoksa null).
+ */
+export function mergeUsulTimesig(doc, t) {
+  if (!t || t.type !== 'timesig' || !t.num || !t.den || t.total) return null;
+  const left = doc.symbols.filter(s => s !== t && s.staff === t.staff && s.type === 'timesig' && s.num && s.den && !s.total && s.x < t.x && t.x - s.x < 6)
+    .sort((a, b) => b.x - a.x)[0];
+  if (!left) return null;
+  if (doc.symbols.some(s => s.staff === t.staff && ['note', 'rest', 'bar'].includes(s.type) && s.x > left.x && s.x < t.x)) return null;
+  left.total = { num: left.num, den: left.den };
+  left.num = t.num; left.den = t.den;
+  left.ink = (left.ink || []).concat(t.ink || []);
+  doc.symbols = doc.symbols.filter(s => s !== t);
+  return left;
+}
 export const tsExtra = s => Math.max(0, Math.max(String(s.num || '?').length, String(s.den || '?').length) - 2) * 1.25 + tsTotalW(s);
 const SHARP_P = [8, 5, 9, 6, 3, 7, 4];
 const FLAT_P = [4, 7, 3, 6, 2, 5, 1];
