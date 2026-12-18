@@ -1,11 +1,11 @@
 // Porte başına iki ses (kapalı partisyon): zaman çizgileri, çalma, ölçü çizgisi, dizgi, çizim, MusicXML ve ses değiştirme.
-import { newDoc, buildEvents, scoreEvents, scoreLanes, voiceOf } from '../js/model.js';
+import { newDoc, buildEvents, scoreEvents, scoreLanes, voiceOf, isMultiDoc } from '../js/model.js';
 import { SCORE_TEMPLATES, applyTemplate } from '../js/scoretemplates.js';
 import { autoBarlines, checkMeasures } from '../js/measures.js';
 import { respaceSystem } from '../js/spacing.js';
 import { renderSheet, layoutStaff, dropRedundantStems } from '../js/render.js';
 import { toMusicXML } from '../js/musicxml.js';
-import { setVoice } from '../js/edit.js';
+import { setVoice, alignVoice2 } from '../js/edit.js';
 
 let pass = 0, fail = 0;
 const check = (n, g, w) => { if (JSON.stringify(g) === JSON.stringify(w)) pass++; else { fail++; console.log(`✗ ${n}\n   beklenen: ${JSON.stringify(w)}\n   gelen:    ${JSON.stringify(g)}`); } };
@@ -93,6 +93,46 @@ function closed() {
   check('kirişli nota: grup birlikte 2. sese', [setVoice(d, [a.id], 2), voiceOf(a), voiceOf(b), a.stem, voiceOf(c)], [2, 2, 2, undefined, 1]);
   check('sus da sese geçer', [setVoice(d, [r.id], 2), voiceOf(r)], [1, 2]);
   check('1. sese geri: alan silinir', [setVoice(d, [a.id, r.id], 1), 'voice' in a, 'voice' in r], [3, false, false]);
+}
+
+{ // 2. ses ölçü ortasına yazılınca başa kaymaz: önüne 2. seste sus eklenir
+  const d = closed();
+  d.symbols.push(N(0, 10, 6), N(0, 13, 6), N(0, 16, 6), N(0, 19, 6), B(22));
+  let k = 0; const nid = () => 'a' + k++;
+  const v = N(0, 16, 2, 'q', 2); d.symbols.push(v);
+  const r = alignVoice2(d, [v.id], nid);
+  check('3. vuruşun altına: yarımlık sus', r.map(s => [s.type, s.dur, s.voice]), [['rest', 'h', 2]]);
+  const t2 = scoreEvents(d).lstreams[1].filter(e => e.kind === 'note').map(e => e.time);
+  check('nota 3. vuruşta', t2, [2]);
+  const w = N(0, 19, 2, 'q', 2); d.symbols.push(w);
+  check('ardından gelen nota: sus gerekmez', alignVoice2(d, [w.id], nid).length, 0);
+  const d2 = closed();
+  d2.symbols.push(N(0, 10, 6), N(0, 12, 6, '8'), N(0, 14, 6, '8'), N(0, 17, 6, 'h'), B(22));
+  const u = N(0, 14.2, 2, '8', 2); d2.symbols.push(u);
+  check('1,5 vuruş boşluk: dörtlük + sekizlik sus', alignVoice2(d2, [u.id], nid).map(s => s.dur), ['q', '8']);
+  const d3 = closed();
+  d3.symbols.push(N(0, 10, 6), N(0, 13, 6), B(16), N(0, 18, 6), N(0, 21, 6));
+  const z = N(0, 18, 2, 'q', 2); d3.symbols.push(z);
+  const r3 = alignVoice2(d3, [z.id], nid);
+  check('2. ölçünün başına: 1. ölçü dolgu sayılır, sus yok', r3.length, 0);
+}
+
+{ // tek partili eserde de 2. ses: şeritler, zaman, çalma, MusicXML
+  const d = newDoc('scroll'); d.system = 'west';
+  d.symbols.push({ id: 'ts1', type: 'timesig', staff: 0, x: 6, num: 4, den: 4 }, N(0, 10, 6), N(0, 13, 6), N(0, 16, 6), N(0, 19, 6), B(22));
+  check('2. ses yokken tek porte yolu', isMultiDoc(d), false);
+  const v = N(0, 16, 2, 'h', 2); d.symbols.push(v);
+  check('2. ses yazılınca şeritli yol', isMultiDoc(d), true);
+  alignVoice2(d, [v.id], () => 'tr' + id++);
+  check('tek porte: iki şerit', scoreLanes(d), [{ staff: 0, voice: 1 }, { staff: 0, voice: 2 }]);
+  check('tek porte: 2. ses 3. vuruşta', scoreEvents(d).lstreams[1].filter(e => e.kind === 'note').map(e => e.time), [2]);
+  check('tek porte: çalmada iki ses', buildEvents(d).filter(e => e.kind === 'note').map(e => [e.voice || 1, e.time]), [[1, 0], [1, 1], [1, 2], [2, 2], [1, 3]]);
+  const xml = toMusicXML(d);
+  check('tek porte MusicXML: tek parti, iki ses', [(xml.match(/<score-part /g) || []).length, /<voice>2<\/voice>/.test(xml), /<backup>/.test(xml)], [1, true, true]);
+  let ok = true; try { renderSheet(d, 80, {}); } catch (e) { ok = e.message; }
+  check('tek porte: çizilir', ok, true);
+  setVoice(d, d.symbols.filter(s => s.voice === 2).map(s => s.id), 1);
+  check('2. ses kalkınca tek porte yolu', isMultiDoc(d), false);
 }
 
 console.log(`İki ses: ${pass} geçti, ${fail} kaldı`);

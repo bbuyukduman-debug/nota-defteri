@@ -1027,6 +1027,7 @@ function systemBracketsSvg(doc, joined) {
   // gizli partiler çizilmez: ayraçlar görünen portelerin satırlarına göre
   const rows = staffRows(doc);
   const top = k => rows.row[k] * SYS_H + STAFF_TOP, bot = k => rows.row[k] * SYS_H + STAFF_TOP + 4;
+  if (rows.staffAt.length < 2 && doc.staves.length < 2) return ''; // tek porte (2. sesli tek partili eser): ayraç yok
   const last = rows.staffAt[rows.staffAt.length - 1];
   let h = `<g class="brackets"><line x1="0.5" y1="${f(top(rows.staffAt[0]))}" x2="0.5" y2="${f(bot(last))}" stroke="currentColor" stroke-width="0.13"/>`;
   const stavesOf = id => doc.staves.map((st, k) => (st.part === id && rows.row[k] >= 0 ? k : -1)).filter(k => k >= 0);

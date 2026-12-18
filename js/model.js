@@ -623,7 +623,20 @@ export function expandRepeats(doc, events) {
 /** Birden çok portesi olan kaydırmalı eser (satırlı düzende ve yazdırma belgesinde porteler satırdır; tam partisyon yazdırması adım 9) */
 /** Çok partili eser (tek porte düzeni, birden çok porte). Yazdırma belgeleri sayılmaz; yalnız partisyon dizgisinin
  * bir sistemi (doc.score) üst üste portelerle çizilir. */
-export const isMultiDoc = doc => !!doc && doc.layout === 'scroll' && (!doc.print || !!doc.score) && (doc.staves || []).length > 1;
+// Tek porteli eser 2. ses yazılınca aynı yoldan (şeritler: porte + ses) çizilir, çalınır, dışa aktarılır.
+// önbellek: sembol dizisi + uzunluk (ses değiştirme yerinde olur: setVoice forgetVoices çağırır)
+const v2Cache = new WeakMap();
+export function hasVoice2(doc) {
+  const syms = doc.symbols || [], hit = v2Cache.get(syms);
+  if (hit && hit.n === syms.length) return hit.v;
+  const v = syms.some(s => s.voice === 2 && (s.type === 'note' || s.type === 'rest'));
+  v2Cache.set(syms, { n: syms.length, v });
+  return v;
+}
+export const forgetVoices = doc => { if (doc && doc.symbols) v2Cache.delete(doc.symbols); };
+/** 2. ses yazılabilir mi: kaydırmalı eser (sayfa düzeni belgesi değil) */
+export const voiceDoc = doc => !!doc && doc.layout === 'scroll' && (!doc.print || !!doc.score) && (doc.staves || []).length > 0;
+export const isMultiDoc = doc => voiceDoc(doc) && (doc.staves.length > 1 || (!doc.lane && hasVoice2(doc)));
 const GLOBAL_TYPES = new Set(['bar', 'timesig', 'volta', 'nav']);
 const GLOBAL_TEXT = new Set(['tempo', 'rit', 'atempo']);
 /** Sembol partisyona mı ait (ölçü çizgisi, ölçü işareti, volta, dönüş, prova harfi, tempo yazısı)? */
@@ -649,7 +662,7 @@ export function staffView(doc, k, voice = 1) {
     if (!g && (s.type === 'note' || s.type === 'rest') && voiceOf(s) !== voice) continue; // öbür sesin notaları
     if (g || s.staff === k) symbols.push(s.staff === 0 ? s : { ...s, staff: 0 });
   }
-  return { ...doc, staves: [doc.staves[k]], symbols };
+  return { ...doc, staves: [doc.staves[k]], symbols, lane: true };
 }
 /**
  * Birçok şeridin tek portelik görünümleri tek geçişte (staffView ile aynı sonuç): büyük partisyonda her şerit için
@@ -669,7 +682,7 @@ export function staffViews(doc, lanes) {
       lists[i].push(s.staff === 0 ? s : { ...s, staff: 0 });
     }
   }
-  return lanes.map((l, i) => ({ ...doc, staves: [doc.staves[l.staff]], symbols: lists[i] }));
+  return lanes.map((l, i) => ({ ...doc, staves: [doc.staves[l.staff]], symbols: lists[i], lane: true }));
 }
 /** Nota ya da susun sesi (porte başına iki ses: 1 üst ses, sap yukarı; 2 alt ses, sap aşağı) */
 export const voiceOf = s => (s && s.voice === 2 ? 2 : 1);
