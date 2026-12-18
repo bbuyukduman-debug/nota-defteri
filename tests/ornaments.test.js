@@ -134,6 +134,7 @@ for (let t = 0; t < 4; t++) {
   const slash = poly([[11.7, gy - 1.3], [13.6, gy - 3.0]]);
   const main = note('m', 15, 4, 'up');
   check('çizgili sekizlik çarpma: mevcut notaya', sum(recognizeGroup([...stemUp, flag, slash], { ...base, notes: [main] })), 'grace:5');
+  check('sağ-üstten sol-alta çekilen çizgi de çarpma', sum(recognizeGroup([...stemUp, flag, poly([[13.6, gy - 3.0], [11.7, gy - 1.3]])], { ...base, notes: [main] })), 'grace:5');
   check('çizgili dörtlük çarpma: bekleyen', recognizeGroup([...stemUp, slash], { ...base, notes: [] }).ops.map(o => o.op + ':' + o.graces.map(g => g.p)).join(), 'pendingGrace:5');
   const flag2 = poly([[12.6, gy - 2.7], [13.2, gy - 1.9], [13.4, gy - 1.1]]);
   check('çizgili onaltılık çarpma', sum(recognizeGroup([...stemUp, flag, flag2, slash], { ...base, notes: [main] })), 'grace:5');
