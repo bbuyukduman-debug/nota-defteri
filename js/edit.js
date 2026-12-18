@@ -1,6 +1,6 @@
 // Toplu düzenleme: kement seçimi, kopyala/yapıştır, toplu silme, transpoze.
 // Saf fonksiyonlar: belgeyi yerinde değiştirir; geri alma (undo) çağıranın işidir.
-import { SPANS, newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc } from './model.js';
+import { SPANS, newDoc, buildEvents, diatonic, letterOf, octaveOf, keyMapOf, ordered, isHeaderKeysig, clefAt, keysigAt, clefShift, keyPos, keyAccsFromMap, moveKeyAccs, isFlatAcc, scoreEvents, scoreLanes, DUR_BEATS, forgetVoices } from './model.js';
 import { ACCS } from './accidentals.js';
 
 const GAP = 1.0; // yapıştırılan parçanın sağına bırakılan boşluk (aralık)
@@ -231,6 +231,13 @@ export function applyBeam(doc, ids, levels = {}, newBeamId) {
       drawnBeams.set(s, drawn);
       s.dur = durOfCount(Math.max(beamCount(s.dur), drawn));
     });
+    // grubun yalnız bir bölümüne çekilen ek kiriş (örn. iki üçlemeyi birleştiren uzun kirişin altına her üçlemeye ayrı
+    // çizgi): komşu bölümün ikincil kirişine karışmasın diye sınırda ikincil kiriş kırılır (sym.bk)
+    const all = group(syms[0].beam).sort((a, b) => a.x - b.x), hitSet = new Set(syms);
+    if (all.length > syms.length) all.forEach((n, i) => {
+      const m = all[i + 1];
+      if (m && hitSet.has(n) !== hitSet.has(m) && beamCount(n.dur) >= 2 && beamCount(m.dur) >= 2) n.bk = true;
+    });
     return syms;
   }
   // birleşen eski gruplar (tek başına kalmış eski kiriş kimliği grup sayılmaz)
@@ -243,7 +250,12 @@ export function applyBeam(doc, ids, levels = {}, newBeamId) {
   // birleşiyor ama süre değişmiyordu). Yarım vuruşluk gruplar (ör. iki sekizlik çifti) eskisi gibi birleşir.
   const QL = { '8': 0.5, '16': 0.25, '32': 0.125, '64': 0.0625 };
   const len = x => (QL[x.dur] || 1) * (x.dots === 2 ? 1.75 : x.dots ? 1.5 : 1);
-  const whole = olds.length >= 2 && syms.every(s => olds.includes(s.beam)) && olds.every(o => group(o).every(x => syms.includes(x)) && group(o).reduce((a, x) => a + len(x), 0) >= 0.999);
+  // (çizgi bir grubun kenar notasına değmeyebilir: her grubun en az 2 notası ve çoğu kapsanmışsa grup tam sayılır;
+  // Samsung kaydı 18.12 (3): iki üçlemeyi birleştiren çizgi ilk üçlemenin 3 notasından 2'sini yakalıyordu)
+  const whole = olds.length >= 2 && syms.every(s => olds.includes(s.beam)) && olds.every(o => {
+    const g = group(o), hit = g.filter(x => syms.includes(x)).length;
+    return hit >= Math.max(2, Math.ceil(0.6 * g.length)) && g.reduce((a, x) => a + len(x), 0) >= 0.999;
+  });
   if (whole) {
     // uzun çizgi birinci kirişi bütün gruba yayar; eski grupların kirişleri (2. düzey ve üstü) kendi gruplarında kalır:
     // her eski grubun son notasında ikincil kiriş kırılır (sym.bk), son grup hariç
@@ -304,7 +316,57 @@ export function setVoice(doc, ids, v) {
     delete s.stem;
     n++;
   }
+  forgetVoices(doc);
   return n;
+}
+
+/**
+ * 2. ses kendi zamanını baştan sayar: ölçünün ortasına (1. sesin 3. vuruşunun altına) yazılan ilk 2. ses notası
+ * ölçünün başına kayıyordu. Yeni yazılan 2. ses nota/susunun önüne, altına yazıldığı 1. ses notasının vuruşuna
+ * kadar 2. seste sus eklenir (MuseScore gibi). ids: yeni yazılanlar; eklenen susları döndürür.
+ */
+export function alignVoice2(doc, ids, newId) {
+  const set = new Set(ids);
+  const music = s => (s.type === 'note' || s.type === 'rest') && s.voice === 2 && set.has(s.id);
+  const fresh = doc.symbols.filter(music);
+  if (!fresh.length) return [];
+  const first = fresh.reduce((a, b) => (b.x < a.x ? b : a));
+  const staff = first.staff || 0;
+  const lanes = scoreLanes(doc);
+  const i1 = lanes.findIndex(l => l.staff === staff && l.voice === 1), i2 = lanes.findIndex(l => l.staff === staff && l.voice === 2);
+  if (i1 < 0 || i2 < 0) return [];
+  const { lstreams } = scoreEvents(doc);
+  const e2 = lstreams[i2].find(e => e.syms && e.syms.some(s => s.id === first.id));
+  if (!e2) return [];
+  const isMus = e => (e.kind === 'note' || e.kind === 'rest') && !e.pad;
+  const v1 = lstreams[i1];
+  // ölçü başı: yeni notanın solundaki son ölçü çizgisi (1. seste)
+  let mStart = 0, mEnd = Infinity;
+  for (const e of v1) if (e.kind === 'bar') { if (e.syms[0].x < first.x) mStart = e.time; else { mEnd = e.time; break; } }
+  // altına yazıldığı 1. ses olayı: ölçüde notanın sol kenarına kadar gelen son olay (yarım aralık pay)
+  let target = null, bx = -Infinity;
+  for (const e of v1) {
+    if (!isMus(e) || e.time < mStart - 1e-9 || e.time >= mEnd - 1e-9) continue;
+    const x = Math.min(...e.syms.map(s => s.x));
+    if (x <= first.x + 0.6 && x >= bx) { bx = x; target = e.time; }
+  }
+  if (target == null || target - e2.time < 1e-6) return [];
+  // boşluğu vuruş sınırlarına oturan sus süreleriyle doldur
+  const durs = Object.entries(DUR_BEATS).sort((a, b) => b[1] - a[1]);
+  const parts = [];
+  let t = e2.time;
+  while (target - t > 1e-6) {
+    const d = durs.find(([, b]) => b <= target - t + 1e-9 && Math.abs(((t - mStart) / b) - Math.round((t - mStart) / b)) < 1e-6);
+    if (!d) return []; // üçleme gibi yazılamayan boşluk: dokunma
+    parts.push(d[0]);
+    t += d[1];
+  }
+  let prevX = -Infinity;
+  for (const s of doc.symbols) if ((s.type === 'note' || s.type === 'rest') && s.voice === 2 && (s.staff || 0) === staff && !set.has(s.id) && s.x < first.x) prevX = Math.max(prevX, s.x);
+  const step = Math.min(0.05, prevX > -Infinity ? (first.x - prevX) / (parts.length + 1) : 0.05);
+  const rests = parts.map((dur, i) => ({ id: newId(), type: 'rest', staff, x: first.x - step * (parts.length - i), dur, voice: 2 }));
+  doc.symbols.push(...rests);
+  return rests;
 }
 
 export function setStems(doc, ids, mode, dirOf = () => 'up') {
