@@ -231,6 +231,13 @@ export function applyBeam(doc, ids, levels = {}, newBeamId) {
       drawnBeams.set(s, drawn);
       s.dur = durOfCount(Math.max(beamCount(s.dur), drawn));
     });
+    // grubun yalnız bir bölümüne çekilen ek kiriş (örn. iki üçlemeyi birleştiren uzun kirişin altına her üçlemeye ayrı
+    // çizgi): komşu bölümün ikincil kirişine karışmasın diye sınırda ikincil kiriş kırılır (sym.bk)
+    const all = group(syms[0].beam).sort((a, b) => a.x - b.x), hitSet = new Set(syms);
+    if (all.length > syms.length) all.forEach((n, i) => {
+      const m = all[i + 1];
+      if (m && hitSet.has(n) !== hitSet.has(m) && beamCount(n.dur) >= 2 && beamCount(m.dur) >= 2) n.bk = true;
+    });
     return syms;
   }
   // birleşen eski gruplar (tek başına kalmış eski kiriş kimliği grup sayılmaz)
@@ -243,7 +250,12 @@ export function applyBeam(doc, ids, levels = {}, newBeamId) {
   // birleşiyor ama süre değişmiyordu). Yarım vuruşluk gruplar (ör. iki sekizlik çifti) eskisi gibi birleşir.
   const QL = { '8': 0.5, '16': 0.25, '32': 0.125, '64': 0.0625 };
   const len = x => (QL[x.dur] || 1) * (x.dots === 2 ? 1.75 : x.dots ? 1.5 : 1);
-  const whole = olds.length >= 2 && syms.every(s => olds.includes(s.beam)) && olds.every(o => group(o).every(x => syms.includes(x)) && group(o).reduce((a, x) => a + len(x), 0) >= 0.999);
+  // (çizgi bir grubun kenar notasına değmeyebilir: her grubun en az 2 notası ve çoğu kapsanmışsa grup tam sayılır;
+  // Samsung kaydı 18.12 (3): iki üçlemeyi birleştiren çizgi ilk üçlemenin 3 notasından 2'sini yakalıyordu)
+  const whole = olds.length >= 2 && syms.every(s => olds.includes(s.beam)) && olds.every(o => {
+    const g = group(o), hit = g.filter(x => syms.includes(x)).length;
+    return hit >= Math.max(2, Math.ceil(0.6 * g.length)) && g.reduce((a, x) => a + len(x), 0) >= 0.999;
+  });
   if (whole) {
     // uzun çizgi birinci kirişi bütün gruba yayar; eski grupların kirişleri (2. düzey ve üstü) kendi gruplarında kalır:
     // her eski grubun son notasında ikincil kiriş kırılır (sym.bk), son grup hariç

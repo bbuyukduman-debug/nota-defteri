@@ -4920,7 +4920,19 @@ else if (!store.get('nd.profile', null) && !store.get('nd.calibStartedOnce', fal
 else if (settings.startLibrary !== false && library.length > 1) openLibrary('home');
 
 if ('serviceWorker' in navigator && location.protocol !== 'file:') {
-  navigator.serviceWorker.register('sw.js').catch(() => { /* çevrimdışı önbellek kurulamadı */ });
+  // Açık sayfa yeni sürümü kendiliğinden almaz (eski kodla çalışır): sayfa öne gelince güncelleme denetlenir,
+  // yeni sürüm yüklenince uyarı çıkar (Samsung kaydı 18.12 (3): düzeltmeler yayında ama kullanıcının sayfası eski sürümdeydi)
+  const hadController = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    document.addEventListener('visibilitychange', () => { if (!document.hidden) reg.update().catch(() => {}); });
+  }).catch(() => { /* çevrimdışı önbellek kurulamadı */ });
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    if (!hadController) return; // ilk kurulum
+    const t = $('toast');
+    t.textContent = 'Yeni sürüm yüklendi: sayfayı yenileyin (F5 ya da yukarıdan çekin)';
+    t.classList.remove('bad'); t.classList.add('show');
+    clearTimeout(toastTimer); toastTimer = setTimeout(() => t.classList.remove('show'), 12000);
+  });
 }
 
 // Test/otomasyon yardımcısı: porte aralığı birimiyle çizgi çiz
