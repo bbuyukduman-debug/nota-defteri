@@ -1,0 +1,64 @@
+// İkincil kirişi kır: birinci kiriş bütün grupta sürer, 2. ve 3. kirişler seçili notadan sonra kesilir (sym.bk)
+import assert from 'node:assert';
+import { newDoc } from '../js/model.js';
+import { renderSheet } from '../js/render.js';
+import { applyBeam } from '../js/edit.js';
+import { toMusicXML } from '../js/musicxml.js';
+import { importMusicXML } from '../js/importxml.js';
+
+const mk = (durs, bk = []) => {
+  const d = newDoc();
+  d.symbols = durs.map((dur, i) => ({ id: 'n' + i, type: 'note', staff: 0, x: 8 + i * 1.6, dur, beam: 'B', heads: [{ p: 9 - (i % 3) }], ...(bk.includes(i) ? { bk: true } : {}) }));
+  return d;
+};
+// kiriş parçalarını say: her parça bir <polygon>
+const polys = d => (renderSheet(d, 40, {}).svg.match(/<g class="sym beam[^>]*>(.*?)<\/g>/s) || ['', ''])[1].match(/<polygon/g)?.length || 0;
+
+// 6 onaltılık: kırıksız 2 kiriş çizgisi (2 parça); 3. notadan sonra kırılırsa 1 + 2 + ...
+assert.strictEqual(polys(mk(Array(6).fill('16'))), 2, 'kırıksız');
+assert.strictEqual(polys(mk(Array(6).fill('16'), [2])), 3, 'kırık: birinci uzun, ikinci iki parça');
+// 32'lik: 3 düzey, kırık: 1 + 2 + 2
+assert.strictEqual(polys(mk(Array(6).fill('32'), [2])), 5, '32\'lik');
+// sondaki notada kırık etkisizdir
+assert.strictEqual(polys(mk(Array(6).fill('16'), [5])), 2, 'son nota');
+
+// MusicXML: birinci kiriş sürer, ikincisi biter ve yeniden başlar
+const xml = toMusicXML(mk(Array(6).fill('16'), [2]));
+const nth = (n, k) => { const notes = xml.split('<note>').slice(1); return (notes[n].match(new RegExp(`<beam number="${k}">([^<]*)</beam>`)) || [])[1]; };
+assert.deepStrictEqual([0, 1, 2, 3, 4, 5].map(i => nth(i, 1)), ['begin', 'continue', 'continue', 'continue', 'continue', 'end'], '1. kiriş');
+assert.deepStrictEqual([0, 1, 2, 3, 4, 5].map(i => nth(i, 2)), ['begin', 'continue', 'end', 'begin', 'continue', 'end'], '2. kiriş');
+
+// içe aktarma: aynı kırık geri gelir
+const back = importMusicXML(xml);
+const notes = (back.doc || back).symbols.filter(s => s.type === 'note');
+assert.deepStrictEqual(notes.map(s => !!s.bk), [false, false, true, false, false, false], 'içe aktarma');
+
+// uzun kiriş çizilince: iki tam vuruşluk grubun altına tek çizgi → birinci kiriş bütün gruba, ikincil kiriş eski gruplarda
+const two = (durs, split) => {
+  const d = newDoc();
+  d.symbols = durs.map((dur, i) => ({ id: 'n' + i, type: 'note', staff: 0, x: 8 + i * 1.6, dur, beam: i < split ? 'A' : 'B', heads: [{ p: 9 }] }));
+  applyBeam(d, d.symbols.map(x => x.id), {}, () => 'b' + d.nextId++);
+  return d;
+};
+{
+  const d = two(Array(8).fill('16'), 4);
+  assert.deepStrictEqual(d.symbols.map(x => x.dur), Array(8).fill('32'), '4+4 onaltılık → otuzikilik');
+  assert.deepStrictEqual(d.symbols.map(x => !!x.bk), [false, false, false, true, false, false, false, false], '4+4: bk grup sonunda');
+  assert.strictEqual(new Set(d.symbols.map(x => x.beam)).size, 1, 'tek grup');
+  assert.strictEqual(polys(d), 5, 'çizim: 1 uzun + 2 + 2');
+}
+{
+  // üçleme sekizlikleri + iki sekizlik: onaltılığa çıkar, birinci kiriş 5 notada sürer
+  const d = two(Array(5).fill('8'), 3);
+  assert.deepStrictEqual(d.symbols.map(x => x.dur), Array(5).fill('16'), '3+2 sekizlik');
+  assert.deepStrictEqual(d.symbols.map(x => !!x.bk), [false, false, true, false, false], '3+2: bk üçlemenin sonunda');
+  assert.strictEqual(polys(d), 3, 'çizim: 1 uzun + 2 parça');
+}
+{
+  // iki notaya köprü çizgisi (tam grubu kapsamayan) kırık koymaz
+  const d = newDoc();
+  d.symbols = Array.from({ length: 4 }, (_, i) => ({ id: 'n' + i, type: 'note', staff: 0, x: 8 + i * 1.6, dur: '16', beam: i < 2 ? 'A' : 'B', heads: [{ p: 9 }] }));
+  applyBeam(d, ['n1', 'n2'], {}, () => 'b' + d.nextId++);
+  assert.ok(d.symbols.every(x => !x.bk), 'köprü çizgisi');
+}
+console.log('ikincil-kiris testleri geçti');

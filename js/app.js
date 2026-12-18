@@ -3156,7 +3156,7 @@ document.querySelectorAll('[data-mstem]').forEach(b => { b.onclick = () => { mul
 // porte başına iki ses: seçili nota/sus (kirişli notada bütün kiriş grubu) öbür sese geçer
 document.querySelectorAll('[data-voice]').forEach(b => { b.onclick = () => { editSel(s => setVoice(doc, [s.id], +b.dataset.voice)); toast(b.dataset.voice === '2' ? '2. ses' : '1. ses'); }; });
 document.querySelectorAll('[data-mvoice]').forEach(b => { b.onclick = () => { multiEdit(ids => setVoice(doc, ids, +b.dataset.mvoice)); toast(b.dataset.mvoice === '2' ? 'Seçilenler 2. ses' : 'Seçilenler 1. ses'); }; });
-$('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) delete x.beam; }); });
+$('edUnbeam').onclick = () => editSel(s => { const b = s.beam; doc.symbols.forEach(x => { if (x.beam === b) { delete x.beam; delete x.bk; } }); });
 // ---------- yazı (nüans, tempo, ifade) ve çatal ----------
 // Seç modunda portenin üstüne ya da altına uzun basılınca yazı kutusu açılır; yeri türünü belirler
 // (üst: tempo, bölüm, saz; alt: nüans, ifade). Yazıya dokununca düzenleyici; seçili yazı kalemle sürüklenir.

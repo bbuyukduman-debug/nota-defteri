@@ -1322,10 +1322,12 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
         while (i < b.gs.length) {
           if (levels[i] <= lv) { i++; continue; }
           let j = i;
-          while (j + 1 < b.gs.length && levels[j + 1] > lv) j++;
+          // ikincil kirişler (2. düzey ve üstü) elle kırılmış notada biter: birinci kiriş sürer (sym.bk)
+          while (j + 1 < b.gs.length && levels[j + 1] > lv && !(lv >= 1 && b.gs[j].sym.bk)) j++;
           let xa = b.gs[i].stemX, xb = b.gs[j].stemX;
-          if (i === j) { // kısa kiriş parçası
-            if (i > 0) xa = xb - 1.0; else xb = xa + 1.0;
+          if (i === j) { // kısa kiriş parçası: kırılmanın sağında kalan nota gruba doğru, öbürleri geriye kısa çıkıntı
+            const brokeLeft = lv >= 1 && i > 0 && b.gs[i - 1].sym.bk;
+            if ((i > 0 && !brokeLeft) || i === b.gs.length - 1) xa = xb - 1.0; else xb = xa + 1.0;
           }
           const off = s * lv * 0.75;
           const ya = b.y0 + b.slope * (xa - b.x0) + off, yb = b.y0 + b.slope * (xb - b.x0) + off;

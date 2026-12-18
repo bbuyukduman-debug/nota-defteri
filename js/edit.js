@@ -208,6 +208,8 @@ export function excerptDoc(doc, ids, musicStartOf) {
  * - Öbür durumda bütün notalar (ve kapsanan notaların önceki kiriş gruplarının bütün üyeleri) tek kirişte birleşir.
  *   Nota bayrağıyla ya da önceki kirişiyle zaten kısaysa süresi kısalmaz: ayrı yazılmış 16'lıklara çekilen tek çizgi
  *   onları 8'liğe çevirmez; yanyana çiftlere çekilen kısa çizgiler önceki çifti koparmaz, grubu büyütür.
+ * - Her biri en az bir vuruşluk iki ya da daha çok kirişli grubu boydan boya geçen uzun çizgi: birinci kiriş bütün gruba
+ *   yayılır, eski grupların kirişleri kendi gruplarında kalır (sym.bk), kiriş sayısı bir artar.
  * Birleşmede çekilen çizgi sayısı akılda tutulur: ayrı yazılmış 16'lıklara iki kiriş ayrı ayrı çekilirse ikincisi
  * onları 32'liğe çevirmez (ilk çizgi 16'lığı korur, ikinci çizgi çekilen kiriş sayısını 2'ye çıkarır).
  * newBeamId(): yeni kiriş kimliği. Döndürür: değişen notalar.
@@ -243,6 +245,12 @@ export function applyBeam(doc, ids, levels = {}, newBeamId) {
   const len = x => (QL[x.dur] || 1) * (x.dots === 2 ? 1.75 : x.dots ? 1.5 : 1);
   const whole = olds.length >= 2 && syms.every(s => olds.includes(s.beam)) && olds.every(o => group(o).every(x => syms.includes(x)) && group(o).reduce((a, x) => a + len(x), 0) >= 0.999);
   if (whole) {
+    // uzun çizgi birinci kirişi bütün gruba yayar; eski grupların kirişleri (2. düzey ve üstü) kendi gruplarında kalır:
+    // her eski grubun son notasında ikincil kiriş kırılır (sym.bk), son grup hariç
+    for (const s of members) delete s.bk;
+    for (const o of olds.slice().sort((p, q) => Math.min(...group(p).map(x => x.x)) - Math.min(...group(q).map(x => x.x))).slice(0, -1)) {
+      group(o).reduce((a, x) => (x.x > a.x ? x : a)).bk = true;
+    }
     for (const s of members) { const drawn = (drawnBeams.has(s) ? drawnBeams.get(s) : beamCount(s.dur)) + 1; drawnBeams.set(s, drawn); s.dur = durOfCount(drawn); s.beam = b; }
     return [...members];
   }

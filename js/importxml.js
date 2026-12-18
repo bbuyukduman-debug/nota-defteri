@@ -602,6 +602,11 @@ export function importMusicXML(xmlText, lineWidth = 60, opts = {}) {
           if (val === 'begin') curBeam = 'b' + id++;
           if (curBeam && val !== 'backward hook' && val !== 'forward hook') sym.beam = curBeam;
           if (val === 'end') curBeam = null;
+          // birinci kiriş sürerken ikincisi kesiliyorsa ikincil kiriş kırılmış demektir
+          if (sym.beam && (val === 'begin' || val === 'continue') && ['16', '32', '64'].includes(sym.dur)) {
+            const b2 = kids(el, 'beam').find(b => b.attrs.number === '2'), v2 = b2 && b2.text.trim();
+            if (!b2 || v2 === 'end' || v2 === 'backward hook') sym.bk = true;
+          }
         }
         // güfte
         const here = new Set();
