@@ -20,7 +20,7 @@ export const TS_MAX_NUM = 200;
  * Kirişli bir grupta (zaman sırasıyla) ikincil kirişlerin (2. düzey ve üstü) kesildiği notalar: elle kırılanlar (sym.bk)
  * ve kendiliğinden kırılanlar. Otuzikiliklerde kiriş dörtlü gruplanır: grubun başından ölçülen süre yarım vuruşun
  * (4 otuzikilik) katına geldiğinde, hem o hem sonraki nota otuzikilik ya da kısaysa (üçlemesiz) o notadan sonra kırılır.
- * Birinci kiriş bütün grupta sürer. Döndürür: Set(nota)
+ * Üçlemenin sınırında da (onaltılık ve kısa notalar) kırılır. Birinci kiriş bütün grupta sürer. Döndürür: Set(nota)
  */
 const BRK_LEN = { '8': 0.5, '16': 0.25, '32': 0.125, '64': 0.0625 };
 export function secondaryBreaks(grp) {
@@ -31,6 +31,9 @@ export function secondaryBreaks(grp) {
     t += (BRK_LEN[n.dur] || 1) * (n.dots === 2 ? 1.75 : n.dots ? 1.5 : 1) * (n.tuplet ? 2 / 3 : 1);
     const m = grp[i + 1], fine = x => x && (x.dur === '32' || x.dur === '64') && !x.tuplet && !x.dots;
     if (fine(n) && fine(m) && Math.abs(t / 0.5 - Math.round(t / 0.5)) < 1e-6) out.add(n);
+    // üçleme (n'leme) sınırı: onaltılık ve daha kısa notalarda ikincil kirişler üçlemenin sonunda / başında kesilir
+    // (18.12: 16'lık üçleme + iki nota, iki üçleme yan yana: birinci kiriş sürer, ikincisi üçlemede kalır)
+    if (m && n.tuplet !== m.tuplet && (n.tuplet || m.tuplet) && ['16', '32', '64'].includes(n.dur) && ['16', '32', '64'].includes(m.dur)) out.add(n);
   });
   return out;
 }
