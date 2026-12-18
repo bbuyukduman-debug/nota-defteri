@@ -3701,6 +3701,12 @@ $('menuBtn').onclick = async () => {
   if (veri) { if (!(await ask({ title: 'Veri toplamaya ara verilsin mi?', text: 'Menüden "Veri toplama" ile kaldığınız yerden devam edebilirsiniz.', ok: 'Ara ver' }))) return; pauseVeri(); }
   finalizeGroup(); syncMenu(); $('menu').showModal();
 };
+// Panel dışına (karartılmış boşluğa) tıklayınca menü kapansın
+$('menu').addEventListener('click', e => {
+  if (e.target !== $('menu')) return;
+  const r = $('menu').getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) $('menu').close();
+});
 $('system').onchange = () => {
   pushUndo(); doc.system = $('system').value; accButtonsFor = null; changed();
   toast(doc.system === 'aeu' ? 'Türk mûsikîsi (AEU): ♭ = küçük mücenneb, ♯ = bakiye' : 'Batı müziği: ♭ ♯ yarım ses');
