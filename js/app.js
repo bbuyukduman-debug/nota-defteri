@@ -41,6 +41,7 @@ const IOS = isIOS();
 import { isChordText } from './chords.js';
 import * as Yedek from './yedek.js';
 import { createPenScratch, penFor, PENS } from './penscratch.js';
+import * as Yerel from './yerel.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, ornToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
 import { pitchDragStart, pitchDragApply, dragSteps, measureIndexAt, measureBounds, measureCount, measureRangeIds, measureRangeCut, insertMeasures, removeMeasures, excerptDoc, transposeWithKey, pitchUnits, moveMeasures, measureGapAt, repeatMeasures, setStems, setVoice, alignVoice2, moveSymbols, lassoTest, copySymbols, pasteSymbols, pasteSpot, deleteSymbols, expandSelection, transposeDiatonic, transposeChromatic, toggleClefAfterBar, toggleClefBeforeNote, clefBeforeNote, setTimeAfterBar, setKeyAfterBar, removeClef, keyMapBefore, changesAfter, applyBeam, widenAt } from './edit.js';
@@ -393,9 +394,11 @@ async function printPiece(d) {
     toast('PDF hazırlanıyor…');
     const paper = settings.paperPdf && settings.paper !== DEFAULT_PAPER ? themeById(settings.paper) : null;
     const blob = await makePdf(d, $('print'), (i, n) => { if (n > 1) toast(`PDF hazırlanıyor… sayfa ${i + 1} / ${n}`); }, paper);
+    const pdfName = ((d.title || 'nota') + (d.partLabel ? ' - ' + d.partLabel : '')).replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
+    if (Yerel.isNative()) { await nativeOut(pdfName, blob); return; }
     const a = document.createElement('a');
     a.href = URL.createObjectURL(blob);
-    a.download = ((d.title || 'nota') + (d.partLabel ? ' - ' + d.partLabel : '')).replace(/[\\/:*?"<>|]+/g, '_') + '.pdf';
+    a.download = pdfName;
     document.body.appendChild(a);
     a.click();
     setTimeout(() => { URL.revokeObjectURL(a.href); a.remove(); }, 4000);
@@ -2470,7 +2473,7 @@ async function imageOut(share) {
   if (imgBusy) return;
   imgBusy = true;
   try {
-    if (!share && navigator.clipboard && window.ClipboardItem) {
+    if (!share && navigator.clipboard && window.ClipboardItem && !Yerel.isNative()) {
       // panoya yazma kullanıcı dokunuşu sırasında başlamalı: görüntü söz (promise) olarak verilir
       const blob = selImage();
       await navigator.clipboard.write([new ClipboardItem({ 'image/png': blob.then(b => { if (!b) throw new Error('boş'); return b; }) })]);
@@ -2480,6 +2483,7 @@ async function imageOut(share) {
     const blob = await selImage();
     if (!blob) return;
     const name = safeName() + '.png';
+    if (Yerel.isNative()) { await nativeOut(name, blob); return; }
     const file = new File([blob], name, { type: 'image/png' });
     if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
     const a = document.createElement('a');
@@ -3771,7 +3775,18 @@ $('playChords').onchange = () => { settings.playChords = $('playChords').checked
 $('finger').onchange = () => { settings.finger = $('finger').checked; saveSettings(); };
 $('helpBtn').onclick = () => { $('menu').close(); $('help').showModal(); };
 
-function download(name, text, type) {
+/** Play uygulamasında dosya: Belgeler/Nota Defteri'ye yazılır, paylaşma menüsü açılır (yerel.js) */
+async function nativeOut(name, data, after) {
+  try {
+    const r = await Yerel.saveAndShare(name, data);
+    if (after) after(r); else toast(Yerel.savedText(name, r.where));
+  } catch (e) {
+    console.error(e);
+    toast('Dosya kaydedilemedi: ' + (e && e.message || e), true);
+  }
+}
+function download(name, text, type, after) {
+  if (Yerel.isNative()) return nativeOut(name, text, after);
   const blob = new Blob([text], { type });
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
@@ -3787,7 +3802,8 @@ const openNewDlg = initNewScreen($('newDlg'), tpl => newPiece(tpl), store);
 homeTabsInit();
 $('newClose').onclick = () => $('newDlg').close();
 $('pdfDoc').onclick = () => { $('menu').close(); askPrint('pdf'); };
-$('printDoc').onclick = () => { $('menu').close(); askPrint('print'); };
+// Play uygulamasında tarayıcının yazdırma penceresi yok: PDF hazırlanır, paylaşma menüsünden yazıcıya gönderilir
+$('printDoc').onclick = () => { $('menu').close(); askPrint(Yerel.isNative() ? 'pdf' : 'print'); };
 /** Çok partili eserde PDF/yazdırma: partisyon, parti nüshası ya da (PDF) bütün partiler ayrı ayrı */
 function askPrint(kind) {
   if (!isMultiDoc(doc) || doc.staves.length < 2) { if (kind === 'pdf') printPiece(printCopy(doc)); else printWindow(printCopy(doc)); return; } // tek porte (2. sesli olsa da): seçim yok
@@ -4748,6 +4764,7 @@ function veriDone(sess) {
   </form>`;
   const text = () => veriExport(sess);
   d.querySelector('#vShare').onclick = async () => {
+    if (Yerel.isNative()) { nativeOut(name, text()); return; }
     try {
       const file = new File([text()], name, { type: 'application/json' });
       if (navigator.canShare && navigator.canShare({ files: [file] })) { await navigator.share({ files: [file], title: name }); return; }
@@ -4788,9 +4805,11 @@ $('backupAll').onclick = () => {
   finalizeGroup(); saveNow();
   const works = library.map(e => ({ title: e.title, updated: e.updated, doc: Lib.loadDoc(e.id) })).filter(w => w.doc);
   if (!works.length) { toast('Defterde yedeklenecek eser yok'); return; }
-  download(Yedek.backupFileName(), JSON.stringify(Yedek.buildBackup(works, Date.now(), appVersion || null)), 'application/octet-stream');
+  const done = where => toast(`${works.length} eser tek dosyaya yedeklendi (${where}). Geri yüklemek için: Proje aç`);
+  download(Yedek.backupFileName(), JSON.stringify(Yedek.buildBackup(works, Date.now(), appVersion || null)), 'application/octet-stream',
+    r => done(r.where === 'docs' ? `Belgeler › ${Yerel.FOLDER}` : 'paylaşım menüsünden kaydedin'));
   store.set('nd.lastBackup', Date.now());
-  toast(`${works.length} eser tek dosyaya yedeklendi (İndirilenler klasörü). Geri yüklemek için: Proje aç`);
+  if (!Yerel.isNative()) done('İndirilenler klasörü');
 };
 async function restoreBackup(o) {
   const { works, bad } = Yedek.backupWorks(o);
@@ -4812,6 +4831,8 @@ async function restoreBackup(o) {
   if ($('library').open) renderLibrary();
   toast(failed ? `${add.length - failed} eser eklendi, ${failed} eser kaydedilemedi (cihazda yer kalmamış olabilir)` : `${add.length} eser deftere eklendi`, failed > 0);
 }
+// Android dosya seçicisi .ntd gibi bilinmeyen uzantıları "accept" süzgecinde gizler: uygulamada bütün dosyalar gösterilir
+if (Yerel.isNative()) $('fileInput').removeAttribute('accept');
 $('openDoc').onclick = () => $('fileInput').click();
 $('fileInput').onchange = async () => {
   const file = $('fileInput').files[0];
