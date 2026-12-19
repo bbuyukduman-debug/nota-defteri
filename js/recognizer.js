@@ -150,7 +150,10 @@ function classifyPart(pts, strokeIndex) {
     // (dolu başlarda ortadaki iz payı ≥ 0,2; halkada ≤ 0,05)
     const ring = (f.maxDim > 0.8 && hollowRing(pts)) || cleanRing(pts, f.maxDim, r);
     // ileri geri çekilmiş tire (tek çizgi boncuk) doludur (kullanıcı kaydı 13.12: ikilik sanılıyordu)
-    return { ...base, kind: 'head', filled: !ring && (r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r) || !!retracedDash(pts)) };
+    // gidip dönerken açılan dar "V" (Sultânîyegâh kaydı 19.12: dönüşü daha dik çekilmiş tire ikilik sanılıyordu): boş baş
+    // halkası hiçbir zaman bu kadar ince değildir
+    const thinV = closed && f.maxDim <= 1.5 && headShape(pts).asp < 0.22;
+    return { ...base, kind: 'head', filled: !ring && (r >= (f.maxDim <= 0.8 ? fillSmall() : fillLarge()) || scribbled(pts, r) || !!retracedDash(pts) || thinV) };
   }
   // ileri geri çekilmiş kısa eğik çizgi (iPad örnekleri: kapalı değil, tur < 1,45): sapa yakınsa baş olarak alınır,
   // yoksa grubun sonunda (bkz. dashHeads) dolu baş sayılır
@@ -492,6 +495,9 @@ function dashedBarOf(strokes, ctx) {
 }
 
 export function recognizeGroup(strokes, ctx) {
+  // satır ortasındaki ölçü işaretinin "4"ü (çaprazı sapı kesen eğik çizgi) çarpma sanılmasın
+  const all = strokes.flat();
+  if (all.length && !(ctx.zones && bbox(all).cx < ctx.zones.timeEnd)) { const mt = midLineTimeSig(strokes, bbox(all), ctx); if (mt) return mt; }
   const g = slashedGrace(strokes, ctx);
   if (g) return g;
   const r = recognizeGroupCore(strokes, ctx);
@@ -552,7 +558,10 @@ function slashedGrace(strokes, ctx) {
     });
     if (parallel) continue;
     const rest = strokes.filter((_, k) => k !== i);
-    const r = recognizeGroupCore(rest, { ...ctx, graceMode: false });
+    let r = recognizeGroupCore(rest, { ...ctx, graceMode: false });
+    // var olan notanın üstüne yazılan çarpma akora eklenen baş sanılmasın (Sultânîyegâh kaydı 19.12: dört kez "Akora
+    // eklendi"): kesilmiş nota mevcut notalar olmadan tanınır
+    if (r.ops.length === 1 && r.ops[0].op === 'addHeads') r = recognizeGroupCore(rest, { ...ctx, notes: [], graceMode: false });
     if (r.ops.length !== 1 || r.ops[0].op !== 'addNotes') continue;
     const add = r.ops[0], notes = add.notes.slice().sort((p, q) => p.x - q.x);
     if (!notes.every(n => n.hasStem !== false)) continue;
@@ -598,7 +607,9 @@ function slashedGrace(strokes, ctx) {
     }
     const ops = [];
     if (others.length) ops.push({ ...add, notes: others, beams: (add.beams || []).filter(g => g.every(n => others.includes(n))) });
-    const cand = (ctx.notes || []).filter(m => m.x > lastX + 0.3 && m.x - lastX < 3.8).sort((p, q) => p.x - q.x)[0];
+    // çarpmanın hemen altındaki (üstüne yazıldığı) nota, yoksa sağındaki ilk nota
+    const under = (ctx.notes || []).filter(m => m.x > firstX - 0.6 && m.x <= lastX + 0.3).sort((p, q) => q.x - p.x)[0];
+    const cand = under || (ctx.notes || []).filter(m => m.x > lastX + 0.3 && m.x - lastX < 3.8).sort((p, q) => p.x - q.x)[0];
     ops.push(cand ? { op: 'addGrace', id: cand.id, graces } : { op: 'pendingGrace', x: firstX, xEnd: lastX, graces });
     return { ops, label: cand ? 'Çarpma' : 'Çarpma — sağına asıl notayı yazın' };
   }
@@ -666,6 +677,8 @@ function accThenNote(strokes, ctx, whole) {
   if (n < 2 || n > 14) return null;
   // bütün grup zaten arızalı nota ya da (notası olan grupta) arıza verdiyse dokunma; yalnız arıza verdiyse
   // notası arızanın içinde kaybolmuş olabilir: denenir
+  // tanınmış ölçü işaretini (satır ortasındaki "20/4") arıza + nota diye bölme
+  if (whole.ops.some(o => o.op === 'addSymbol' && o.symbol && o.symbol.type === 'timesig')) return null;
   const onlyAcc = whole.ops.length === 1 && whole.ops[0].op === 'pendingAcc';
   if (!onlyAcc && whole.ops.some(o => ['pendingAcc', 'setAcc', 'keysig', 'upgradeAcc', 'erase'].includes(o.op) ||
     (o.op === 'addNotes' && o.notes.some(nt => nt.heads.some(h => h.acc))))) return null;
@@ -724,6 +737,13 @@ function recognizeGroupCore(strokes, ctx) {
     // satır başındaki sayının sağına eklenen rakam (12 yazıldıktan sonra "0" → 120): ölçü alanından taşabilir
     const app = appendTimeDigits(strokes, gbox, ctx);
     if (app) return app;
+  }
+
+  // 1c) satır ortasında usûl değişikliği (Sultânîyegâh kaydı 19.12: bölüm başındaki "20/4", "28/4" ölçü çizgisinden önce
+  //     yazılınca birlik + arıza sanılıyordu)
+  {
+    const mt = midLineTimeSig(strokes, gbox, ctx);
+    if (mt) return mt;
   }
 
   // 2) daha önce yazılmış bir arızaya eklenen çizgi (♭ + çizgi = bakiye, + ikinci çizgi = büyük mücenneb; ♯ + çizgi = büyük mücenneb)
@@ -2248,9 +2268,14 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
   // x'e göre sırala; aralarında boşluk olan çizgiler ayrı rakamdır (ör. 12)
   const items = strokeList.map(s => ({ s, b: bbox(s) })).sort((a, b) => a.b.minX - b.b.minX);
   const parts = [];
+  const allH = Math.max(...items.map(it => it.b.h));
+  // birbirine değecek kadar bitişik yazılmış iki rakam (ör. "20"; Sultânîyegâh kaydı 19.12): ikisi de rakam boyunda ve
+  // genişliğinde, üst üste binmiyorsa ayrıdır
+  const sideBySide = (last, b) => last.strokes.length === 1 && b.minX >= last.box.maxX - 0.1 &&
+    Math.min(last.box.h, b.h) >= 0.6 * allH && Math.min(last.box.w, b.w) >= 0.8;
   for (const it of items) {
     const last = parts[parts.length - 1];
-    if (last && it.b.minX < last.box.maxX + 0.25) { last.strokes.push(it.s); last.box = unionBox([last.box, it.b]); }
+    if (last && it.b.minX < last.box.maxX + 0.25 && !sideBySide(last, it.b)) { last.strokes.push(it.s); last.box = unionBox([last.box, it.b]); }
     else parts.push({ strokes: [it.s], box: it.b });
   }
   // yassı parça (ör. "5"in üst çizgisi, "7"nin orta çizgisi) ayrı rakam değildir: en yakın rakama katılır
@@ -2333,6 +2358,17 @@ function recognizeDigitParts(strokeList, ctx, denominator = false) {
       const cov = top.length > 6 ? ellipseCoverage(top) : { bins: 0 };
       if (cov.bins <= 6 || cov.ring < 0.6) { const alt = ctx.pd.recognize(part.strokes, digits.filter(d => d !== 'n9')); if (alt && alt.score < PD_THRESHOLD) res = alt; }
     }
+    // "9"un altında yalnız kuyruğu vardır; altı da geniş halka olan çizim "0"dır (Sultânîyegâh kaydı 19.12: "20"nin
+    // ucu içeri kıvrılan "0"ı "9" sanılıyordu)
+    if (res && res.name === 'n9' && digits.includes('n0')) {
+      const pts = part.strokes.flatMap(st => resample(st, 0.06)), b = bbox(pts);
+      const low = pts.filter(q => q.y > b.maxY - 0.25 * b.h), lw = low.length ? bbox(low).w : 0;
+      const mid = pts.filter(q => Math.abs(q.y - b.cy) < 0.12 * b.h), mw = mid.length ? bbox(mid).w : 0;
+      // bütün kutunun merkezine göre sekiz yönün hepsinde dış halkada iz (9'un sol altı boştur)
+      const dirs = new Set(pts.filter(q => Math.hypot((q.x - b.cx) / (b.w / 2 || 1), (q.y - b.cy) / (b.h / 2 || 1)) > 0.55)
+        .map(q => Math.floor(((Math.atan2(q.y - b.cy, q.x - b.cx) + Math.PI) / (2 * Math.PI)) * 8) % 8));
+      if (lw >= 0.55 * b.w && mw >= 0.75 * b.w && dirs.size === 8) { const alt = ctx.pd.recognize(part.strokes, ['n0', 'n6']); if (alt && alt.score < PD_THRESHOLD) res = alt; }
+    }
     // "2" alttan yatay çizgiyle biter; "4"ün altında yalnız dikey kolun ucu vardır
     if (res && (res.name === 'n4' || res.name === 'n2')) {
       const pts = part.strokes.flatMap(st => resample(st, 0.08)), b = bbox(pts);
@@ -2377,6 +2413,35 @@ function recognizeTimeSig(strokes, gbox, ctx) {
   }
   const label = num && den ? `Ölçü ${num}/${den}` : 'Ölçü (diğer rakamı bekliyor)';
   return { ops: [{ op: 'addSymbol', symbol: { type: 'timesig', x: gbox.cx, num: num || null, den: den || null } }], label };
+}
+
+/**
+ * Satır ortasında, ölçü çizgisi beklemeden yazılan ölçü işareti (bölüm başında usûl değişikliği, ör. Fahte 20/4,
+ * Devr-i Kebir 28/4). Nota ya da arıza sanılmasın diye sıkı: rakamlar portenin üst (pay) ve alt (payda) yarısında,
+ * rakam boyunda (birlik başından uzun); pay ile payda birlikte yazılmış ya da pay iki basamaklı (yalnız pay yazılıp
+ * payda sonra gelecekse). Yakınında nota olmamalı.
+ */
+function midLineTimeSig(strokes, gbox, ctx) {
+  if (strokes.length < 2 || strokes.length > 8) return null;
+  if (gbox.minY < -0.7 || gbox.maxY > 5.2 || gbox.w > 4.5) return null;
+  if ((ctx.notes || []).some(n => n.x > gbox.minX - 0.5 && n.x < gbox.maxX + 0.5)) return null;
+  const big = strokes.filter(s => { const b = bbox(s); return Math.max(b.w, b.h) >= 0.3; });
+  const upper = big.filter(s => bbox(s).cy < 2), lower = big.filter(s => bbox(s).cy >= 2);
+  if (!upper.length) return null;
+  const ub = bbox(upper.flat()), lb = lower.length ? bbox(lower.flat()) : null;
+  if (ub.maxY > 2.4 || ub.minY < -0.7 || ub.h < 1.15) return null;
+  // pay iki rakam: yan yana iki ayrı parça
+  const parts = upper.map(s => bbox(s)).sort((a, b) => a.minX - b.minX);
+  const twoDigits = parts.length >= 2 && parts.some((p, i) => i > 0 && p.cx - parts[0].cx >= 0.9);
+  if (lb) {
+    if (lb.minY < 1.9 || lb.h < 1.0 || Math.abs(lb.cx - ub.cx) > 0.5 * ub.w + 0.4) return null;
+  } else if (!twoDigits) return null;
+  const num = recognizeDigitParts(upper, ctx);
+  const den = lower.length ? recognizeDigitParts(lower, ctx, true) : null;
+  if (!num || num < 2 || num > TS_MAX_NUM || (lb ? ![2, 4, 8, 16].includes(den) : num < 10)) return null;
+  if (twoDigits && num < 10) return null;
+  const ts = recognizeTimeSig(big, bbox(big.flat()), ctx);
+  return ts && ts.ops.length === 1 && ts.ops[0].op === 'addSymbol' ? ts : null;
 }
 
 /**
