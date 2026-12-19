@@ -69,9 +69,7 @@ requestPersist(); // tarayıcı yer darlığında uygulamanın verisini silmesin
 const store = { get: kvGet, set: kvSet };
 
 const coarse = window.matchMedia && matchMedia('(pointer: coarse)').matches;
-const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false, penSound: true, penVol: 0.5, recMode: 'timed' }, store.get('nd.settings', {}));
-// kalem sesi artık varsayılan olarak açık (19.12): eski varsayılanla (kapalı) kaydedilmiş ayarlarda bir kez açılır; sonra kullanıcı kapatabilir
-if (!store.get('nd.penSoundOn', false)) { settings.penSound = true; store.set('nd.settings', settings); store.set('nd.penSoundOn', true); }
+const settings = Object.assign({ zoom: coarse ? 32 : 24, delay: 600, showInk: false, sound: true, metronome: false, countIn: false, playChords: true, finger: false, theme: 'auto', lock: false, autoBars: true, showKunye: true, fixedSpacing: true, startLibrary: true, paper: DEFAULT_PAPER, paperPdf: false, penSound: false, penVol: 0.5, recMode: 'timed' }, store.get('nd.settings', {}));
 const penScratch = createPenScratch(ensureAudio);
 penScratch.setVolume(settings.penVol);
 // Defter: birden çok eser; açık olanın kimliği nd.current
