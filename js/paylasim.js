@@ -18,7 +18,9 @@ export const SHARE_DETAILS_HTML = `
 <p><b>Ne gönderilir:</b> bu adımlarda porteye yazdığınız çizgilerin biçimi ve zamanı, uygulamanın bunları nasıl tanıdığı,
 cihaz türünüz (tarayıcı bilgisi, ekran boyu), uygulama sürümü ve size rastgele verilen bir kod.
 <b>Adınız, e-postanız, eserleriniz ya da başka bir kişisel bilginiz gönderilmez.</b></p>
-<p><b>Ne için:</b> yalnız uygulamanın el yazısı tanımasını geliştirmek ve ölçmek için. Kimseyle paylaşılmaz, yayımlanmaz.</p>
+<p><b>Ne için:</b> yalnız uygulamanın el yazısı tanımasını geliştirmek ve ölçmek için; başka bir amaçla kullanılmaz, kimseye satılmaz.
+Uygulamanın kaynak kodu herkese açıktır: tanımanın sınanması için örneklerinizden <b>adsız, kodsuz çizgi kesitleri</b> bu açık
+test dosyalarında yer alabilir; bu kesitlerden kim olduğunuz anlaşılmaz.</p>
 <p><b>Vazgeçmek:</b> kutuyu boş bırakırsanız hiçbir şey gönderilmez, uygulama aynen çalışır. İzni istediğiniz an buradan geri
 alabilirsiniz; gönderilmiş örneklerin silinmesini katılımcı kodunuzu bildirerek isteyebilirsiniz.</p>`;
 

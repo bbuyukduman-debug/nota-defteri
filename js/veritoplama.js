@@ -17,8 +17,9 @@ export const CONSENT_HTML = `
 <p><b>Ne kaydedilir:</b> porteye yazdığınız her çizginin biçimi ve zamanı, uygulamanın bunları nasıl tanıdığı, aşağıdaki
 dört sorunun cevabı ve tabletinizin modeli. <b>Adınız, sesiniz, görüntünüz ya da başka bir kişisel bilginiz kaydedilmez.</b>
 Kayıtta adınız yerine size verilen katılımcı kodu durur.</p>
-<p><b>Ne için kullanılır:</b> yalnız uygulamanın el yazısı tanımasını geliştirmek ve ölçmek için. Yazılarınız kimseyle
-paylaşılmaz, yayımlanmaz, başka bir amaçla kullanılmaz.</p>
+<p><b>Ne için kullanılır:</b> yalnız uygulamanın el yazısı tanımasını geliştirmek ve ölçmek için. Yazılarınız başka bir amaçla
+kullanılmaz ve kimseye satılmaz. Uygulamanın kaynak kodu herkese açıktır: tanımanın sınanması için yazılarınızdan
+<b>adsız, kodsuz çizgi kesitleri</b> bu açık test dosyalarında yer alabilir. Bu kesitlerden kim olduğunuz anlaşılmaz.</p>
 <p><b>Nasıl gönderilir:</b> kayıt bu tablette kalır; oturumun sonunda dosyayı kendiniz gönderirsiniz. Göndermeden önce
 vazgeçebilir, dosyayı tabletten silebilirsiniz.</p>
 <p><b>Silme hakkı:</b> katılımı istediğiniz an bırakabilirsiniz. Gönderdikten sonra da katılımcı kodunuzu bildirerek
