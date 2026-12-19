@@ -875,6 +875,7 @@ function recognizeGroupCore(strokes, ctx) {
   compositeHead(prims, strokes);
   dashHeads(prims);
   fillHollowHeads(prims);
+  bigHollowHead(prims, ctx);
   let heads = prims.filter(p => p.kind === 'head');
 
   // üst üste binen başları birleştir (önce boş çizip sonra içini doldurma)
@@ -901,6 +902,35 @@ function longFlagArm(p, s, heads) {
   if (Math.abs(top.y - s.tip.y) > 0.9 || Math.abs(top.x - s.sx) > 0.6) return false;
   if (bot.x - xAtY(s.prim, Math.min(bot.y, s.prim.box.maxY)) < 0.6) return false; // sapa paralel inen çizgi değil
   return !heads.some(h => bot.y > h.box.minY - 0.2 && bot.x > h.box.minX - 0.3 && bot.x < h.box.maxX + 0.3);
+}
+
+/** İri yazılmış boş baş (ikilik): halka bir aralıktan belirgin büyük olunca 'head' sınıfına girmez, sapıyla birlikte
+ *  koma bemolü / bemol sanılır (HOMUS ölçümü 19.12: başı iri yazan yazarlarda ikiliklerin %6'sı). Arızanın halkası
+ *  küçüktür (≤ ~1 aralık); en az 1,4 aralık enli, kapalıya yakın, uzun bir sapın ucuna oturan halka nota başıdır. */
+function bigHollowHead(prims, ctx) {
+  if (prims.some(p => p.kind === 'head' || p.bowl || p.kind === 'accpart') || ctx._forceAcc) return;
+  const stems = prims.filter(p => p.kind === 'vline');
+  if (stems.length !== 1) return;
+  const v = stems[0];
+  for (const c of prims) {
+    if (c.kind !== 'curve' || c.dash) continue;
+    const f = c.f, perim = Math.PI * (f.w + f.h) / 2 || 1;
+    if (f.w < 1.4 || f.w > 3.2 || f.h < 0.75 || f.h > 2.3 || f.w / f.h < 0.8 || f.w / f.h > 2.7) continue;
+    if (!(f.chord < 0.6 * f.maxDim || f.L / perim >= 0.8)) continue;
+    if (v.box.h < Math.max(2.6, 1.6 * f.h)) continue;
+    const dir = stemFitsLoose(v, c);
+    // AEU'da "d" biçimi (baş sapın solunda altta) iri yazılmış koma bemolüyle aynıdır; yalnız bağlamla ayrılır: dokunma.
+    // Batı'da bu biçimde arıza yok; "p" biçimi (aşağı saplı) iki sistemde de notadır.
+    if (ctx.system === 'aeu' && dir === 'up') continue;
+    // yukarı saplıda baş sapın solunda altta, aşağı saplıda sağında üstte (bemolün halkası sapın sağında altta durur)
+    if (dir === 'up' ? !(c.box.cx < v.box.cx && c.box.maxX < v.box.cx + 0.4 && c.box.cy > v.box.maxY - 0.35 * v.box.h) :
+      dir === 'down' ? !(c.box.cx > v.box.cx && c.box.minX > v.box.cx - 0.4 && c.box.cy < v.box.minY + 0.35 * v.box.h) : true) continue;
+    // sapı kesen çizgi arıza işaretidir (bakiye/mücenneb bemolü)
+    if (prims.some(q => q !== v && q !== c && ['diag', 'hline', 'short', 'curve'].includes(q.kind) && q.box.w >= 0.4 &&
+      q.box.minX < xAtY(v, q.box.cy) - 0.08 && q.box.maxX > xAtY(v, q.box.cy) + 0.08 && q.box.cy > v.box.minY && q.box.cy < v.box.maxY)) return;
+    c.kind = 'head'; c.filled = false;
+    return;
+  }
 }
 
 /** Sapa bağlanamamış, ileri geri çekilmiş kısa eğik çizgi dolu baştır (başka bir başın üstüne binmiyorsa:

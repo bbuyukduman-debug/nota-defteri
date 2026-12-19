@@ -46,4 +46,13 @@ const sum = r => { const o = r.ops[0]; if (!o) return 'yok'; if (o.op === 'addNo
   const r = recognizeGroup(strokes, ctx());
   assert.strictEqual(r.ops[0] && r.ops[0].symbol && r.ops[0].symbol.dur, '32', 'otuzikilik sus: ' + r.label);
 }
+// 6) iri yazılmış boş başlı ikilik (baş ~2,5 aralık enli): aşağı saplı "p" iki sistemde, yukarı saplı "d" Batı'da nota
+//    (AEU'da iri "d" koma bemolüyle aynı biçim: bağlamsız ayrılmaz, dokunulmaz)
+{
+  const ring = (cx, cy, rx, ry) => { const p = []; for (let t = 0; t <= Math.PI * 2 + 0.1; t += 0.12) p.push({ x: cx + rx * Math.cos(t), y: cy + ry * Math.sin(t) }); return p; };
+  const pDown = [ring(13.3, 0.75, 1.25, 0.65), line([[12.05, 0.8], [12.05, 4.0]])];
+  for (const system of ['aeu', 'west']) assert.strictEqual(sum(recognizeGroup(pDown, { ...ctx(), system })), 'note:h', 'iri ikilik aşağı ' + system);
+  const dUp = [ring(10.8, 3.3, 1.25, 0.65), line([[12.05, 3.25], [12.05, 0.0]])];
+  assert.strictEqual(sum(recognizeGroup(dUp, { ...ctx(), system: 'west' })), 'note:h', 'iri ikilik yukarı west');
+}
 console.log('homus testleri geçti');
