@@ -82,7 +82,7 @@ function zigzagTurns(pts, hyst = 0.15) {
     else if (dir <= 0 && p.x > ext.x + hyst) { if (dir < 0) ys.push(ext.y); dir = 1; ext = p; }
     else if ((dir > 0 && p.x > ext.x) || (dir < 0 && p.x < ext.x)) ext = p;
   }
-  return { n: ys.length, span: ys.length ? Math.max(...ys) - Math.min(...ys) : 0 };
+  return { n: ys.length, span: ys.length ? Math.max(...ys) - Math.min(...ys) : 0, ys };
 }
 
 function reversals(pts, axis, hyst = 0.3) {
@@ -875,13 +875,14 @@ function recognizeGroupCore(strokes, ctx) {
   compositeHead(prims, strokes);
   dashHeads(prims);
   fillHollowHeads(prims);
+  bigHollowHead(prims, ctx);
   let heads = prims.filter(p => p.kind === 'head');
 
   // üst üste binen başları birleştir (önce boş çizip sonra içini doldurma)
   heads = mergeHeads(heads);
 
   if (heads.length) {
-    const hr = hookedRest(prims, heads, gbox);
+    const hr = hookedRest(prims, heads, gbox) || knobEighthRest(prims, heads, gbox);
     if (hr) return hr;
     return interpretWithHeads(prims, heads, strokes, ctx);
   }
@@ -891,6 +892,47 @@ function recognizeGroupCore(strokes, ctx) {
 // Bemol: küçük halkanın SOL kenarından YUKARI çıkan çizgi. Notada sol kenardaki sap aşağı iner.
 // AEU koma bemolü (ters bemol): küçük BOŞ halkanın SAĞ kenarından yukarı çıkan KISA çizgi.
 // İkilik notadan farkı: halka küçük (≤ ~1 aralık) ve çizgi kısa (≤ ~3 aralık).
+/** Ayrı hamlede, yukarı saplı notanın sap ucundan başlayıp sağa açılarak aşağı inen uzun kol: bayrak (sap kadar uzun olabilir).
+ *  Başa inmez, sapa paralel değildir (sapın ikinci kez çekilmesi değil). */
+function longFlagArm(p, s, heads) {
+  if (p.kind !== 'vline' || s.dir !== 'up' || p.strokeIndex === s.prim.strokeIndex || p.box.h > 1.3 * s.prim.box.h) return false;
+  const pts = p.pts || [];
+  if (pts.length < 2) return false;
+  const top = pts.reduce((a, q) => (q.y < a.y ? q : a)), bot = pts.reduce((a, q) => (q.y > a.y ? q : a));
+  if (Math.abs(top.y - s.tip.y) > 0.9 || Math.abs(top.x - s.sx) > 0.6) return false;
+  if (bot.x - xAtY(s.prim, Math.min(bot.y, s.prim.box.maxY)) < 0.6) return false; // sapa paralel inen çizgi değil
+  return !heads.some(h => bot.y > h.box.minY - 0.2 && bot.x > h.box.minX - 0.3 && bot.x < h.box.maxX + 0.3);
+}
+
+/** İri yazılmış boş baş (ikilik): halka bir aralıktan belirgin büyük olunca 'head' sınıfına girmez, sapıyla birlikte
+ *  koma bemolü / bemol sanılır (HOMUS ölçümü 19.12: başı iri yazan yazarlarda ikiliklerin %6'sı). Arızanın halkası
+ *  küçüktür (≤ ~1 aralık); en az 1,4 aralık enli, kapalıya yakın, uzun bir sapın ucuna oturan halka nota başıdır. */
+function bigHollowHead(prims, ctx) {
+  if (prims.some(p => p.kind === 'head' || p.bowl || p.kind === 'accpart') || ctx._forceAcc) return;
+  const stems = prims.filter(p => p.kind === 'vline');
+  if (stems.length !== 1) return;
+  const v = stems[0];
+  for (const c of prims) {
+    if (c.kind !== 'curve' || c.dash) continue;
+    const f = c.f, perim = Math.PI * (f.w + f.h) / 2 || 1;
+    if (f.w < 1.4 || f.w > 3.2 || f.h < 0.75 || f.h > 2.3 || f.w / f.h < 0.8 || f.w / f.h > 2.7) continue;
+    if (!(f.chord < 0.6 * f.maxDim || f.L / perim >= 0.8)) continue;
+    if (v.box.h < Math.max(2.6, 1.6 * f.h)) continue;
+    const dir = stemFitsLoose(v, c);
+    // AEU'da "d" biçimi (baş sapın solunda altta) iri yazılmış koma bemolüyle aynıdır; yalnız bağlamla ayrılır: dokunma.
+    // Batı'da bu biçimde arıza yok; "p" biçimi (aşağı saplı) iki sistemde de notadır.
+    if (ctx.system === 'aeu' && dir === 'up') continue;
+    // yukarı saplıda baş sapın solunda altta, aşağı saplıda sağında üstte (bemolün halkası sapın sağında altta durur)
+    if (dir === 'up' ? !(c.box.cx < v.box.cx && c.box.maxX < v.box.cx + 0.4 && c.box.cy > v.box.maxY - 0.35 * v.box.h) :
+      dir === 'down' ? !(c.box.cx > v.box.cx && c.box.minX > v.box.cx - 0.4 && c.box.cy < v.box.minY + 0.35 * v.box.h) : true) continue;
+    // sapı kesen çizgi arıza işaretidir (bakiye/mücenneb bemolü)
+    if (prims.some(q => q !== v && q !== c && ['diag', 'hline', 'short', 'curve'].includes(q.kind) && q.box.w >= 0.4 &&
+      q.box.minX < xAtY(v, q.box.cy) - 0.08 && q.box.maxX > xAtY(v, q.box.cy) + 0.08 && q.box.cy > v.box.minY && q.box.cy < v.box.maxY)) return;
+    c.kind = 'head'; c.filled = false;
+    return;
+  }
+}
+
 /** Sapa bağlanamamış, ileri geri çekilmiş kısa eğik çizgi dolu baştır (başka bir başın üstüne binmiyorsa:
  *  boş başın içindeki küçük çizik başı doldurmaz). */
 function dashHeads(prims) {
@@ -1239,6 +1281,9 @@ function singleStrokeFlat(stroke, topFrac = 0.4) {
   const lb = bbox(low), left = sx - lb.minX, right = lb.maxX - sx;
   const end = pts[pts.length - 1];
   if (Math.abs(end.x - sx) > 0.45 || end.y < b.minY + 0.35 * b.h) return null; // halka sapa geri döner
+  // boydan boya zikzak (tek hamle dörtlük sus) bemol değildir: bemolde sağa-sola dönüşler yalnız alttaki halkadadır
+  // (HOMUS ölçümü 19.12: yukarıdan inen zikzak sus koma bemolü sanılıyordu)
+  { const z = zigzagTurns(resample(stroke, 0.1), 0.15); if (z.n >= 3 && z.span >= 0.3 * b.h && z.ys.some(y => y < b.minY + 0.4 * b.h)) return null; }
   if (left > 0.3 && left > 2 * Math.max(0.05, right)) return 'b1';
   if (right > 0.3 && right > 2 * Math.max(0.05, left)) return 'flat';
   return null;
@@ -2617,7 +2662,11 @@ function hookedRest(prims, heads, gbox) {
   // susun gövdesi sağa yatıktır (üst ucu sağda); nota sapı dik durur
   const pts = v.pts || [], topPt = pts.reduce((a, q) => (q.y < a.y ? q : a), pts[0] || { x: 0, y: 0 }), botPt = pts.reduce((a, q) => (q.y > a.y ? q : a), pts[0] || { x: 0, y: 0 });
   if (topPt.x - botPt.x < 0.25 * v.box.h * 0.25 + 0.2) return null;
-  const ok = heads.every(h => h.f.maxDim <= 0.95 && (h.filled || heads.length > 1) && h.box.cx < xAtY(v, h.box.cy) - 0.1 && h.box.maxX > xAtY(v, h.box.cy) - 0.5 &&
+  // kancanın ucundaki top çizgiden uzakta durabilir: arada onu çizgiye bağlayan kanca varsa (HOMUS ölçümü 19.12)
+  const hookTo = h => prims.some(p => p !== v && !heads.includes(p) && ['curve', 'hline', 'diag', 'short', 'restbar'].includes(p.kind) &&
+    Math.abs(p.box.cy - h.box.cy) < 0.55 && p.box.minX < h.box.maxX + 0.4 && p.box.maxX > xAtY(v, p.box.cy) - 0.3 && p.box.h < 1.0);
+  const ok = heads.every(h => h.f.maxDim <= 0.95 && (h.filled || heads.length > 1) && h.box.cx < xAtY(v, h.box.cy) - 0.1 &&
+    h.box.maxX > xAtY(v, h.box.cy) - (hookTo(h) ? 1.5 : 0.5) &&
     h.box.cy < v.box.minY + 0.7 * v.box.h);
   if (!ok) return null;
   const top = Math.min(...heads.map(h => h.box.minY));
@@ -2629,6 +2678,35 @@ function hookedRest(prims, heads, gbox) {
   const n = Math.min(3, heads.length + extra.length);
   const dur = ['8', '8', '16', '32'][n];
   return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur } }], label: { '8': 'Sekizlik', '16': 'Onaltılık', '32': 'Otuzikilik' }[dur] + ' sus' };
+}
+
+/** "7" biçiminde sekizlik sus: sol üstte top (karalanmış küçük baş), oradan sağa kanca ve sağ üstten sola aşağı inen gövde.
+ *  Nota olamaz: baş üstte ve gövde başın SAĞINDAN başlayıp başın altına, sola doğru iner (aşağı saplı notada sap başın
+ *  solundan dik iner). HOMUS ölçümü 19.12: birçok yazarda dörtlük sus ya da dörtlük nota sanılıyordu. */
+function knobEighthRest(prims, heads, gbox) {
+  if (heads.length !== 1) return null;
+  const h = heads[0];
+  if (h.f.maxDim > 1.1 || !(h.filled || h.f.maxDim <= 0.7)) return null;
+  const others = prims.filter(p => p !== h && p.pts !== h.pts && !(h.merged || []).includes(p) && p.kind !== 'dot');
+  if (!others.length || others.some(p => p.kind === 'head')) return null;
+  const body = others.slice().sort((a, b) => b.box.h - a.box.h)[0];
+  if (body.box.h < 1.4 || body.box.h < 1.6 * h.box.h) return null;
+  const pts = body.pts || [];
+  if (pts.length < 2) return null;
+  const top = pts.reduce((a, q) => (q.y < a.y ? q : a)), bot = pts.reduce((a, q) => (q.y > a.y ? q : a));
+  if (top.x < h.box.maxX + 0.15 || top.y > h.box.maxY + 0.3) return null; // gövde başın sağından başlar
+  // kanca başa bağlı: ayrı hamledeki uzak çizgi (ör. ölçü çizgisi) gövde değil
+  if ((top.x - h.box.maxX > 1.6 || boxDist(h.box, top) > 1.2) && body.strokeIndex !== h.strokeIndex) return null;
+  // gövde tepeden bir kez iner; tepeye varmadan önceki bölüm yalnız kısa kancadır (aşağıdan çıkıp inen "n" kıvrımı değil)
+  { const i = pts.indexOf(top), pre = pts.slice(0, i + 1), tail = pts.slice(i);
+    const first = pts[0], last = pts[pts.length - 1];
+    const [hook, down] = first.y < last.y ? [pre, tail] : [tail.slice().reverse(), pre.slice().reverse()];
+    if (Math.max(...hook.map(q => q.y)) - top.y > 0.7 || (down.length > 2 && reversals(down, 'y', 0.3) > 0)) return null; }
+  if (top.x - bot.x < 0.3 || bot.y < h.box.maxY + 1.0) return null; // sola aşağı iner, başın altına uzanır
+  if (h.box.cy > gbox.minY + 0.4 * gbox.h) return null; // top üstte
+  // başka uzun dikey parça (ikinci sap) varsa sus değil
+  if (others.some(p => p !== body && p.box.h > 0.6 * body.box.h)) return null;
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur: '8' } }], label: 'Sekizlik sus' };
 }
 
 /** stemFits'in gevşek hâli: baş ile sap arasında ~1 aralığa kadar boşluk */
@@ -3086,7 +3164,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // bayraklar
   for (const p of prims) {
     if (used.has(p) || !['curve', 'diag', 'short', 'hline', 'vline', 'restbar'].includes(p.kind) || p.f.maxDim > 4.2) continue;
-    if (p.kind === 'vline' && p.box.h > 2.6) continue;
+    // uzun dikey parça bayrak değildir; ancak ayrı hamlede sap ucundan sağa aşağı açılarak inen uzun bayrak
+    // (bazı yazarlar bayrağı sap boyunca çeker; HOMUS ölçümü 19.12) sayılır
+    if (p.kind === 'vline' && p.box.h > 2.6 && !stems.some(s => longFlagArm(p, s, heads))) continue;
     // sap ucundaki küçük kuyruk (sapla aynı hamle) bayrak değil; ayrı hamledeki kısa bayrak sayılır
     // sapın tepesinden sağa aşağı kıvrılan kısa bayrak (uzun ve iki yöne açılan) kuyruk değildir (Kendini tanıt T-U4F285
     // 14.12, yakın zum: 0,65 genişliğinde tek hamle bayrak dörtlük sanılıyordu)
@@ -3096,7 +3176,10 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       // sapın üstünden geri gelen kalem (sap iki kez çizilmiş) bayrak değil
       if (p.box.maxX < s.sx + 0.35 && p.box.minX > s.sx - 0.45 && p.box.h > 2 * p.box.w) return false;
       // bayrak sapın sağına gider; aşağı saplıda bazı yazarlar sap dibinden sola kıvırır
-      const leftOk = s.dir === 'down' && boxDist(p.box, s.tip) < 0.6 && p.box.minY > s.tip.y - 1.2;
+      // sapla aynı hamlede sap dibinden sola yukarı kıvrılan uzun kuyruk (≥ 0,8 aralık geniş) da bayraktır (HOMUS ölçümü 19.12)
+      const leftOk = s.dir === 'down' && boxDist(p.box, s.tip) < 0.6 && (p.box.minY > s.tip.y - 1.2 ||
+        (p.fromStemEnd && p.strokeIndex === s.prim.strokeIndex && p.box.w >= 0.8 && p.box.maxX <= s.sx + 0.3 && p.box.minY > s.tip.y - 2.0));
+      if (longFlagArm(p, s, heads)) return true;
       if (!(p.box.cx > s.sx - 0.2) && !leftOk) return false;
       if (p.fromStemEnd && p.strokeIndex === s.prim.strokeIndex) return true;
       // ikinci/üçüncü bayrak sapın daha aşağısından (yukarı saplıda) başlar: sapa değen, sağdaki parça
@@ -3452,7 +3535,13 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     }
     // ayrı çizilmiş kanca sayısı: sekizlik/onaltılık/otuzikilik sus en az bu kadar kollu olmalı
     // (kalemin kâğıda değip kalkmasıyla oluşan noktacık kanca sayılmaz)
-    let hooks = strokes.length >= 2 ? strokes.filter(st => { const b = bbox(st); return Math.max(b.w, b.h) >= 0.15 && b.h < 0.45 * gbox.h && b.cx < gbox.cx + 0.1 * gbox.w && b.maxX < gbox.maxX - 0.12 * gbox.w; }).length : 0;
+    // eğik gövdede üstteki kancalar grubun ortasının sağında kalır: kanca, gövdenin KENDİ hizasındaki x'inin solundadır (HOMUS ölçümü 19.12)
+    const tallest = strokes.length >= 2 ? strokes.slice().sort((a, b) => bbox(b).h - bbox(a).h)[0] : null;
+    const tb = tallest && bbox(tallest), tq = tallest && resample(tallest, 0.08);
+    const bodyX = y => tq.reduce((a, q) => (Math.abs(q.y - y) < Math.abs(a.y - y) ? q : a)).x;
+    let hooks = strokes.length >= 2 ? strokes.filter(st => { const b = bbox(st); return Math.max(b.w, b.h) >= 0.15 && b.h < 0.45 * gbox.h &&
+      ((b.cx < gbox.cx + 0.1 * gbox.w && b.maxX < gbox.maxX - 0.12 * gbox.w) ||
+       (st !== tallest && tb.h > 0.6 * gbox.h && tb.h >= 1.5 && !strokes.some(o => o !== tallest && bbox(o).h > 0.6 * tb.h) && b.cy >= tb.minY - 0.3 && b.cy <= tb.maxY && b.cx < bodyX(b.cy) + 0.1 && b.maxX < bodyX(b.cy) + 0.6)); }).length : 0;
     if (hooks >= 1) {
       // ana çizginin tepesinde de kanca olabilir (kalem sola kıvrılıp sağa döner)
       const main = strokes.slice().sort((a, b) => bbox(b).h - bbox(a).h)[0], mb = bbox(main);
