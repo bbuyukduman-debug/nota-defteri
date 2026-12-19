@@ -3689,6 +3689,8 @@ $('title').onchange = () => { pushUndo(); doc.title = $('title').value.trim() ||
 
 // ---------- menü ----------
 
+function zoomLabel() { $('zoomVal').textContent = '%' + Math.round(settings.zoom / 24 * 100); }
+
 function syncMenu() {
   $('system').value = doc.system || 'aeu';
   $('tempo').value = doc.tempo;
@@ -3697,6 +3699,7 @@ function syncMenu() {
   $('delay').value = settings.delay;
   $('recMode').value = settings.recMode === 'bar' ? 'bar' : 'timed';
   $('delayVal').textContent = settings.delay + ' ms';
+  zoomLabel();
   $('showInk').checked = settings.showInk;
   $('showKunye').checked = settings.showKunye !== false;
   $('startLibrary').checked = settings.startLibrary !== false;
@@ -3727,7 +3730,7 @@ $('system').onchange = () => {
   toast(doc.system === 'aeu' ? 'Türk mûsikîsi (AEU): ♭ = küçük mücenneb, ♯ = bakiye' : 'Batı müziği: ♭ ♯ yarım ses');
 };
 $('tempo').onchange = () => { pushUndo(); doc.tempo = Math.max(20, Math.min(300, +$('tempo').value || 90)); changed(); };
-$('zoom').oninput = () => { settings.zoom = +$('zoom').value; saveSettings(); render(true); };
+$('zoom').oninput = () => { settings.zoom = +$('zoom').value; zoomLabel(); saveSettings(); render(true); };
 $('recMode').onchange = () => {
   finalizeGroup();
   settings.recMode = $('recMode').value; saveSettings();
@@ -4911,6 +4914,7 @@ function applyTheme() {
   const t = applyPaperTheme(document.documentElement, settings.paper, dark);
   loadPaperTexture();
   penScratch.setPen(penFor(t.id));
+  $('lookBtn').classList.toggle('dim', dark); $('lookNote').hidden = !dark;
   $('lookCur').textContent = t.id === DEFAULT_PAPER ? 'Rönesans, Barok, Klasik, Romantik, Çağdaş' : `${t.name} (${t.era})`;
 }
 
