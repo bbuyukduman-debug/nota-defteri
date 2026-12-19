@@ -477,7 +477,7 @@ body.scrollmode #scrollNav { display: flex; }
 #scrollNav button { min-height: 40px; padding: 0 14px; border-radius: 999px; border: 1px solid var(--chrome-line); background: var(--chrome); color: var(--chrome-text); box-shadow: 0 2px 8px rgba(40,30,10,.12); font-size: 14px; }
 #scrollNav button:hover { background: var(--chrome-2); }
 #portraitHint { display: none; position: fixed; left: 50%; bottom: 76px; transform: translateX(-50%); z-index: 6; padding: 8px 12px; border-radius: 10px; background: var(--panel); color: var(--panel-text); box-shadow: 0 2px 10px #0004; }
-#portraitHint button { margin-left: 8px; min-height: 40px; padding: 0 14px; }
+#portraitHint button { margin-left: 8px; min-height: 40px; padding: 0 14px; border-radius: 8px; border: 1px solid currentColor; background: transparent; color: inherit; font: inherit; font-weight: 600; }
 @media (orientation: portrait) and (max-width: 1100px) and (pointer: coarse) {
   body.scrollmode:not(.portrait-ok) #portraitHint { display: block; }
 }
@@ -567,7 +567,7 @@ dialog.intro { width: min(480px, calc(100% - 32px)); background: var(--chrome); 
 .introbox p { margin: 0 22px; line-height: 1.5; color: var(--chrome-text); }
 .introcalib { margin: 4px 22px 0; padding: 10px 12px; border-radius: var(--radius); background: var(--chrome-2); font-size: 14px; line-height: 1.45; }
 .introbox .buttons { display: flex; align-items: center; gap: 8px; margin: 6px 18px 0; }
-.introbox .buttons .grow { flex: 1; }
+.introbox .buttons .spacer { flex: 1; }
 .introbox .buttons button { height: 42px; padding: 0 16px; border-radius: var(--radius); border: 1px solid var(--chrome-line); background: transparent; color: inherit; font-size: 15px; }
 .introbox .buttons button.primary { background: var(--accent); border-color: var(--accent); color: var(--on-accent); }
 .introbox .buttons button.link { border: 0; padding: 0 6px; color: var(--chrome-muted); text-decoration: underline; text-underline-offset: 3px; }

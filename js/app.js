@@ -774,7 +774,6 @@ function render(viewOnly = false) {
   if (selected && !doc.symbols.find(x => x.id === selected)) closeEditor();
   $('title').value = doc.title;
   updateKunyeBar();
-  if (byId('systemBtn')) updateSystemBtn();
   updateTbSub();
 }
 
@@ -3671,7 +3670,9 @@ function pruneMulti() {
   const have = new Set(doc.symbols.map(s => s.id)), kept = [...multi].filter(id => have.has(id));
   if (kept.length < multi.size) { multi = new Set(kept); updateMultiBar(); }
 }
-$('portraitOk').onclick = () => document.body.classList.add('portrait-ok');
+// "Tamam" denince not bir daha çıkmaz (cihazda hatırlanır)
+if (store.get('nd.portraitOk', false)) document.body.classList.add('portrait-ok');
+$('portraitOk').onclick = () => { document.body.classList.add('portrait-ok'); store.set('nd.portraitOk', true); };
 $('toStart').onclick = () => sheet.scrollTo({ left: 0, behavior: 'smooth' });
 $('toEnd').onclick = () => sheet.scrollTo({ left: Math.max(0, lastX() * S() - sheet.clientWidth * 0.6), behavior: 'smooth' });
 $('toScroll').onclick = () => {
@@ -4113,7 +4114,7 @@ function openIntro(first = false) {
       ${last ? `<div class="introcalib"><b>Son bir öneri:</b> "Kendini tanıt" ile uygulamayı 2 dakikada el yazınıza alıştırın; tanıma belirgin biçimde iyileşir. İsterseniz sonra ⋮&nbsp;Menü'den de yapabilirsiniz.</div>` : ''}
       <div class="buttons">
         <button type="button" id="introSkip" class="link">${last ? 'Nasıl yazılır?' : 'Geç'}</button>
-        <span class="grow"></span>
+        <span class="spacer"></span>
         ${i ? '<button type="button" id="introBack">Geri</button>' : ''}
         ${last ? '<button type="button" id="introWrite">Hemen yaz</button><button type="button" id="introCalib" class="primary">Kendini tanıt</button>'
                : '<button type="button" id="introNext" class="primary">İleri</button>'}
@@ -4899,19 +4900,6 @@ document.addEventListener('click', e => { if (!(e.target && e.target.closest && 
 // ---------- gece / gündüz ----------
 const darkMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : null;
 function effectiveDark() { return settings.theme === 'dark' || (settings.theme === 'auto' && !!(darkMQ && darkMQ.matches)); }
-// yazım sistemi düğmesi: AEU ↔ Batı
-function updateSystemBtn() {
-  const aeu = (doc.system || 'aeu') === 'aeu';
-  $('systemBtn').textContent = aeu ? 'AEU' : 'Batı';
-  $('systemBtn').title = aeu ? 'Yazım sistemi: Türk mûsikîsi (AEU). Batı müziğine geçmek için dokunun.' : 'Yazım sistemi: Batı müziği. AEU\'ya geçmek için dokunun.';
-}
-$('systemBtn').onclick = () => {
-  pushUndo();
-  doc.system = (doc.system || 'aeu') === 'aeu' ? 'west' : 'aeu';
-  accButtonsFor = null; changed();
-  toast(doc.system === 'aeu' ? 'Türk mûsikîsi (AEU): ♭ = küçük mücenneb, ♯ = bakiye' : 'Batı müziği: ♭ ♯ yarım ses');
-};
-
 function applyTheme() {
   if (settings.theme === 'auto') document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme', settings.theme);
