@@ -39,6 +39,7 @@ import { initStore, requestPersist, kvGet, kvSet, flush as flushStore, onStoreFa
 import { penButtonErase, freshEvents, seenFrom, isIOS, palmLimits, isPalmTouch, penBlocksTouch, penTouchBlockMs } from './input.js';
 const IOS = isIOS();
 import { isChordText } from './chords.js';
+import * as Yedek from './yedek.js';
 import { createPenScratch, penFor, PENS } from './penscratch.js';
 import { PAPER_THEMES, DEFAULT_PAPER, TILE as PAPER_TILE, themeById, themeColors, textureBitmap, edgeGradient, applyPaperTheme } from './themes.js';
 import { PALETTE_TABS, CHORD_TILES, paletteItem, applyMark, articToNotes, ornToNotes, noteNear as markNoteNear, snapX as snapMarkX } from './palette.js';
@@ -4775,6 +4776,36 @@ $('exportMidi').onclick = () => {
   if (!buildEvents(doc).some(e => e.kind === 'note')) { toast('Aktarılacak nota yok'); return; }
   download(safeName() + '.mid', toMidi(doc), 'audio/midi');
 };
+// ---------- bütün eserleri yedekle / geri yükle (tek .ntd dosyası) ----------
+$('backupAll').onclick = () => {
+  $('menu').close();
+  finalizeGroup(); saveNow();
+  const works = library.map(e => ({ title: e.title, updated: e.updated, doc: Lib.loadDoc(e.id) })).filter(w => w.doc);
+  if (!works.length) { toast('Defterde yedeklenecek eser yok'); return; }
+  download(Yedek.backupFileName(), JSON.stringify(Yedek.buildBackup(works, Date.now(), appVersion || null)), 'application/octet-stream');
+  store.set('nd.lastBackup', Date.now());
+  toast(`${works.length} eser tek dosyaya yedeklendi (İndirilenler klasörü). Geri yüklemek için: Proje aç`);
+};
+async function restoreBackup(o) {
+  const { works, bad } = Yedek.backupWorks(o);
+  if (!works.length) { toast('Yedekte açılabilir eser yok', true); return; }
+  finalizeGroup(); saveNow();
+  const { add, same } = Yedek.planRestore(works, library.map(e => Lib.loadDoc(e.id)));
+  $('menu').close();
+  if (!add.length) { toast(`Yedekteki ${works.length} eserin hepsi defterde zaten var`); return; }
+  const when = o.created ? new Date(o.created).toLocaleDateString('tr-TR', { day: 'numeric', month: 'long', year: 'numeric' }) : '';
+  const text = `Yedekte ${works.length} eser var${when ? ` (${when})` : ''}.` +
+    (same.length ? ` ${same.length} tanesi defterde birebir aynısıyla durduğu için atlanacak.` : '') +
+    ` ${add.length} eser deftere eklenecek; defterdeki eserlere dokunulmaz.` + (bad ? ` ${bad} bozuk kayıt okunamadı.` : '');
+  if (!(await ask({ title: 'Yedek geri yüklensin mi?', text, ok: `${add.length} eseri ekle` }))) return;
+  let failed = 0;
+  for (const w of [...add].reverse()) { // defterdeki sıra korunsun: en üstteki en son eklenir
+    const d = Object.assign(newDoc(), migrate(w.doc));
+    if (!Lib.saveDoc(library, Lib.newId(), d, [], [])) failed++;
+  }
+  if ($('library').open) renderLibrary();
+  toast(failed ? `${add.length - failed} eser eklendi, ${failed} eser kaydedilemedi (cihazda yer kalmamış olabilir)` : `${add.length} eser deftere eklendi`, failed > 0);
+}
 $('openDoc').onclick = () => $('fileInput').click();
 $('fileInput').onchange = async () => {
   const file = $('fileInput').files[0];
@@ -4799,6 +4830,7 @@ $('fileInput').onchange = async () => {
       toast(warnings.length ? `Deftere eklendi — ${warnings.join(' ')}` : 'Deftere eklendi: ' + doc.title, warnings.length > 0);
     } else {
       const d = JSON.parse(await file.text());
+      if (Yedek.isBackup(d)) { await restoreBackup(d); $('fileInput').value = ''; return; }
       if (!Array.isArray(d.symbols) || !Array.isArray(d.staves)) throw new Error('biçim');
       $('menu').close(); addPiece(Object.assign(newDoc(), migrate(d))); toast('Deftere eklendi: ' + doc.title);
     }
