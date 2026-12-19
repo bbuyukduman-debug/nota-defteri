@@ -31,6 +31,13 @@
   </style>
 </head>
 <body>
+  <div id="splash" class="splash" aria-hidden="true">
+    <div class="splash-in">
+      <span class="logo splash-logo"><img class="l-day" src="icons/nota-defteri-isaret-gunduz.png" alt="" height="150"><img class="l-night" style="display:none" src="icons/nota-defteri-isaret-gece.png" alt="" height="150"></span>
+      <div class="splash-name">Nota Defteri</div>
+    </div>
+  </div>
+  <script>(function(){var s=document.getElementById('splash');function bye(){if(!s||s.classList.contains('out'))return;s.classList.add('out');setTimeout(function(){s.remove()},600)}s.addEventListener('pointerdown',bye);setTimeout(bye,1900)})()</script>
   <header class="toolbar">
     <div class="tb-left">
       <button id="libBtn" class="tb-icon libbtn" title="Defter: tüm eserler" aria-label="Defter"><i data-icon="defter"></i></button>
