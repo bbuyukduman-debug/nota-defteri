@@ -33,4 +33,17 @@ const sum = r => { const o = r.ops[0]; if (!o) return 'yok'; if (o.op === 'addNo
   const strokes = [line([[12.7, 0.0], [12.3, 0.7], [12.1, 1.3], [12.6, 1.9], [12.95, 2.4], [12.4, 3.0], [12.2, 3.5], [12.55, 4.1], [12.5, 4.6]])];
   assert.strictEqual(sum(recognizeGroup(strokes, ctx())), 'rest:q', 'zikzak sus');
 }
+// 4) "7" biçimli sekizlik sus: sol üstte top, ayrı hamlede sağ üstten sola aşağı inen gövde
+{
+  const strokes = [blob(11.6, 1.0, 0.26, 0.22), line([[11.9, 0.95], [12.2, 0.85], [12.7, 0.5], [12.4, 1.6], [11.9, 2.8], [11.6, 3.5]])];
+  assert.strictEqual(sum(recognizeGroup(strokes, ctx())), 'rest:8', 'sekizlik sus (7)');
+}
+// 5) eğik gövdeli otuzikilik sus: üç ayrı kanca gövdenin solunda (üstteki kanca grubun ortasının sağında kalır)
+{
+  const body = line([[13.4, 0.0], [12.6, 1.6], [11.8, 3.2], [11.3, 4.2]]);
+  const hook = (y, x) => line([[x - 1.1, y + 0.2], [x - 0.6, y + 0.45], [x - 0.1, y + 0.1]]);
+  const strokes = [body, hook(0.2, 13.3), hook(1.3, 12.75), hook(2.4, 12.2)];
+  const r = recognizeGroup(strokes, ctx());
+  assert.strictEqual(r.ops[0] && r.ops[0].symbol && r.ops[0].symbol.dur, '32', 'otuzikilik sus: ' + r.label);
+}
 console.log('homus testleri geçti');

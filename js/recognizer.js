@@ -881,7 +881,7 @@ function recognizeGroupCore(strokes, ctx) {
   heads = mergeHeads(heads);
 
   if (heads.length) {
-    const hr = hookedRest(prims, heads, gbox);
+    const hr = hookedRest(prims, heads, gbox) || knobEighthRest(prims, heads, gbox);
     if (hr) return hr;
     return interpretWithHeads(prims, heads, strokes, ctx);
   }
@@ -2632,7 +2632,11 @@ function hookedRest(prims, heads, gbox) {
   // susun gövdesi sağa yatıktır (üst ucu sağda); nota sapı dik durur
   const pts = v.pts || [], topPt = pts.reduce((a, q) => (q.y < a.y ? q : a), pts[0] || { x: 0, y: 0 }), botPt = pts.reduce((a, q) => (q.y > a.y ? q : a), pts[0] || { x: 0, y: 0 });
   if (topPt.x - botPt.x < 0.25 * v.box.h * 0.25 + 0.2) return null;
-  const ok = heads.every(h => h.f.maxDim <= 0.95 && (h.filled || heads.length > 1) && h.box.cx < xAtY(v, h.box.cy) - 0.1 && h.box.maxX > xAtY(v, h.box.cy) - 0.5 &&
+  // kancanın ucundaki top çizgiden uzakta durabilir: arada onu çizgiye bağlayan kanca varsa (HOMUS ölçümü 19.12)
+  const hookTo = h => prims.some(p => p !== v && !heads.includes(p) && ['curve', 'hline', 'diag', 'short', 'restbar'].includes(p.kind) &&
+    Math.abs(p.box.cy - h.box.cy) < 0.55 && p.box.minX < h.box.maxX + 0.4 && p.box.maxX > xAtY(v, p.box.cy) - 0.3 && p.box.h < 1.0);
+  const ok = heads.every(h => h.f.maxDim <= 0.95 && (h.filled || heads.length > 1) && h.box.cx < xAtY(v, h.box.cy) - 0.1 &&
+    h.box.maxX > xAtY(v, h.box.cy) - (hookTo(h) ? 1.5 : 0.5) &&
     h.box.cy < v.box.minY + 0.7 * v.box.h);
   if (!ok) return null;
   const top = Math.min(...heads.map(h => h.box.minY));
@@ -2644,6 +2648,35 @@ function hookedRest(prims, heads, gbox) {
   const n = Math.min(3, heads.length + extra.length);
   const dur = ['8', '8', '16', '32'][n];
   return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur } }], label: { '8': 'Sekizlik', '16': 'Onaltılık', '32': 'Otuzikilik' }[dur] + ' sus' };
+}
+
+/** "7" biçiminde sekizlik sus: sol üstte top (karalanmış küçük baş), oradan sağa kanca ve sağ üstten sola aşağı inen gövde.
+ *  Nota olamaz: baş üstte ve gövde başın SAĞINDAN başlayıp başın altına, sola doğru iner (aşağı saplı notada sap başın
+ *  solundan dik iner). HOMUS ölçümü 19.12: birçok yazarda dörtlük sus ya da dörtlük nota sanılıyordu. */
+function knobEighthRest(prims, heads, gbox) {
+  if (heads.length !== 1) return null;
+  const h = heads[0];
+  if (h.f.maxDim > 1.1 || !(h.filled || h.f.maxDim <= 0.7)) return null;
+  const others = prims.filter(p => p !== h && p.pts !== h.pts && !(h.merged || []).includes(p) && p.kind !== 'dot');
+  if (!others.length || others.some(p => p.kind === 'head')) return null;
+  const body = others.slice().sort((a, b) => b.box.h - a.box.h)[0];
+  if (body.box.h < 1.4 || body.box.h < 1.6 * h.box.h) return null;
+  const pts = body.pts || [];
+  if (pts.length < 2) return null;
+  const top = pts.reduce((a, q) => (q.y < a.y ? q : a)), bot = pts.reduce((a, q) => (q.y > a.y ? q : a));
+  if (top.x < h.box.maxX + 0.15 || top.y > h.box.maxY + 0.3) return null; // gövde başın sağından başlar
+  // kanca başa bağlı: ayrı hamledeki uzak çizgi (ör. ölçü çizgisi) gövde değil
+  if ((top.x - h.box.maxX > 1.6 || boxDist(h.box, top) > 1.2) && body.strokeIndex !== h.strokeIndex) return null;
+  // gövde tepeden bir kez iner; tepeye varmadan önceki bölüm yalnız kısa kancadır (aşağıdan çıkıp inen "n" kıvrımı değil)
+  { const i = pts.indexOf(top), pre = pts.slice(0, i + 1), tail = pts.slice(i);
+    const first = pts[0], last = pts[pts.length - 1];
+    const [hook, down] = first.y < last.y ? [pre, tail] : [tail.slice().reverse(), pre.slice().reverse()];
+    if (Math.max(...hook.map(q => q.y)) - top.y > 0.7 || (down.length > 2 && reversals(down, 'y', 0.3) > 0)) return null; }
+  if (top.x - bot.x < 0.3 || bot.y < h.box.maxY + 1.0) return null; // sola aşağı iner, başın altına uzanır
+  if (h.box.cy > gbox.minY + 0.4 * gbox.h) return null; // top üstte
+  // başka uzun dikey parça (ikinci sap) varsa sus değil
+  if (others.some(p => p !== body && p.box.h > 0.6 * body.box.h)) return null;
+  return { ops: [{ op: 'addSymbol', symbol: { type: 'rest', x: gbox.cx, dur: '8' } }], label: 'Sekizlik sus' };
 }
 
 /** stemFits'in gevşek hâli: baş ile sap arasında ~1 aralığa kadar boşluk */
@@ -3472,7 +3505,13 @@ function interpretWithoutHeads(prims, strokes, gbox, ctx) {
     }
     // ayrı çizilmiş kanca sayısı: sekizlik/onaltılık/otuzikilik sus en az bu kadar kollu olmalı
     // (kalemin kâğıda değip kalkmasıyla oluşan noktacık kanca sayılmaz)
-    let hooks = strokes.length >= 2 ? strokes.filter(st => { const b = bbox(st); return Math.max(b.w, b.h) >= 0.15 && b.h < 0.45 * gbox.h && b.cx < gbox.cx + 0.1 * gbox.w && b.maxX < gbox.maxX - 0.12 * gbox.w; }).length : 0;
+    // eğik gövdede üstteki kancalar grubun ortasının sağında kalır: kanca, gövdenin KENDİ hizasındaki x'inin solundadır (HOMUS ölçümü 19.12)
+    const tallest = strokes.length >= 2 ? strokes.slice().sort((a, b) => bbox(b).h - bbox(a).h)[0] : null;
+    const tb = tallest && bbox(tallest), tq = tallest && resample(tallest, 0.08);
+    const bodyX = y => tq.reduce((a, q) => (Math.abs(q.y - y) < Math.abs(a.y - y) ? q : a)).x;
+    let hooks = strokes.length >= 2 ? strokes.filter(st => { const b = bbox(st); return Math.max(b.w, b.h) >= 0.15 && b.h < 0.45 * gbox.h &&
+      ((b.cx < gbox.cx + 0.1 * gbox.w && b.maxX < gbox.maxX - 0.12 * gbox.w) ||
+       (st !== tallest && tb.h > 0.6 * gbox.h && tb.h >= 1.5 && !strokes.some(o => o !== tallest && bbox(o).h > 0.6 * tb.h) && b.cy >= tb.minY - 0.3 && b.cy <= tb.maxY && b.cx < bodyX(b.cy) + 0.1 && b.maxX < bodyX(b.cy) + 0.6)); }).length : 0;
     if (hooks >= 1) {
       // ana çizginin tepesinde de kanca olabilir (kalem sola kıvrılıp sağa döner)
       const main = strokes.slice().sort((a, b) => bbox(b).h - bbox(a).h)[0], mb = bbox(main);
