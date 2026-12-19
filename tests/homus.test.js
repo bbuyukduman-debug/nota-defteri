@@ -1,0 +1,36 @@
+// HOMUS ölçümünden (19.12; başka yazarların el yazısı): uzun bayrak, sola kıvrılan bayrak, tek hamle zikzak dörtlük sus.
+// Veri depoda yok (lisansı belirsiz); şekiller elle, aynı biçimde çizildi. Ölçüm: node tools/homus-eval.mjs <HOMUS> aeu --writer
+import assert from 'node:assert';
+import { recognizeGroup, createPDollar } from '../js/recognizer.js';
+
+const line = (pts, step = 0.05) => {
+  const out = [];
+  for (let i = 0; i + 1 < pts.length; i++) {
+    const [a, b] = [pts[i], pts[i + 1]], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step));
+    for (let k = 0; k < n; k++) out.push({ x: a[0] + (b[0] - a[0]) * k / n, y: a[1] + (b[1] - a[1]) * k / n });
+  }
+  const z = pts[pts.length - 1]; out.push({ x: z[0], y: z[1] });
+  return out;
+};
+// karalanmış dolu baş: küçük elipsin üstünden birkaç kez geçilir
+const blob = (cx, cy, rx = 0.32, ry = 0.24) => { const p = []; for (let t = 0; t <= Math.PI * 2 * 2.6; t += 0.2) p.push({ x: cx + rx * Math.cos(t) * (1 - t / 40), y: cy + ry * Math.sin(t) * (1 - t / 40) }); return p; };
+const ctx = () => ({ notes: [], symbols: [], pd: createPDollar(), system: 'aeu', headerEnd: -10 });
+const sum = r => { const o = r.ops[0]; if (!o) return 'yok'; if (o.op === 'addNotes') return o.notes.map(n => 'note:' + n.dur).join(' ');
+  if (o.op === 'addSymbol') return o.symbol.type + ':' + (o.symbol.dur || ''); return o.op + ':' + (o.acc || ''); };
+
+// 1) yukarı saplı sekizlik: bayrak ayrı hamlede sap ucundan sağa açılarak neredeyse sap boyunca iner
+{
+  const strokes = [blob(11.3, 3.7), line([[11.95, 3.6], [12.0, 0.1]]), line([[12.0, 0.0], [12.35, 0.9], [12.75, 1.9], [13.05, 3.0]])];
+  assert.strictEqual(sum(recognizeGroup(strokes, ctx())), 'note:8', 'uzun bayrak');
+}
+// 2) aşağı saplı sekizlik: sap ile bayrak tek hamle, bayrak sap dibinden sola yukarı kıvrılır
+{
+  const strokes = [blob(12.7, 0.6), line([[12.2, 0.8], [12.2, 3.6], [11.7, 3.5], [11.2, 3.0], [10.9, 2.2]])];
+  assert.strictEqual(sum(recognizeGroup(strokes, ctx())), 'note:8', 'sola kıvrık bayrak');
+}
+// 3) tek hamlede yukarıdan aşağı zikzak dörtlük sus koma bemolü değildir
+{
+  const strokes = [line([[12.7, 0.0], [12.3, 0.7], [12.1, 1.3], [12.6, 1.9], [12.95, 2.4], [12.4, 3.0], [12.2, 3.5], [12.55, 4.1], [12.5, 4.6]])];
+  assert.strictEqual(sum(recognizeGroup(strokes, ctx())), 'rest:q', 'zikzak sus');
+}
+console.log('homus testleri geçti');

@@ -82,7 +82,7 @@ function zigzagTurns(pts, hyst = 0.15) {
     else if (dir <= 0 && p.x > ext.x + hyst) { if (dir < 0) ys.push(ext.y); dir = 1; ext = p; }
     else if ((dir > 0 && p.x > ext.x) || (dir < 0 && p.x < ext.x)) ext = p;
   }
-  return { n: ys.length, span: ys.length ? Math.max(...ys) - Math.min(...ys) : 0 };
+  return { n: ys.length, span: ys.length ? Math.max(...ys) - Math.min(...ys) : 0, ys };
 }
 
 function reversals(pts, axis, hyst = 0.3) {
@@ -891,6 +891,18 @@ function recognizeGroupCore(strokes, ctx) {
 // Bemol: küçük halkanın SOL kenarından YUKARI çıkan çizgi. Notada sol kenardaki sap aşağı iner.
 // AEU koma bemolü (ters bemol): küçük BOŞ halkanın SAĞ kenarından yukarı çıkan KISA çizgi.
 // İkilik notadan farkı: halka küçük (≤ ~1 aralık) ve çizgi kısa (≤ ~3 aralık).
+/** Ayrı hamlede, yukarı saplı notanın sap ucundan başlayıp sağa açılarak aşağı inen uzun kol: bayrak (sap kadar uzun olabilir).
+ *  Başa inmez, sapa paralel değildir (sapın ikinci kez çekilmesi değil). */
+function longFlagArm(p, s, heads) {
+  if (p.kind !== 'vline' || s.dir !== 'up' || p.strokeIndex === s.prim.strokeIndex || p.box.h > 1.3 * s.prim.box.h) return false;
+  const pts = p.pts || [];
+  if (pts.length < 2) return false;
+  const top = pts.reduce((a, q) => (q.y < a.y ? q : a)), bot = pts.reduce((a, q) => (q.y > a.y ? q : a));
+  if (Math.abs(top.y - s.tip.y) > 0.9 || Math.abs(top.x - s.sx) > 0.6) return false;
+  if (bot.x - xAtY(s.prim, Math.min(bot.y, s.prim.box.maxY)) < 0.6) return false; // sapa paralel inen çizgi değil
+  return !heads.some(h => bot.y > h.box.minY - 0.2 && bot.x > h.box.minX - 0.3 && bot.x < h.box.maxX + 0.3);
+}
+
 /** Sapa bağlanamamış, ileri geri çekilmiş kısa eğik çizgi dolu baştır (başka bir başın üstüne binmiyorsa:
  *  boş başın içindeki küçük çizik başı doldurmaz). */
 function dashHeads(prims) {
@@ -1239,6 +1251,9 @@ function singleStrokeFlat(stroke, topFrac = 0.4) {
   const lb = bbox(low), left = sx - lb.minX, right = lb.maxX - sx;
   const end = pts[pts.length - 1];
   if (Math.abs(end.x - sx) > 0.45 || end.y < b.minY + 0.35 * b.h) return null; // halka sapa geri döner
+  // boydan boya zikzak (tek hamle dörtlük sus) bemol değildir: bemolde sağa-sola dönüşler yalnız alttaki halkadadır
+  // (HOMUS ölçümü 19.12: yukarıdan inen zikzak sus koma bemolü sanılıyordu)
+  { const z = zigzagTurns(resample(stroke, 0.1), 0.15); if (z.n >= 3 && z.span >= 0.3 * b.h && z.ys.some(y => y < b.minY + 0.4 * b.h)) return null; }
   if (left > 0.3 && left > 2 * Math.max(0.05, right)) return 'b1';
   if (right > 0.3 && right > 2 * Math.max(0.05, left)) return 'flat';
   return null;
@@ -3086,7 +3101,9 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
   // bayraklar
   for (const p of prims) {
     if (used.has(p) || !['curve', 'diag', 'short', 'hline', 'vline', 'restbar'].includes(p.kind) || p.f.maxDim > 4.2) continue;
-    if (p.kind === 'vline' && p.box.h > 2.6) continue;
+    // uzun dikey parça bayrak değildir; ancak ayrı hamlede sap ucundan sağa aşağı açılarak inen uzun bayrak
+    // (bazı yazarlar bayrağı sap boyunca çeker; HOMUS ölçümü 19.12) sayılır
+    if (p.kind === 'vline' && p.box.h > 2.6 && !stems.some(s => longFlagArm(p, s, heads))) continue;
     // sap ucundaki küçük kuyruk (sapla aynı hamle) bayrak değil; ayrı hamledeki kısa bayrak sayılır
     // sapın tepesinden sağa aşağı kıvrılan kısa bayrak (uzun ve iki yöne açılan) kuyruk değildir (Kendini tanıt T-U4F285
     // 14.12, yakın zum: 0,65 genişliğinde tek hamle bayrak dörtlük sanılıyordu)
@@ -3096,7 +3113,10 @@ function interpretWithHeads(prims, heads, strokes, ctx) {
       // sapın üstünden geri gelen kalem (sap iki kez çizilmiş) bayrak değil
       if (p.box.maxX < s.sx + 0.35 && p.box.minX > s.sx - 0.45 && p.box.h > 2 * p.box.w) return false;
       // bayrak sapın sağına gider; aşağı saplıda bazı yazarlar sap dibinden sola kıvırır
-      const leftOk = s.dir === 'down' && boxDist(p.box, s.tip) < 0.6 && p.box.minY > s.tip.y - 1.2;
+      // sapla aynı hamlede sap dibinden sola yukarı kıvrılan uzun kuyruk (≥ 0,8 aralık geniş) da bayraktır (HOMUS ölçümü 19.12)
+      const leftOk = s.dir === 'down' && boxDist(p.box, s.tip) < 0.6 && (p.box.minY > s.tip.y - 1.2 ||
+        (p.fromStemEnd && p.strokeIndex === s.prim.strokeIndex && p.box.w >= 0.8 && p.box.maxX <= s.sx + 0.3 && p.box.minY > s.tip.y - 2.0));
+      if (longFlagArm(p, s, heads)) return true;
       if (!(p.box.cx > s.sx - 0.2) && !leftOk) return false;
       if (p.fromStemEnd && p.strokeIndex === s.prim.strokeIndex) return true;
       // ikinci/üçüncü bayrak sapın daha aşağısından (yukarı saplıda) başlar: sapa değen, sağdaki parça
