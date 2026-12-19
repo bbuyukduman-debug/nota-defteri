@@ -1,0 +1,8 @@
+{
+  "appId": "com.notadefteri.app",
+  "appName": "Nota Defteri",
+  "webDir": "www",
+  "android": {
+    "backgroundColor": "#fffdf7"
+  }
+}
