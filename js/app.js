@@ -5050,7 +5050,9 @@ else if (!store.get('nd.profile', null) && !store.get('nd.calibStartedOnce', fal
 // açılış ekranı: birden çok eser varsa Defter (en son düzenlenen önde, tek dokunuşla devam)
 else if (settings.startLibrary !== false && library.length > 1) openLibrary('home');
 
-if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+// Play uygulamasında (Capacitor) dosyalar zaten pakette ve güncelleme Play'den gelir: service worker gerekmez
+const yerelUygulama = !!(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform());
+if ('serviceWorker' in navigator && location.protocol !== 'file:' && !yerelUygulama) {
   // Açık sayfa yeni sürümü kendiliğinden almaz (eski kodla çalışır): sayfa öne gelince güncelleme denetlenir,
   // yeni sürüm yüklenince uyarı çıkar (Samsung kaydı 18.12 (3): düzeltmeler yayında ama kullanıcının sayfası eski sürümdeydi)
   const hadController = !!navigator.serviceWorker.controller;

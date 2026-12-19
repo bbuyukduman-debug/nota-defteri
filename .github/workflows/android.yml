@@ -1,0 +1,75 @@
+# Android (Google Play) uygulaması: Capacitor kabuğu + imzalı AAB.
+# - PR'larda: yalnız derlenir (imzasız), Play'e bir şey gitmez.
+# - Elle (Actions → android → Run workflow) ya da "android-v*" etiketiyle: imzalanır ve Play iç test kanalına yüklenir.
+# Gerekli sırlar: ND_KEYSTORE_BASE64, ND_KEYSTORE_PASSWORD, ND_KEY_ALIAS, ND_KEY_PASSWORD, PLAY_SERVICE_ACCOUNT_JSON
+name: android
+on:
+  pull_request:
+    paths: ['android/**', 'capacitor.config.json', 'package.json', 'package-lock.json', 'tools/www-hazirla.mjs', '.github/workflows/android.yml']
+  push:
+    tags: ['android-v*']
+  workflow_dispatch:
+    inputs:
+      durum:
+        description: "Play sürüm durumu (uygulama henüz hiç yayınlanmadıysa Play 'draft' ister)"
+        type: choice
+        options: [completed, draft]
+        default: completed
+concurrency:
+  group: android-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      YUKLE: ${{ github.event_name != 'pull_request' }}
+      # İlk AAB'yi Play elle ister: hizmet hesabı sırrı yoksa yalnız derlenir, AAB çalıştırmanın eklerinden indirilir
+      PLAY_VAR: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON != '' }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - run: npm test
+      - name: web dosyalarını pakete kopyala
+        run: npm run cap:sync
+      - name: sürüm bilgisi
+        id: surum
+        run: |
+          v=$(grep -o "nd-v[0-9]*" sw.js | head -1 | sed 's/nd-//')
+          echo "ad=$v" >> "$GITHUB_OUTPUT"
+          # Play her yüklemede daha büyük sayı ister
+          echo "kod=$((1000 + GITHUB_RUN_NUMBER))" >> "$GITHUB_OUTPUT"
+      - name: yükleme anahtarını aç
+        if: env.YUKLE == 'true'
+        run: |
+          echo "${{ secrets.ND_KEYSTORE_BASE64 }}" | base64 -d > "$RUNNER_TEMP/nd.jks"
+          echo "ND_KEYSTORE_PATH=$RUNNER_TEMP/nd.jks" >> "$GITHUB_ENV"
+      - name: AAB derle
+        working-directory: android
+        env:
+          ND_KEYSTORE_PASSWORD: ${{ secrets.ND_KEYSTORE_PASSWORD }}
+          ND_KEY_ALIAS: ${{ secrets.ND_KEY_ALIAS }}
+          ND_KEY_PASSWORD: ${{ secrets.ND_KEY_PASSWORD }}
+        run: ./gradlew --no-daemon bundleRelease -PndVersionCode=${{ steps.surum.outputs.kod }} -PndVersionName=${{ steps.surum.outputs.ad }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nota-defteri-${{ steps.surum.outputs.ad }}-${{ steps.surum.outputs.kod }}
+          path: android/app/build/outputs/bundle/release/*.aab
+      - name: Play iç test kanalına yükle
+        if: env.YUKLE == 'true' && env.PLAY_VAR == 'true'
+        uses: r0adkll/upload-google-play@v1
+        with:
+          serviceAccountJsonPlainText: ${{ secrets.PLAY_SERVICE_ACCOUNT_JSON }}
+          packageName: com.notadefteri.app
+          releaseFiles: android/app/build/outputs/bundle/release/app-release.aab
+          releaseName: ${{ steps.surum.outputs.ad }} (${{ steps.surum.outputs.kod }})
+          track: internal
+          status: ${{ inputs.durum || 'completed' }}
