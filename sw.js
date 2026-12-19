@@ -15,6 +15,9 @@ self.addEventListener('install', e => {
 // Çalgı kayıtları (sounds/): büyük ve değişmez; ilk kullanımda iner, sürüm yükseltmelerinde silinmez.
 // Kayıtlar değişirse SOUNDS adı yükseltilir.
 const SOUNDS = 'nd-sesler-1';
+const AG_BEKLE = 3000; // ms: bu sürede yanıt gelmezse önbellekteki kopya açılır
+const YAVAS_SURE = 20000; // ms: bir gecikmeden sonra bu süre boyunca beklemeden önbellekten açılır
+let slowUntil = 0;
 self.addEventListener('activate', e => {
   e.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(k => k !== VERSION && k !== SOUNDS).map(k => caches.delete(k)))).then(() => self.clients.claim()));
 });
@@ -32,11 +35,27 @@ self.addEventListener('fetch', e => {
   // Tarayıcının HTTP önbelleğini atla (GitHub Pages 10 dk önbellekler): sunucuya sorup doğrula
   // Sayfanın kendisi de doğrulanır: eski sayfa + yeni kod karışmasın
   const req = e.request.mode === 'navigate' ? new Request(e.request.url, { cache: 'no-cache', credentials: 'same-origin' }) : new Request(e.request, { cache: 'no-cache' });
-  e.respondWith(
-    fetch(req).then(res => {
+  // Ağ yavaşsa (zayıf bağlantı) en çok AG_BEKLE ms beklenir, sonra önbellekteki kopya açılır; ağ yanıtı yine
+  // de gelirse önbellek tazelenir. Yalnız başarılı yanıtlar saklanır: 404 / hata sayfası önbelleğe girmez.
+  const fromCache = () => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./index.html'));
+  const net = fetch(req).then(res => {
+    if (res.ok && new URL(e.request.url).origin === self.location.origin) {
       const copy = res.clone();
       caches.open(VERSION).then(c => c.put(e.request, copy));
-      return res;
-    }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || caches.match('./index.html')))
-  );
+    }
+    return res;
+  });
+  e.respondWith(new Promise(resolve => {
+    let done = false;
+    const finish = r => { if (!done && r) { done = true; resolve(r); } };
+    // az önce bir istek gecikmeye düştüyse ağ hâlâ yavaştır: bekleme, doğrudan önbellek (ağ arkada tazeler)
+    const wait = Date.now() < slowUntil ? 0 : AG_BEKLE;
+    const timer = setTimeout(() => { slowUntil = Date.now() + YAVAS_SURE; fromCache().then(r => finish(r)); }, wait);
+    net.then(res => {
+      clearTimeout(timer);
+      if (!done) slowUntil = 0; // ağ zamanında yanıt verdi
+      if (res.ok) { finish(res); return; }
+      fromCache().then(r => finish(r || res)); // sunucu hatası: varsa önbellekteki sağlam kopya
+    }).catch(() => { clearTimeout(timer); fromCache().then(r => finish(r || Response.error())); });
+  }));
 });
