@@ -9,7 +9,9 @@ export const SHARE_URL = 'https://script.google.com/macros/s/AKfycby8457Qfn7WMjb
 export const SHARE_KEY = 'nd.share';          // { ok, v, t, code }
 export const QUEUE_KEY = 'nd.shareQueue';     // gönderilmeyi bekleyen dosyalar
 export const SHARE_CONSENT_VERSION = 1;
-export const QUEUE_MAX = 6;                   // cihazda en çok bu kadar bekleyen gönderim (eskiler düşer)
+export const QUEUE_MAX = 6;
+export const MAX_BYTES = 1500 * 1024;          // alıcının (tools/veri-alici.gs EN_BUYUK) bir gönderim sınırı
+export const PERMANENT_ERRS = ['boyut', 'bicim', 'kod']; // bu hatalarla dönen gönderim kuyruktan atılır                   // cihazda en çok bu kadar bekleyen gönderim (eskiler düşer)
 
 export const SHARE_LABEL = 'Örneklerimi, yazı tanımayı geliştirmek için geliştiriciyle anonim olarak paylaş';
 export const SHARE_DETAILS_HTML = `
@@ -88,17 +90,22 @@ export async function flushQueue(get, set, fetchFn, url = SHARE_URL) {
     const q = get(QUEUE_KEY, []) || [];
     if (!q.length) break;
     const p = q[0];
-    let ok = false;
-    try {
-      const res = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body: JSON.stringify(p) });
-      if (res && res.ok) {
-        const j = await res.json().catch(() => null);
-        ok = !!(j && j.ok);
-      }
-    } catch { ok = false; }
-    if (!ok) break;
+    const body = JSON.stringify(p);
+    let ok = false, drop = body.length > MAX_BYTES; // alıcının sınırını aşan hiç gitmez: kuyruğu tıkamasın
+    if (!drop) {
+      try {
+        const res = await fetchFn(url, { method: 'POST', headers: { 'Content-Type': 'text/plain;charset=utf-8' }, body });
+        if (res && res.ok) {
+          const j = await res.json().catch(() => null);
+          ok = !!(j && j.ok);
+          // alıcı biçimi kalıcı olarak reddettiyse yeniden denemek boşuna; günlük sınır/dolu ise sonra yeniden denenir
+          if (j && !j.ok && PERMANENT_ERRS.includes(j.err)) drop = true;
+        }
+      } catch { ok = false; }
+    }
+    if (!ok && !drop) break;
     set(QUEUE_KEY, (get(QUEUE_KEY, []) || []).filter(x => x && x.id !== p.id));
-    sent++;
+    if (ok) sent++;
   }
   return sent;
 }
