@@ -46,6 +46,22 @@ const ok = { ok: true, json: async () => ({ ok: true }) };
   check('kuyruk boş', s.get(P.QUEUE_KEY), []);
   P.enqueue(s.get, s.set, { id: 'c' });
   check('alıcı ok:false → bekler', await P.flushQueue(s.get, s.set, async () => ({ ok: true, json: async () => ({ ok: false }) }), 'https://x/exec'), 0);
+  check('ok:false sonrası kuyrukta kalır', s.get(P.QUEUE_KEY).map(x => x.id), ['c']);
+  // günlük sınır: bekler, sonra yeniden denenir
+  check('sınır → bekler', await P.flushQueue(s.get, s.set, async () => ({ ok: true, json: async () => ({ ok: false, err: 'sinir' }) }), 'https://x/exec'), 0);
+  check('sınır sonrası kuyrukta', s.get(P.QUEUE_KEY).map(x => x.id), ['c']);
+  // kalıcı ret: kuyruktan atılır, arkadaki gider
+  P.enqueue(s.get, s.set, { id: 'e' });
+  let k = 0;
+  const reject1 = async () => (k++ === 0 ? { ok: true, json: async () => ({ ok: false, err: 'bicim' }) } : ok);
+  check('kalıcı ret atlanır, arkadaki gider', await P.flushQueue(s.get, s.set, reject1, 'https://x/exec'), 1);
+  check('kalıcı ret sonrası kuyruk boş', s.get(P.QUEUE_KEY), []);
+  // sınırı aşan gönderim hiç gönderilmez, atılır
+  P.enqueue(s.get, s.set, { id: 'big', samples: ['x'.repeat(P.MAX_BYTES)] });
+  let bigCalls = 0;
+  check('çok büyük gönderilmez', await P.flushQueue(s.get, s.set, async () => { bigCalls++; return ok; }, 'https://x/exec'), 0);
+  check('çok büyük için çağrı yok', bigCalls, 0);
+  check('çok büyük atıldı', s.get(P.QUEUE_KEY), []);
   P.setConsent(s.get, s.set, false); P.enqueue(s.get, s.set, { id: 'd' });
   check('izinsiz gönderilmez', await P.flushQueue(s.get, s.set, async () => ok, 'https://x/exec'), 0);
 }
