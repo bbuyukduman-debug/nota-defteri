@@ -232,9 +232,18 @@ function staffMeasures(doc, events, o = {}) {
   }
 
   // legato yayları: başlangıç/bitiş notaları
-  const slurStart = new Map(), slurStop = new Map();
+  const slurStart = new Map(), slurStop = new Map(), graceSlur = new Map(), graceTieStop = new Map();
   doc.symbols.filter(s => s.type === 'slur').forEach((s, i) => {
     const num = (i % 6) + 1;
+    if (s.fromGrace != null) { // çarpmadan çıkan yay: asıl notasına aynı perdeyse bağ (tie), değilse legato yayı
+      const own = doc.symbols.find(o => o.id === s.from), gr = own && own.graces && own.graces[s.fromGrace];
+      if (!gr) return;
+      const tie = s.to === s.from && own.heads.some(h => h.p === gr.p);
+      graceSlur.set(s.from + ':' + s.fromGrace, tie ? { tie: true } : { num });
+      if (tie) graceTieStop.set(s.from, gr.p);
+      else slurStop.set(s.to, (slurStop.get(s.to) || []).concat(num));
+      return;
+    }
     slurStart.set(s.from, (slurStart.get(s.from) || []).concat(num));
     slurStop.set(s.to, (slurStop.get(s.to) || []).concat(num));
   });
@@ -367,18 +376,22 @@ function staffMeasures(doc, events, o = {}) {
       const first = ev.syms[0];
       const tup = first.tuplet ? timeMod(first) : '';
       // çarpmalar asıl notadan önce (süresiz)
-      for (const g of ev.graces || []) {
-        const gh = (first.graces || []).find(x => diatonic(clef, x.p) === g.d);
+      (ev.graces || []).forEach((g, gi) => {
+        const gh = (first.graces || [])[gi] || (first.graces || []).find(x => diatonic(clef, x.p) === g.d);
         const galt = alterOf(g.acc, system);
+        const gs = graceSlur.get(first.id + ':' + gi);
+        const gTie = gs && gs.tie ? '<tie type="start"/>' : '';
+        const gNota = gs ? `<notations>${gs.tie ? '<tied type="start"/>' : `<slur type="start" number="${gs.num}" placement="below"/>`}</notations>` : '';
         xml += `      <note><grace slash="yes"/><pitch><step>${STEP[letterOf(g.d)]}</step>${galt ? `<alter>${galt}</alter>` : ''}<octave>${octaveOf(g.d)}</octave></pitch>` +
-          `${voiceEl}<type>eighth</type>${gh && gh.acc ? accidentalXml(gh.acc, system) : ''}${staffEl}</note>\n`;
-      }
+          `${gTie}${voiceEl}<type>eighth</type>${gh && gh.acc ? accidentalXml(gh.acc, system) : ''}${staffEl}${gNota}</note>\n`;
+      });
       const HEAD_XML = { x: 'x', diamond: 'diamond', triangle: 'triangle', slash: 'slash' };
       const ORN_XML = { trill: '<trill-mark/>', mordent: '<inverted-mordent/>', mordentLower: '<mordent/>', turn: '<turn/>' };
       ev.pitches.forEach((p, k) => {
         const sym = ev.syms.find(s => s.id === p.symId) || first;
-        const tieEl = (p.tieCont ? '<tie type="stop"/>' : '') + (p.tieStart ? '<tie type="start"/>' : '');
-        let nota = (p.tieCont ? '<tied type="stop"/>' : '') + (p.tieStart ? '<tied type="start"/>' : '');
+        const gStop = !p.tieCont && graceTieStop.has(sym.id) && diatonic(clef, graceTieStop.get(sym.id)) === p.d;
+        const tieEl = (p.tieCont || gStop ? '<tie type="stop"/>' : '') + (p.tieStart ? '<tie type="start"/>' : '');
+        let nota = (p.tieCont || gStop ? '<tied type="stop"/>' : '') + (p.tieStart ? '<tied type="start"/>' : '');
         if (k === 0) {
           for (const n of slurStop.get(first.id) || []) nota += `<slur type="stop" number="${n}"/>`;
           for (const n of slurStart.get(first.id) || []) nota += `<slur type="start" number="${n}" placement="above"/>`;

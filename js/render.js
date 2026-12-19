@@ -244,7 +244,13 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
       const pad = paren ? 0.4 : 0;
       accPos.push({ p: h.p, acc, paren, w: aw, x: n.x - HEAD_RX - 0.25 - pad - aw - col * 1.3 - shiftL, y: h.y });
     }
-    geoms.set(n.id, { type: 'note', sym: n0, heads, dir, hasStem, stemX, stemBase, tip, top, bot, accPos, ...(n !== n0 ? { xoff: n.x - n0.x } : {}) });
+    // çarpma başları: asıl notanın (ve arızasının) solunda; çizim, kutu ve çarpmadan çıkan bağ bunları kullanır
+    let graceHeads = null;
+    if (n0.graces && n0.graces.length) {
+      const base = accPos.length ? Math.min(...accPos.map(a => a.x)) - 0.25 : n0.x - HEAD_RX - 0.35, gn = n0.graces.length;
+      graceHeads = n0.graces.map((gr, i) => ({ x: base - 0.55 - (gn - 1 - i) * GRACE_STEP, y: yFromPos(gr.p), p: gr.p }));
+    }
+    geoms.set(n.id, { type: 'note', sym: n0, heads, dir, hasStem, stemX, stemBase, tip, top, bot, accPos, ...(graceHeads ? { graceHeads } : {}), ...(n !== n0 ? { xoff: n.x - n0.x } : {}) });
   }
 
   // kirişler
@@ -424,10 +430,18 @@ export function layoutStaff(doc, staffIndex, courtesy = new Map()) {
     } else if (s.type === 'slur') {
       const a = geoms.get(s.from), b = geoms.get(s.to);
       if (!a || !b || a.type !== 'note' || b.type !== 'note') continue; // notalardan biri silinmiş
-      const between = notes.filter(n => n.x > a.sym.x + 0.01 && n.x < b.sym.x - 0.01).map(n => geoms.get(n.id));
-      const arc = slurArc(a, b, between);
-      box = { minX: arc.x1, maxX: arc.x2, minY: arc.minY - 0.4, maxY: arc.maxY + 0.4 };
-      geoms.set(s.id, { type: 'slur', sym: s, arc });
+      if (s.fromGrace != null) { // çarpmadan çıkan bağ / legato yayı
+        const gh = a.graceHeads && a.graceHeads[s.fromGrace];
+        if (!gh) continue; // çarpma silinmiş
+        const arc = graceArc(gh, b, s.to === s.from);
+        box = { minX: arc.x1, maxX: arc.x2, minY: arc.minY - 0.4, maxY: arc.maxY + 0.4 };
+        geoms.set(s.id, { type: 'slur', sym: s, arc });
+      } else {
+        const between = notes.filter(n => n.x > a.sym.x + 0.01 && n.x < b.sym.x - 0.01).map(n => geoms.get(n.id));
+        const arc = slurArc(a, b, between);
+        box = { minX: arc.x1, maxX: arc.x2, minY: arc.minY - 0.4, maxY: arc.maxY + 0.4 };
+        geoms.set(s.id, { type: 'slur', sym: s, arc });
+      }
     } else if (s.type === 'volta') {
       const v = voltas.get(s.id);
       box = { minX: s.x - 0.2, maxX: v.end + 0.2, minY: v.y - 0.4, maxY: v.y + 1.55 };
@@ -822,6 +836,21 @@ function slurArc(a, b, between = []) {
   arc.minY = Math.min(arc.y1, arc.y2, ...pts); arc.maxY = Math.max(arc.y1, arc.y2, ...pts);
   arc.thick = tieLike ? 0.14 : 0.17;
   return arc;
+}
+
+/**
+ * Çarpmadan asıl notaya (ya da sonraki bir notaya) yay: çarpma başının altından hedef notanın
+ * aynı taraftaki başına, küçük ve basık. Aynı perdeye giden bağ daha ince çizilir.
+ */
+function graceArc(gh, b, own) {
+  const h = b.heads.reduce((m, q) => (Math.abs(q.p - gh.p) < Math.abs(m.p - gh.p) ? q : m));
+  const tie = h.p === gh.p;
+  const x1 = gh.x, y1 = gh.y + 0.45;
+  // yay hep altta: hedef başın altına (sap aşağıysa da başın altı boştur)
+  const x2 = h.x - (tie ? 0.3 : 0.15), y2 = h.y + 0.65;
+  const len = Math.max(0.5, x2 - x1), hh = Math.min(tie ? 0.6 : 1.2, 0.45 + len * 0.08), inset = Math.min(len * 0.3, 2);
+  const low = Math.max(y1, y2) + hh;
+  return { x1, y1, x2, y2, c1x: x1 + inset, c1y: low, c2x: x2 - inset, c2y: low, s: 1, minY: Math.min(y1, y2), maxY: Math.max(y1, y2) + 0.75 * hh, thick: tie ? 0.11 : 0.13 };
 }
 
 /** Kübik yayın içi dolu (ortası kalın, uçları ince) çizimi */
@@ -1220,12 +1249,9 @@ export function renderSheet(doc, widthSpaces, opts = {}) {
           if (!geo.beamed && BEAM_COUNT[s.dur]) body += flagSvg(geo.stemX, geo.tip, geo.dir, BEAM_COUNT[s.dur]);
         }
         // çarpmalar: asıl notanın (ve arızasının) solunda, küçük, sapı eğik çizgili
-        if (s.graces && s.graces.length) {
-          let base = geo.accPos.length ? Math.min(...geo.accPos.map(a => a.x)) - 0.25 : s.x - HEAD_RX - 0.35;
-          const n = s.graces.length;
+        if (s.graces && s.graces.length && geo.graceHeads) {
           s.graces.forEach((gr, i) => {
-            const gx = base - 0.55 - (n - 1 - i) * GRACE_STEP;
-            const gy = yFromPos(gr.p);
+            const gx = geo.graceHeads[i].x, gy = geo.graceHeads[i].y;
             if (gr.p <= -2) for (let q = -2; q >= gr.p; q -= 2) body += `<line class="ledger" x1="${f(gx - 0.6)}" y1="${f(yFromPos(q))}" x2="${f(gx + 0.6)}" y2="${f(yFromPos(q))}"/>`;
             if (gr.p >= 10) for (let q = 10; q <= gr.p; q += 2) body += `<line class="ledger" x1="${f(gx - 0.6)}" y1="${f(yFromPos(q))}" x2="${f(gx + 0.6)}" y2="${f(yFromPos(q))}"/>`;
             const k = GRACE_K, sx = HEAD_RX - 0.06;
